@@ -377,6 +377,20 @@ final class Extractor {
         for (int i = 0; i < 6; i++) {
             if ((idleMask & (1 << i)) != 0) {
                 sideNextRun[i] = 0;
+                // Step F106: really look again. The caches remember "nothing here" for up to 20 ticks, and a block that
+                // only just started offering something (a Mekanism tower that formed) tells us once.
+                if (sourceCaches[i] != null) {
+                    sourceCaches[i].forgetEmpty();
+                }
+                if (fluidSourceCaches[i] != null) {
+                    fluidSourceCaches[i].forgetEmpty();
+                }
+                if (energySourceCaches[i] != null) {
+                    energySourceCaches[i].forgetEmpty();
+                }
+                if (chemicalSourceCaches[i] != null) {
+                    Chemicals.forgetEmpty(chemicalSourceCaches[i]);
+                }
             }
         }
         idleMask = 0;

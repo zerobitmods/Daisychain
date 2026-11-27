@@ -90,6 +90,13 @@ public final class MekanismChemicals {
         }
     }
 
+    /** Step F106: each type's cache looks again on its next use if it last found nothing. */
+    public static void forgetEmpty(Object cache) {
+        for (CapCache<?> one : (CapCache<?>[]) cache) {
+            one.forgetEmpty();
+        }
+    }
+
     /** Step F96: the handler of one type the caches hold now, or null. */
     @Nullable
     public static Object handler(Object cache, int type) {

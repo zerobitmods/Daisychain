@@ -93,6 +93,15 @@ public final class Chemicals {
         }
     }
 
+    /** Step F106: a cache from newCache looks again on its next use if it last found nothing (see CapCache). */
+    public static void forgetEmpty(Object cache) {
+        try {
+            MekanismChemicals.forgetEmpty(cache);
+        } catch (LinkageError | RuntimeException e) {
+            switchOff("waking a chemical handler cache", e);
+        }
+    }
+
     /** Step F96: the handler of one type a cache from newCache holds now, or null (none, or gas is off). */
     @Nullable
     public static Object handler(@Nullable Object cache, int type) {

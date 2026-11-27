@@ -24,7 +24,8 @@ import org.jetbrains.annotations.Nullable;
  *       own upgrade slot until it is linked, then the controller's inventory). A different handler replaces the
  *       cached one.</li>
  *   <li>When nothing is there, the lookup is repeated at most once per {@link #RECHECK_TICKS} game ticks, so an empty
- *       side never costs a block entity lookup every tick.</li>
+ *       side never costs a block entity lookup every tick. F106: a neighbor update next to a sleeping pull side ends
+ *       that wait early ({@link #forgetEmpty}).</li>
  *   <li>Never loads chunks: an unloaded position gives null.</li>
  *   <li>Calls {@code onInvalidate} when a cached handler goes away (only while {@code isValid} says the owner still
  *       cares), like NeoForge's invalidation listener.</li>
@@ -128,6 +129,17 @@ public final class CapCache<T> {
             return null;
         }
         return lookUp();
+    }
+
+    /**
+     * Step F106: if the last lookup found nothing, the next call looks again right away instead of waiting out
+     * RECHECK_TICKS. Called when a neighbor says it changed: Mekanism multiblocks offer nothing until they have formed,
+     * then tell their neighbors once, often within those 20 ticks. A cached handler is kept.
+     */
+    public void forgetEmpty() {
+        if (value == null) {
+            emptySince = Long.MIN_VALUE;
+        }
     }
 
     /** Forget the cached handler; the next call looks again right away. */
