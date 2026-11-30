@@ -448,17 +448,26 @@ final class FluidTransfer {
      */
     private static void putBack(Extractor extractor, IFluidHandler source, FluidStack rest, IFluidHandler failed,
                                 List<PipeNetwork.Endpoint> others) {
-        rest.shrink(source.fill(rest.copy(), FluidAction.EXECUTE));
+        // Step F110 (port of 186 and 190): clamped (a handler answering more than it was given can't grow what is left).
+        // First into destinations that take this fluid; only if some is still left, into the others (switched off,
+        // redstone-blocked or filtered against it) rather than lose it. Never back through the source or the failed one.
+        rest.shrink(Math.max(0, Math.min(rest.getAmount(), source.fill(rest.copy(), FluidAction.EXECUTE))));
         extractor.calls++;
         if (rest.isEmpty()) {
             return;
         }
         if (extractor.data != null && extractor.data.getLevel() instanceof ServerLevel level) {
-            for (int i = 0; i < others.size() && !rest.isEmpty(); i++) {
-                IFluidHandler other = others.get(i).fluidHandler(level);
-                if (other != null && other != failed) {
-                    rest.shrink(other.fill(rest.copy(), FluidAction.EXECUTE));
-                    extractor.calls++;
+            for (int pass = 0; pass < 2 && !rest.isEmpty(); pass++) {
+                for (int i = 0; i < others.size() && !rest.isEmpty(); i++) {
+                    if (others.get(i).acceptsFluid(rest) != (pass == 0)) {
+                        continue; // pass 0: the ones that take it; pass 1: the rest, as a last resort
+                    }
+                    IFluidHandler other = others.get(i).fluidHandler(level);
+                    if (other != null && other != failed && other != source) {
+                        rest.shrink(Math.max(0, Math.min(rest.getAmount(),
+                                other.fill(rest.copy(), FluidAction.EXECUTE))));
+                        extractor.calls++;
+                    }
                 }
             }
         }

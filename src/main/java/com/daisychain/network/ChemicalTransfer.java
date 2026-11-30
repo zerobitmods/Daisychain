@@ -527,20 +527,27 @@ final class ChemicalTransfer {
                                        @Nullable H failed, List<PipeNetwork.Endpoint> others) {
         long left = ops.amount(rest);
         try {
-            left -= ops.insert(source, rest, false);
+            // Step F110 (port of 186 and 190): clamped. Below, first into destinations that take this chemical, then
+            // (only if some is still left) into the others rather than lose it.
+            left -= Math.max(0L, Math.min(left, ops.insert(source, rest, false)));
         } catch (LinkageError | RuntimeException ignored) {
             // the source refuses by throwing: try the others
         }
         extractor.calls++;
-        for (int i = 0; i < others.size() && left > 0; i++) {
-            try {
-                H other = (H) others.get(i).chemicalHandler(level, type);
-                if (other != null && other != failed) {
-                    left -= ops.insert(other, ops.withAmount(rest, left), false);
-                    extractor.calls++;
+        for (int pass = 0; pass < 2 && left > 0; pass++) {
+            for (int i = 0; i < others.size() && left > 0; i++) {
+                try {
+                    if (others.get(i).acceptsChemical(ops, ops.chemical(rest)) != (pass == 0)) {
+                        continue; // pass 0: the ones that take it; pass 1: the rest, as a last resort
+                    }
+                    H other = (H) others.get(i).chemicalHandler(level, type);
+                    if (other != null && other != failed && other != source) {
+                        left -= Math.max(0L, Math.min(left, ops.insert(other, ops.withAmount(rest, left), false)));
+                        extractor.calls++;
+                    }
+                } catch (LinkageError | RuntimeException ignored) {
+                    // try the next one
                 }
-            } catch (LinkageError | RuntimeException ignored) {
-                // try the next one
             }
         }
         if (left > 0 && !warnedAboutLeftover) {
