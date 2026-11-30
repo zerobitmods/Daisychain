@@ -60,6 +60,7 @@
   "screen.daisychain.filter_mode": "Filter: %s",
   "screen.daisychain.filter_mode.allow": "Whitelist",
   "screen.daisychain.filter_mode.deny": "Blacklist",
+  "screen.daisychain.filter_empty": "Nothing listed yet, so everything passes",
   "screen.daisychain.clear_filter": "Clear filter",
   "screen.daisychain.match.item": "Item",
   "screen.daisychain.match.data": "Item+data",

@@ -1105,6 +1105,16 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
 
     /** Two-line tooltip: name and state, then a dim how-to line (spec). */
+    /** Step 199: true if the filter shown has no entries (the ghost slots are empty). */
+    private boolean filterIsEmpty() {
+        for (int i = 0; i < menu.slots.size(); i++) {
+            if (PullSideMenu.isFilterSlot(i) && menu.slots.get(i).hasItem()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static Tooltip keyTooltip(Component state, @Nullable Component hint) {
         MutableComponent text = state.copy();
         if (hint != null) {
@@ -1143,9 +1153,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
         // Control row tooltips.
         boolean denies = insert ? data.insertFilterDenies(side, r) : data.filterDenies(side, r);
-        filterModeKey.setTooltip(keyTooltip(Component.translatable("screen.daisychain.filter_mode",
-                        Component.translatable(denies ? "screen.daisychain.filter_mode.deny" : "screen.daisychain.filter_mode.allow")),
-                Component.translatable("screen.daisychain.key_hint_toggle")));
+        MutableComponent filterState = Component.translatable("screen.daisychain.filter_mode",
+                Component.translatable(denies ? "screen.daisychain.filter_mode.deny" : "screen.daisychain.filter_mode.allow"));
+        if (filterIsEmpty()) {
+            // Step 199: in both modes an empty list lets everything through (Pipez's most asked-about confusion).
+            filterState.append("\n").append(Component.translatable("screen.daisychain.filter_empty")
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        filterModeKey.setTooltip(keyTooltip(filterState, Component.translatable("screen.daisychain.key_hint_toggle")));
         if (insert) {
             sideKey.setTooltip(keyTooltip(Component.translatable("screen.daisychain.priority",
                             numberValue(data, PipeDataBlockEntity.SETTING_PRIORITY)),
