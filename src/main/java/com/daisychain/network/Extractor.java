@@ -66,6 +66,13 @@ final class Extractor {
      * 0 while it moves or has nothing to send. Read by /daisychain stuck; written where the status is.
      */
     final long[] stuckSince = new long[6];
+    /**
+     * Step 200: what each side moved per resource (items, mB, FE) in the current and the last full window of
+     * MOVED_WINDOW ticks, for Jade's "Last 10 s" line. Rolled where the side runs; no allocation.
+     */
+    final long[] movedWindow = new long[PipeKind.RESOURCE_COUNT * 6];
+    final long[] movedLastWindow = new long[PipeKind.RESOURCE_COUNT * 6];
+    long movedWindowStart = Long.MIN_VALUE; // not started yet
     /** Calls into other blocks' inventories made by the current/last transfer (counts toward the tick budget). */
     int calls;
     /**

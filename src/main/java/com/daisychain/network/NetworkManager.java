@@ -865,6 +865,49 @@ public final class NetworkManager {
         }
     }
 
+    /** Step 200: Jade's "Last 10 s" window. */
+    public static final int MOVED_WINDOW = 200;
+
+    /** Step 200: adds what a side moved to the current window, rolling the windows when one is over. */
+    private static void noteMoved(Extractor extractor, int slot, int amount, long now) {
+        if (extractor.movedWindowStart == Long.MIN_VALUE) {
+            extractor.movedWindowStart = now; // the first window starts with the side's first run
+        }
+        long age = now - extractor.movedWindowStart;
+        if (age >= MOVED_WINDOW) {
+            if (age >= 2L * MOVED_WINDOW) {
+                java.util.Arrays.fill(extractor.movedLastWindow, 0L); // nothing ran during the whole last window
+            } else {
+                System.arraycopy(extractor.movedWindow, 0, extractor.movedLastWindow, 0, extractor.movedWindow.length);
+            }
+            java.util.Arrays.fill(extractor.movedWindow, 0L);
+            extractor.movedWindowStart = now;
+        }
+        if (amount > 0) {
+            extractor.movedWindow[slot] += amount;
+        }
+    }
+
+    /**
+     * Step 200: what the pull side at pos moved of a resource in the last full window (MOVED_WINDOW ticks), or -1 if it
+     * isn't a pull side. A side that stopped running counts as having moved nothing.
+     */
+    public long recentlyMoved(BlockPos pos, Direction side, int resource) {
+        Extractor extractor = extractorsByPos.get(pos.asLong());
+        if (extractor == null) {
+            return -1;
+        }
+        int slot = resource * 6 + side.get3DDataValue();
+        if (extractor.movedWindowStart == Long.MIN_VALUE) {
+            return 0; // hasn't run yet
+        }
+        long age = level.getGameTime() - extractor.movedWindowStart;
+        if (age >= 2L * MOVED_WINDOW) {
+            return 0;
+        }
+        return age >= MOVED_WINDOW ? extractor.movedWindow[slot] : extractor.movedLastWindow[slot];
+    }
+
     /** Step 198: a pull side that has been stuck since a given game time. */
     public record StuckSide(BlockPos pos, Direction side, long since, int status) {
     }
@@ -1111,6 +1154,7 @@ public final class NetworkManager {
                     int movedNow = transfer(extractor, direction, resource, tier, data, maxSlots, maxCalls);
                     calls += extractor.calls;
                     extractor.sideStatus[slot] = (byte) status(movedNow, noDestination, extractor.sawItems);
+                    noteMoved(extractor, slot, movedNow, now);
                     saw |= extractor.sawItems;
                     moved += movedNow;
                     itemsBlocked |= resource == PipeKind.ITEMS && movedNow == 0 && extractor.sawItems;
@@ -1123,6 +1167,7 @@ public final class NetworkManager {
                 itemsBlocked = extractor.kind.resource() == PipeKind.ITEMS && moved == 0 && extractor.sawItems;
                 extractor.sideStatus[extractor.kind.resource() * 6 + side] =
                         (byte) status(moved, noDestination, extractor.sawItems);
+                noteMoved(extractor, extractor.kind.resource() * 6 + side, moved, now);
                 noteStuck(extractor, side, moved, noDestination, extractor.sawItems, now);
             }
             tickCalls += Math.max(1, calls);

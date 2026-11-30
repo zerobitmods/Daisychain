@@ -3,6 +3,7 @@ package com.daisychain.compat.jade;
 import com.daisychain.Daisychain;
 import com.daisychain.block.EnergyPipeBlock;
 import com.daisychain.block.BasePipeBlock;
+import com.daisychain.block.PipeKind;
 import com.daisychain.network.NetworkManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -25,6 +26,8 @@ public enum PipeNetworkDataProvider implements IServerDataProvider<BlockAccessor
     static final String SLOWEST = "DaisychainSlowestRoute";
     static final String MACHINES = "DaisychainMachines";
     static final String STATUS = "DaisychainStatus";
+    /** Step 200: what the side moved in the last 10 s, one long per resource (items, mB, FE, mB of chemicals). */
+    static final String MOVED = "DaisychainMoved";
     private static final ResourceLocation UID = ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "pipe_network");
 
     @Override
@@ -55,6 +58,17 @@ public enum PipeNetworkDataProvider implements IServerDataProvider<BlockAccessor
         }
         NetworkManager manager = NetworkManager.get(level);
         data.putByte(STATUS, (byte) manager.sideStatus(pos, looked, -1));
+        if (!(state.getBlock() instanceof EnergyPipeBlock)) {
+            long[] moved = new long[PipeKind.RESOURCE_COUNT];
+            boolean known = true;
+            for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
+                moved[resource] = manager.recentlyMoved(pos, looked, resource);
+                known &= moved[resource] >= 0;
+            }
+            if (known) {
+                data.putLongArray(MOVED, moved);
+            }
+        }
         if (!(state.getBlock() instanceof EnergyPipeBlock)) {
             return;
         }
