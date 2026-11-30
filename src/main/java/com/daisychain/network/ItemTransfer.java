@@ -350,7 +350,7 @@ final class ItemTransfer {
                     toSend = offer.copyWithCount(room);
                 }
             }
-            int result = tryMove(level, extractor, source, slot, toSend, target, destination, extractor.pos);
+            int result = tryMove(level, extractor, source, slot, toSend, target, destination, extractor.pos, maxCalls);
             if (result == SOURCE_CHANGED) {
                 return moved > 0 ? moved : -1;
             }
@@ -473,7 +473,7 @@ final class ItemTransfer {
                     share = Math.min(share, room);
                 }
                 int result = tryMove(level, extractor, source, slot, offer.copyWithCount(share), target,
-                        destination, extractor.pos);
+                        destination, extractor.pos, maxCalls);
                 if (result == SOURCE_CHANGED) {
                     extractor.roundRobin[RESOURCE * 6 + sideIndex] = nextPosition;
                     return moved > 0 ? moved : -1;
@@ -541,7 +541,8 @@ final class ItemTransfer {
      * pull side spent more calls per item than a diamond one and moved fewer items under the per-tick call limit.
      */
     private static int tryMove(ServerLevel level, Extractor extractor, IItemHandler source, int slot, ItemStack offer,
-                               IItemHandler target, PipeNetwork.Endpoint destination, BlockPos pipePos) {
+                               IItemHandler target, PipeNetwork.Endpoint destination, BlockPos pipePos,
+                               int maxCalls) {
         if (refusedBefore(extractor, target, offer)) {
             return 0; // review R6: it took none of this item a moment ago; don't walk all its slots again
         }
@@ -563,6 +564,7 @@ final class ItemTransfer {
         long skipped = 0L;
         int moved = 0;
         ItemStack rest = offer;
+        boolean outOfCalls = false;
         for (int asked = 0; asked < rounds && !rest.isEmpty(); asked++) {
             int s;
             long bit = 0L;
@@ -570,6 +572,13 @@ final class ItemTransfer {
                 s = start + asked;
                 if (s >= targetSlots) {
                     s -= targetSlots;
+                }
+                if (extractor.calls >= maxCalls) {
+                    // Step F112 (port of 188): a destination with thousands of slots stops at the call limit like everything else;
+                    // the next transfer starts at this slot, so the slots past it are still reached.
+                    destination.itemSlotHint = s;
+                    outOfCalls = true;
+                    break;
                 }
             } else {
                 boolean firstRound = asked < targetSlots;
@@ -666,7 +675,7 @@ final class ItemTransfer {
             }
             rest = after;
         }
-        if (!rest.isEmpty()) {
+        if (!rest.isEmpty() && !outOfCalls) {
             // Every slot was asked and part of the offer is left: this destination has no more room for this item.
             noteRefused(extractor, target, offer);
         }
