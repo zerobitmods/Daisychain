@@ -2,12 +2,15 @@ package com.daisychain.command;
 
 import com.daisychain.Daisychain;
 import com.daisychain.config.DaisychainConfig;
+import com.daisychain.network.LagProbe;
 import com.daisychain.network.NetworkManager;
+import com.daisychain.network.SideStatus;
 import com.daisychain.network.PipeNetwork;
 import com.daisychain.item.SettingsCopierItem;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.minecraft.ChatFormatting;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
@@ -16,6 +19,7 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.fml.ModList;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -44,6 +48,12 @@ public final class DaisychainCommands {
                         .then(Commands.argument("seconds", IntegerArgumentType.integer(1, MAX_LAG_SECONDS))
                                 .executes(context -> startLag(context.getSource(),
                                         IntegerArgumentType.getInteger(context, "seconds")))))
+                .then(Commands.literal("stuck") // step 198: sides that have had something to send for a while
+                        .requires(source -> source.hasPermission(2))
+                        .executes(context -> showStuck(context.getSource(), DEFAULT_STUCK_MINUTES))
+                        .then(Commands.argument("minutes", IntegerArgumentType.integer(1, 1440))
+                                .executes(context -> showStuck(context.getSource(),
+                                        IntegerArgumentType.getInteger(context, "minutes")))))
                 .then(Commands.literal("version")
                         .requires(source -> source.hasPermission(2))
                         .executes(context -> showVersion(context.getSource())))
@@ -118,6 +128,44 @@ public final class DaisychainCommands {
                 network.isComplete() ? "" : " (continues into unloaded chunks)");
         source.sendSuccess(() -> Component.literal(message), false);
         return 1;
+    }
+
+    private static final int DEFAULT_STUCK_MINUTES = 5;
+    private static final int MAX_STUCK_LINES = 10;
+
+    /**
+     * Step 198: /daisychain stuck [minutes]: pull sides in this dimension that have had something to send for at least
+     * that long (default 5) without it going anywhere (destinations full or filtered, or no destinations), longest
+     * first, with a click to teleport. Sides that cost nothing while they wait never show up in /daisychain lag.
+     */
+    private static int showStuck(CommandSourceStack source, int minutes) {
+        ServerLevel level = source.getLevel();
+        List<NetworkManager.StuckSide> stuck = NetworkManager.get(level).stuckSides(minutes * 1200L);
+        if (stuck.isEmpty()) {
+            source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                    "No pull side here has been stuck for %d minute%s or more.", minutes, minutes == 1 ? "" : "s"))
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                "%d pull side%s stuck for %d minute%s or more (longest first%s):", stuck.size(),
+                stuck.size() == 1 ? "" : "s", minutes, minutes == 1 ? "" : "s",
+                stuck.size() > MAX_STUCK_LINES ? ", first " + MAX_STUCK_LINES : "")), false);
+        long now = level.getGameTime();
+        for (int i = 0; i < Math.min(MAX_STUCK_LINES, stuck.size()); i++) {
+            NetworkManager.StuckSide side = stuck.get(i);
+            long minutesStuck = (now - side.since()) / 1200;
+            Component line = Component.literal("  ")
+                    .append(LagProbe.teleport(level, side.pos(), side.pos().getX() + " " + side.pos().getY() + " "
+                            + side.pos().getZ()))
+                    .append(Component.literal(String.format(Locale.ROOT, ", %s side: ", side.side().getName())))
+                    .append(Component.literal(side.status() == SideStatus.NO_DESTINATION ? "nowhere to send"
+                            : "waiting, nothing takes what it has"))
+                    .append(Component.literal(String.format(Locale.ROOT, ", for %s", minutesStuck < 1 ? "under a minute"
+                            : minutesStuck + " minute" + (minutesStuck == 1 ? "" : "s"))));
+            source.sendSuccess(() -> line, false);
+        }
+        return stuck.size();
     }
 
     private static int showStats(CommandSourceStack source) {

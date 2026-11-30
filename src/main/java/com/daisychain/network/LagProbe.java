@@ -416,7 +416,7 @@ public final class LagProbe {
     }
 
     /** Clickable text that teleports the operator onto the pipe, in the measured dimension. */
-    private static MutableComponent teleport(ServerLevel level, BlockPos pos, String text) {
+    public static MutableComponent teleport(ServerLevel level, BlockPos pos, String text) {
         String command = String.format(Locale.ROOT, "/execute in %s run tp @s %.1f %d %.1f",
                 level.dimension().location(), pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5);
         return Component.literal(text).withStyle(style -> style.withColor(ChatFormatting.GREEN)

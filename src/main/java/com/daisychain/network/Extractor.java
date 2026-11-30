@@ -61,6 +61,11 @@ final class Extractor {
     final int[] roundRobin = new int[PipeKind.RESOURCE_COUNT * 6];
     /** Step 108: SideStatus per side per resource (index = resource * 6 + side), from the side's last run. */
     final byte[] sideStatus = new byte[PipeKind.RESOURCE_COUNT * 6];
+    /**
+     * Step 198: game time each side started waiting (something to send, nowhere it fits, or no destinations at all);
+     * 0 while it moves or has nothing to send. Read by /daisychain stuck; written where the status is.
+     */
+    final long[] stuckSince = new long[6];
     /** Calls into other blocks' inventories made by the current/last transfer (counts toward the tick budget). */
     int calls;
     /**
