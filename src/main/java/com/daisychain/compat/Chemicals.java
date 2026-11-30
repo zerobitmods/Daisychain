@@ -334,7 +334,10 @@ public final class Chemicals {
      */
     public static void handlerFailed(String what, Throwable cause) {
         failures++;
-        if (failures <= MAX_FAILURE_WARNINGS) {
+        if (failures == 1) {
+            Daisychain.LOGGER.warn("Daisychain: a chemical handler threw while {}. That block is left alone for a "
+                    + "while; other gas pipes keep working.", what, cause); // the first with its stack trace
+        } else if (failures <= MAX_FAILURE_WARNINGS) {
             Daisychain.LOGGER.warn("Daisychain: a chemical handler threw while {} ({}). That block is left alone for a "
                     + "while; other gas pipes keep working.{}", what, cause,
                     failures == MAX_FAILURE_WARNINGS ? " (Not logging further chemical handler errors.)" : "");
