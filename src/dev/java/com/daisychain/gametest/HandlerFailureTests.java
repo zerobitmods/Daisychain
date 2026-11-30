@@ -120,24 +120,44 @@ public final class HandlerFailureTests {
     }
 
     /**
-     * Step 186: a destination that takes half of what it promised, next to a source that won't take fluid back: the
-     * other half must not go into a destination whose side is switched off for fluids (before, put-back ignored that).
+     * Steps 186 / 190: a destination that takes half of what it promised, next to a source that won't take fluid back.
+     * The other half goes to a destination that takes fluids first; one switched off for fluids gets nothing then.
      */
     @GameTest(template = EMPTY, timeoutTicks = 100)
-    public static void fluidPutBackSkipsSwitchedOffDestination(GameTestHelper helper) {
+    public static void fluidPutBackPrefersAcceptingDestination(GameTestHelper helper) {
+        fluidPutBack(helper, true);
+    }
+
+    /**
+     * Step 190: the same with only a switched-off destination left: the other half goes in there rather than being
+     * lost (step 186 had dropped it; before 186 it went there too).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void fluidPutBackNeverDeletes(GameTestHelper helper) {
+        fluidPutBack(helper, false);
+    }
+
+    private static void fluidPutBack(GameTestHelper helper, boolean withAccepting) {
         BlockPos source = helper.absolutePos(SOURCE);
         BlockPos half = helper.absolutePos(THROWING);
         BlockPos off = helper.absolutePos(NORMAL);
+        BlockPos accepting = helper.absolutePos(new BlockPos(4, 1, 3)); // south of the last pipe
         FluidTestHandlers.GiveOnly giver =
                 new FluidTestHandlers.GiveOnly(new FluidStack(net.minecraft.world.level.material.Fluids.WATER, 1_000));
         FluidTestHandlers.TakesHalf taker = new FluidTestHandlers.TakesHalf();
         net.neoforged.neoforge.fluids.capability.templates.FluidTank offTank =
                 new net.neoforged.neoforge.fluids.capability.templates.FluidTank(1_000_000);
+        net.neoforged.neoforge.fluids.capability.templates.FluidTank goodTank =
+                new net.neoforged.neoforge.fluids.capability.templates.FluidTank(1_000_000);
         FluidTestHandlers.put(source, giver);
         FluidTestHandlers.put(half, taker);
         FluidTestHandlers.put(off, offTank);
-        for (BlockPos at : new BlockPos[] {SOURCE, THROWING, NORMAL}) {
-            helper.setBlock(at, Blocks.OAK_SIGN.defaultBlockState());
+        helper.setBlock(SOURCE, Blocks.OAK_SIGN.defaultBlockState());
+        helper.setBlock(THROWING, Blocks.OAK_SIGN.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.OAK_SIGN.defaultBlockState());
+        if (withAccepting) {
+            FluidTestHandlers.put(accepting, goodTank);
+            helper.setBlock(new BlockPos(4, 1, 3), Blocks.OAK_SIGN.defaultBlockState());
         }
         for (int x = 2; x <= 4; x++) {
             helper.setBlock(new BlockPos(x, 1, 2), ModBlocks.FLUID_PIPE.get().defaultBlockState());
@@ -156,11 +176,17 @@ public final class HandlerFailureTests {
                 1 << Direction.WEST.get3DDataValue());
         helper.succeedWhen(() -> {
             helper.assertTrue(taker.getFluidAmount() > 0, "Setup: the half-taker never got anything");
-            helper.assertTrue(offTank.getFluidAmount() == 0,
-                    "The switched-off destination got " + offTank.getFluidAmount() + " mB");
+            helper.assertTrue(giver.getFluidAmount() == 0, "Setup: the source still has " + giver.getFluidAmount());
+            int total = taker.getFluidAmount() + offTank.getFluidAmount() + goodTank.getFluidAmount();
+            helper.assertTrue(total == 1_000, "Water lost or made: " + total + " mB (should be 1000)");
+            if (withAccepting) {
+                helper.assertTrue(offTank.getFluidAmount() == 0,
+                        "The switched-off destination got " + offTank.getFluidAmount() + " mB with another one free");
+            }
             FluidTestHandlers.remove(source);
             FluidTestHandlers.remove(half);
             FluidTestHandlers.remove(off);
+            FluidTestHandlers.remove(accepting);
         });
     }
 
