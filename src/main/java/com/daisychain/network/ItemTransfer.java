@@ -622,6 +622,11 @@ final class ItemTransfer {
             if (extracted.isEmpty()) {
                 return moved > 0 ? moved : SOURCE_CHANGED;
             }
+            if (!ItemStack.isSameItemSameComponents(extracted, rest)) {
+                // Step 195: the slot gave another item than it offered: it goes back (the filters never checked it).
+                returnToSource(level, source, slot, extracted, pipePos);
+                return moved > 0 ? moved : SOURCE_CHANGED;
+            }
             int got = extracted.getCount();
             ItemStack notTaken;
             try {
