@@ -292,7 +292,8 @@ final class FluidTransfer {
                 }
                 want = (int) Math.min(want, room);
             }
-            int result = tryMove(extractor, source, Compat.withAmount(offer, want), target, ordered);
+            int result = tryMove(level, extractor, source, Compat.withAmount(offer, want), target, destination,
+                    ordered);
             if (result < 0) {
                 break; // the source no longer has it
             }
@@ -365,7 +366,8 @@ final class FluidTransfer {
                         }
                         share = (int) Math.min(share, room);
                     }
-                    int result = tryMove(extractor, source, Compat.withAmount(offer, share), target, destinations);
+                    int result = tryMove(level, extractor, source, Compat.withAmount(offer, share), target, destination,
+                            destinations);
                     if (result < 0) {
                         sourceEmpty = true;
                         break;
@@ -399,11 +401,19 @@ final class FluidTransfer {
 
     /**
      * One safe move of up to want.getAmount() mB into target. Returns mB that ended up in the target, 0 if it takes
-     * none, or -1 if the source no longer has the fluid.
+     * none, or -1 if the source no longer has the fluid. Step F109: if the target's handler throws, any fluid already
+     * drained is put back, the destination is left alone for a while (HandlerFailures) and this answers 0.
      */
-    private static int tryMove(Extractor extractor, IFluidHandler source, FluidStack want, IFluidHandler target,
+    private static int tryMove(ServerLevel level, Extractor extractor, IFluidHandler source, FluidStack want,
+                               IFluidHandler target, PipeNetwork.Endpoint destination,
                                List<PipeNetwork.Endpoint> others) {
-        int accepted = target.fill(want, FluidAction.SIMULATE);
+        int accepted;
+        try {
+            accepted = target.fill(want, FluidAction.SIMULATE);
+        } catch (RuntimeException e) {
+            HandlerFailures.destination(level, destination, "fluid", e);
+            return 0;
+        }
         extractor.calls++;
         if (accepted <= 0) {
             return 0;
@@ -413,7 +423,15 @@ final class FluidTransfer {
         if (drained.isEmpty()) {
             return -1;
         }
-        int filled = target.fill(drained.copy(), FluidAction.EXECUTE);
+        int filled;
+        try {
+            filled = target.fill(drained.copy(), FluidAction.EXECUTE);
+        } catch (RuntimeException e) {
+            extractor.calls++;
+            HandlerFailures.destination(level, destination, "fluid", e); // first, so putBack skips it
+            putBack(extractor, source, drained, target, others);
+            return 0;
+        }
         extractor.calls++;
         if (filled >= drained.getAmount()) {
             return drained.getAmount();

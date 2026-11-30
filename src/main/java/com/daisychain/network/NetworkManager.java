@@ -436,6 +436,9 @@ public final class NetworkManager {
                     data.allowsSelfFeed(side), Math.min(maxReceive, allowance),
                     data.fillDestinationTo(side, PipeKind.ENERGY_RES),
                     DaisychainConfig.MAX_HANDLER_CALLS_PER_TRANSFER.get(), simulate);
+        } catch (RuntimeException e) {
+            HandlerFailures.side(extractor, side, e); // step F109 (port of 185): never into the pushing mod's code
+            return 0;
         } finally {
             extractor.busy = false;
         }
@@ -867,6 +870,11 @@ public final class NetworkManager {
             probe.transferDone(extractor, direction.get3DDataValue(), resource, System.nanoTime() - start,
                     extractor.calls, moved);
             return moved;
+        } catch (RuntimeException e) {
+            // Step F109: a handler threw where the transfer couldn't catch it itself (the source, most likely; nothing
+            // had been taken out then). This side's run ends; the server tick goes on.
+            HandlerFailures.side(extractor, direction, e);
+            return 0;
         } finally {
             extractor.busy = false;
         }

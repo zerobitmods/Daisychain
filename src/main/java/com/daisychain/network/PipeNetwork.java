@@ -395,6 +395,9 @@ public final class PipeNetwork {
         int itemSlotHint;
         /** Step F108 (port of 184): game time until which chemical transfers skip this destination (its handler threw). */
         long chemicalFailedUntil;
+        /** Step F109 (port of 185): the same for items, fluids and energy (HandlerFailures): the handler getters answer
+         *  null till then. */
+        long failedUntil;
         /**
          * Step F65 (port of 139): for destinations of a double chest or smaller, what the item transfer numbered slotMemoryId
          * (Extractor.itemTransferId) learned about their slots: slotTookMask = slots that took items in that transfer
@@ -633,7 +636,7 @@ public final class PipeNetwork {
         /** The target's item handler, cached. Null if it has none or its chunk isn't loaded. */
         @Nullable
         public IItemHandler itemHandler(ServerLevel level) {
-            if (released || !targetLoaded(level)) {
+            if (released || !targetLoaded(level) || failedUntil > level.getGameTime()) {
                 return null;
             }
             TargetCaps c = caps;
@@ -646,7 +649,7 @@ public final class PipeNetwork {
         /** The target's energy storage (energy pipes), cached. Null if it has none or its chunk isn't loaded. */
         @Nullable
         public IEnergyStorage energyHandler(ServerLevel level) {
-            if (released || !targetLoaded(level)) {
+            if (released || !targetLoaded(level) || failedUntil > level.getGameTime()) {
                 return null;
             }
             TargetCaps c = caps;
@@ -675,7 +678,7 @@ public final class PipeNetwork {
         /** The target's fluid handler (fluid pipes), cached. Null if it has none or its chunk isn't loaded. */
         @Nullable
         public IFluidHandler fluidHandler(ServerLevel level) {
-            if (released || !targetLoaded(level)) {
+            if (released || !targetLoaded(level) || failedUntil > level.getGameTime()) {
                 return null;
             }
             TargetCaps c = caps;

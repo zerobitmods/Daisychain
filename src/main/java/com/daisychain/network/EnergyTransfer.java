@@ -293,7 +293,7 @@ final class EnergyTransfer {
                         }
                         share = (int) Math.min(share, room);
                     }
-                    int result = tryMove(level, extractor, source, share, target, destinations);
+                    int result = tryMove(level, extractor, source, share, target, destination, destinations);
                     if (result < 0) {
                         sourceEmpty = true;
                         break;
@@ -319,8 +319,15 @@ final class EnergyTransfer {
      * the source has nothing more to give.
      */
     private static int tryMove(ServerLevel level, Extractor extractor, IEnergyStorage source, int want,
-                               IEnergyStorage target, List<PipeNetwork.Endpoint> others) {
-        int accepted = target.receiveEnergy(want, true);
+                               IEnergyStorage target, PipeNetwork.Endpoint destination,
+                               List<PipeNetwork.Endpoint> others) {
+        int accepted;
+        try {
+            accepted = target.receiveEnergy(want, true);
+        } catch (RuntimeException e) {
+            HandlerFailures.destination(level, destination, "energy", e); // step F109
+            return 0;
+        }
         extractor.calls++;
         if (accepted <= 0) {
             return 0;
@@ -330,7 +337,16 @@ final class EnergyTransfer {
         if (extracted <= 0) {
             return -1;
         }
-        int received = target.receiveEnergy(extracted, false);
+        int received;
+        try {
+            received = target.receiveEnergy(extracted, false);
+        } catch (RuntimeException e) {
+            // Step F109: give the energy back; the destination is left alone for a while.
+            extractor.calls++;
+            HandlerFailures.destination(level, destination, "energy", e);
+            putBack(level, extractor, source, extracted, target, others);
+            return 0;
+        }
         extractor.calls++;
         if (received >= extracted) {
             return extracted;
