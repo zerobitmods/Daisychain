@@ -171,6 +171,10 @@ public final class HandlerFailureTests {
             throw new IllegalStateException("Setup: no settings on the last pipe");
         }
         data.applySetting(Direction.EAST, PipeDataBlockEntity.SETTING_INSERT_OFF, 1, PipeKind.FLUIDS);
+        if (withAccepting) {
+            // Lower priority, so the switched-off destination comes first in the list: put-back must still skip it.
+            data.applySetting(Direction.SOUTH, PipeDataBlockEntity.SETTING_PRIORITY, -1, PipeKind.FLUIDS);
+        }
         helper.assertFalse(data.acceptsResource(Direction.EAST, PipeKind.FLUIDS), "Setup: the side still takes fluids");
         BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(new BlockPos(2, 1, 2)),
                 1 << Direction.WEST.get3DDataValue());

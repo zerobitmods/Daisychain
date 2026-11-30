@@ -3,8 +3,8 @@ package com.daisychain.compat;
 /**
  * Step 172: what the chemical transfer (network.ChemicalTransfer) needs from a chemical handler and its stacks, written
  * without naming Mekanism. H is the handler type and S the stack type; only compat/mekanism implements this, so the
- * real types stay inside that class. Every method may throw if Mekanism changed; ChemicalTransfer catches that and
- * switches gas off.
+ * real types stay inside that class. Every method may throw: a LinkageError (Mekanism changed) switches gas off; a
+ * RuntimeException (one handler misbehaving) only takes that block out for a while (step 184).
  */
 public interface ChemicalOps<H, S> {
     /** Number of tanks in the handler. */

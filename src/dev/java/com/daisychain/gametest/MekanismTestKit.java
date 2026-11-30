@@ -19,7 +19,7 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 /**
  * Step 172 (game tests only, and only called when Mekanism is loaded): fills and reads Mekanism chemical tanks through
  * Mekanism's api, and gives barrels a chemical handler that takes chemicals in simulation but throws when they really
- * arrive (to check that a throwing handler switches gas off without losing anything).
+ * arrive (to check that a throwing handler loses nothing and leaves gas on, step 184).
  */
 final class MekanismTestKit {
     private static final BlockCapability<IChemicalHandler, Direction> CHEMICAL = BlockCapability.createSided(
