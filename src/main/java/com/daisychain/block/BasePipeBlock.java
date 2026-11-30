@@ -1232,6 +1232,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
      * lower tier (or none), until the stack runs out. Replaced upgrades go back to the player.
      */
     public static void installOnNetwork(ServerLevel level, BlockPos pos, Player player, ItemStack stack, UpgradeItem upgrade) {
+        if (!player.mayBuild()) {
+            return; // step 187: adventure mode and the like
+        }
         if (level.getBlockState(pos).getBlock() instanceof EnergyPipeBlock) {
             player.displayClientMessage(Component.translatable("message.daisychain.upgrade_energy"), true);
             return;
@@ -1254,6 +1257,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             PipeDataBlockEntity data = getData(level, pipePos, level.getBlockState(pipePos));
             if (data == null || data.upgradeLevel(endpoint.side()) >= newLevel) {
                 continue;
+            }
+            if (!ClaimCheck.mayChange(level, pipePos, player)) {
+                continue; // step 187: in a claim this player can't build in (like the copier's network paste)
             }
             int current = data.upgradeLevel(endpoint.side());
             if (!creative) {

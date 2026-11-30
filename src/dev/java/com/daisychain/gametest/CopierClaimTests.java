@@ -107,4 +107,42 @@ public final class CopierClaimTests {
         }
         return data;
     }
+
+    /**
+     * Step 187: sneak + right-click a network with upgrades skips the pipes a claim mod refuses: their upgrade stays,
+     * and the player gets no upgrade back from them. Before, it swapped upgrades inside other players' claims.
+     */
+    @GameTest(template = EMPTY)
+    public static void networkUpgradeSkipsPipesAClaimModRefuses(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int x = 1; x <= 3; x++) {
+            helper.setBlock(new BlockPos(x, 1, 1), Blocks.CHEST.defaultBlockState());
+            helper.setBlock(pipe(x), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        }
+        for (int x = 1; x <= 3; x++) {
+            BasePipeBlock.refreshArms(level, helper.absolutePos(pipe(x)));
+        }
+        for (int x = 1; x <= 3; x++) {
+            BasePipeBlock.setPullSidesForTest(level, helper.absolutePos(pipe(x)), 1 << Direction.NORTH.get3DDataValue());
+            data(helper, x).setUpgradeLevel(Direction.NORTH, 1); // iron everywhere
+        }
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.getAbilities().mayBuild = true;
+        ItemStack gold = new ItemStack(ModItems.upgradeFor(2), 3);
+        player.setItemInHand(InteractionHand.MAIN_HAND, gold);
+        BlockPos refused = helper.absolutePos(pipe(3));
+        TestClaims.refuse(refused);
+        try {
+            BasePipeBlock.installOnNetwork(level, helper.absolutePos(pipe(1)), player, gold,
+                    (com.daisychain.item.UpgradeItem) gold.getItem());
+        } finally {
+            TestClaims.allow(refused);
+        }
+        helper.assertTrue(data(helper, 1).upgradeLevel(Direction.NORTH) == 2, "Pipe 1 wasn't upgraded");
+        helper.assertTrue(data(helper, 2).upgradeLevel(Direction.NORTH) == 2, "Pipe 2 wasn't upgraded");
+        helper.assertTrue(data(helper, 3).upgradeLevel(Direction.NORTH) == 1,
+                "The pipe in the refused claim was changed (upgrade " + data(helper, 3).upgradeLevel(Direction.NORTH) + ")");
+        helper.assertTrue(gold.getCount() == 1, "Gold upgrades left in hand: " + gold.getCount() + " (should be 1)");
+        helper.succeed();
+    }
 }
