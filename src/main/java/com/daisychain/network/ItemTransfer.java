@@ -585,8 +585,18 @@ final class ItemTransfer {
                     continue; // second round: only the slots the first round skipped
                 }
             }
-            ItemStack after = target.insertItem(s, rest, true);
+            ItemStack after;
+            try {
+                after = target.insertItem(s, rest, true);
+            } catch (RuntimeException e) {
+                HandlerFailures.destination(level, destination, "items", e); // step 185: nothing taken out yet
+                return moved;
+            }
             extractor.calls++;
+            if (after == null) {
+                HandlerFailures.destination(level, destination, "items", new NullPointerException("insertItem gave null"));
+                return moved;
+            }
             int took = rest.getCount() - after.getCount();
             if (took <= 0) {
                 if ((destination.slotTookMask & bit) != 0
@@ -604,7 +614,23 @@ final class ItemTransfer {
                 return moved > 0 ? moved : SOURCE_CHANGED;
             }
             int got = extracted.getCount();
-            ItemStack notTaken = target.insertItem(s, extracted.copy(), false);
+            ItemStack notTaken;
+            try {
+                notTaken = target.insertItem(s, extracted.copy(), false);
+            } catch (RuntimeException e) {
+                notTaken = null;
+                HandlerFailures.destination(level, destination, "items", e);
+            }
+            if (notTaken == null) {
+                // Step 185: the destination threw (or answered nothing): give the items back, leave it alone a while.
+                extractor.calls++;
+                if (destination.failedUntil <= level.getGameTime()) {
+                    HandlerFailures.destination(level, destination, "items",
+                            new NullPointerException("insertItem gave null"));
+                }
+                returnToSource(level, source, slot, extracted, pipePos);
+                return moved;
+            }
             // Clamped, so a handler that answers nonsense can never make us count more than we extracted.
             int in = Math.max(0, Math.min(got, got - notTaken.getCount()));
             if (in > 0) {
@@ -620,7 +646,13 @@ final class ItemTransfer {
             }
             if (in < got) {
                 // The slot took less than it said it would: try the whole target once, then give the rest back.
-                ItemStack leftover = ItemHandlerHelper.insertItem(target, extracted.copyWithCount(got - in), false);
+                ItemStack leftover;
+                try {
+                    leftover = ItemHandlerHelper.insertItem(target, extracted.copyWithCount(got - in), false);
+                } catch (RuntimeException e) {
+                    HandlerFailures.destination(level, destination, "items", e); // step 185: give the rest back
+                    leftover = extracted.copyWithCount(got - in);
+                }
                 extractor.calls++;
                 if (!leftover.isEmpty()) {
                     int back = Math.min(got, leftover.getCount());
