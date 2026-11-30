@@ -35,7 +35,8 @@ Put a redstone pipe next to an item, fluid, energy or universal pipe and it give
 
 - A line that feeds its own input (an output into dust that runs back to an input) holds itself on, even after you take the
   lever away. Handy as a memory cell; to switch it off, break the loop.
-- A signal from a part of the line in an unloaded chunk doesn't count until that chunk is loaded again.
+- When part of a line sits in an unloaded chunk, the rest holds its last state (on stays on, off stays off) until that
+  chunk is back, so nothing flickers while you're away. An input it can still see that turns on switches it on as usual.
 - It has no settings screen and takes no upgrades. A line sits idle until one of its inputs changes; only then is it worked
   out again.
 
