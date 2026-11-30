@@ -32,7 +32,11 @@ final class HandlerFailures {
 
     private static void warn(String what, RuntimeException e) {
         warnings++;
-        if (warnings <= MAX_WARNINGS) {
+        if (warnings == 1) {
+            // The first one with its stack trace (it may also be a Daisychain bug, which this catch would hide).
+            Daisychain.LOGGER.warn("Daisychain: a block's handler threw while {}. That block is left alone for a "
+                    + "while; nothing was lost and the server keeps running.", what, e);
+        } else if (warnings <= MAX_WARNINGS) {
             Daisychain.LOGGER.warn("Daisychain: a block's handler threw while {} ({}). That block is left alone for a "
                     + "while; nothing was lost and the server keeps running.{}", what, e,
                     warnings == MAX_WARNINGS ? " (Not logging further handler errors.)" : "");

@@ -192,4 +192,46 @@ public final class HandlerFailureTests {
             FluidTestHandlers.remove(accepting);
         });
     }
+
+    /**
+     * Step F113 (port of 189): a source whose handler throws (here on every extract) ends its side's run each time; the side then
+     * waits like a side that moved nothing, so it isn't asked every tick, and the server keeps running.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 160)
+    public static void throwingSourceBacksOff(GameTestHelper helper) {
+        int[] throwsSeen = {0};
+        net.minecraftforge.items.IItemHandler throwing = new net.minecraftforge.items.ItemStackHandler(1) {
+            {
+                setStackInSlot(0, new ItemStack(Items.COBBLESTONE, 64));
+            }
+
+            @Override
+            public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                throwsSeen[0]++;
+                throw new IllegalStateException("test handler: throws on extract");
+            }
+        };
+        SwitchableInventory.setHandler(helper.absolutePos(SOURCE), throwing);
+        helper.setBlock(SOURCE, Blocks.ENCHANTING_TABLE.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.CHEST.defaultBlockState());
+        for (int x = 2; x <= 4; x++) {
+            helper.setBlock(new BlockPos(x, 1, 2), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        }
+        for (int x = 2; x <= 4; x++) {
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(x, 1, 2)));
+        }
+        BlockPos pull = helper.absolutePos(new BlockPos(2, 1, 2));
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pull, 1 << Direction.WEST.get3DDataValue());
+        if (helper.getLevel().getBlockEntity(pull) instanceof PipeDataBlockEntity data) {
+            data.setUpgradeLevel(Direction.WEST, 3); // diamond: a try every tick unless it backs off
+        }
+        helper.runAfterDelay(20, () -> throwsSeen[0] = 0);
+        helper.runAfterDelay(140, () -> {
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            helper.assertTrue(count(helper, NORMAL) == 0, "Items arrived from a source that throws");
+            helper.assertTrue(throwsSeen[0] > 0, "Setup: the source was never asked");
+            helper.assertTrue(throwsSeen[0] <= 30, "The throwing source was asked " + throwsSeen[0] + " times in 120 ticks");
+            helper.succeed();
+        });
+    }
 }
