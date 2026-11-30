@@ -132,6 +132,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private final DaisyKey[] sendBackKeys = new DaisyKey[2];
     private final DaisyKey[] insertRedstoneKeys = new DaisyKey[PipeDataBlockEntity.INSERT_REDSTONE_MODES];
     private DaisyKey clearFilterKey;
+    /** Step 201: "Add from block", right-aligned in the Clear filter row (items and fluids). */
+    private DaisyKey addFromBlockKey;
     private int clearLabelWidth;
     private int confirmLabelWidth;
     /** Value text of each drawer number field, set by refreshLabels. */
@@ -407,6 +409,12 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         clearFilterKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_PAD, y + mainHeight - 20, clearLabelWidth, ROW_HEIGHT,
                 () -> clearArmedTicks > 0 ? confirmLabel : clearLabel, () -> clearArmedTicks > 0, DaisyGui.WARN_TINT,
                 DaisyGui.WARN_TEXT, this::clearFilter));
+        Component addLabel = DaisyGui.styled(Component.translatable("screen.daisychain.add_from_block"));
+        int addWidth = DaisyGui.inkWidth(font, addLabel) + 8;
+        addFromBlockKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_WIDTH - DRAWER_PAD - addWidth,
+                y + mainHeight - 20, addWidth, ROW_HEIGHT, () -> addLabel, () -> false, DaisyGui.TEXT, DaisyGui.TEXT,
+                this::addFromBlock));
+        addFromBlockKey.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.add_from_block.help")));
         stockPausedShown = null;
         batchButton.visible = pullRows && amounts;
         keepButton.visible = pullRows && amounts;
@@ -415,6 +423,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         priorityButton.visible = insertRows;
         maxStockButton.visible = insertRows && amounts;
         clearFilterKey.visible = settingsDrawer && hasFilter;
+        addFromBlockKey.visible = settingsDrawer && (menu.resource() == PipeKind.ITEMS || menu.resource() == PipeKind.FLUIDS);
         if (entryMode) {
             initEntry();
         } else {
@@ -1247,6 +1256,16 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             clearArmedTicks = 0;
         }
         clearFilterKey.setWidth(clearArmedTicks > 0 ? confirmLabelWidth : clearLabelWidth);
+        // Step 201: "Click again to clear" is wider and would run into it: step aside while Clear is armed.
+        addFromBlockKey.visible = clearFilterKey.visible && clearArmedTicks <= 0
+                && (menu.resource() == PipeKind.ITEMS || menu.resource() == PipeKind.FLUIDS);
+    }
+
+    /** Step 201: asks the server to list what's in the block on this side (it checks claims and reports back). */
+    private void addFromBlock() {
+        if (finishEditingFirst() && minecraft != null && minecraft.gameMode != null) {
+            minecraft.gameMode.handleInventoryButtonClick(menu.containerId, PullSideMenu.BUTTON_ADD_FROM_BLOCK);
+        }
     }
 
     /** The upgrade's amount inside "Max (…)": the short form with its unit ("64", "4,096", "64k mB", "2.1G FE"). */

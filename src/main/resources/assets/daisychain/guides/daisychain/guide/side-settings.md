@@ -87,7 +87,9 @@ Filters decide what a side pulls, or what it's happy to accept. They're ghost sl
 - Click an entry to open its own settings page. There you choose how it matches: **Item**, **+Data** (the item including its
   data, like enchantments or damage), **Tag** (pick one of its tags, or search for any tag) or **Mod** (everything from that mod).
 - Shift-click an entry to remove it. That's the only way to remove one, so a carefully built filter is safe from stray clicks.
-  **Clear filter** at the bottom of Advanced view empties the whole thing, after a second click to make sure.
+  **Clear filter** at the bottom of Advanced view empties the whole thing, after a second click to make sure. Next to it,
+  **Add from block** lists everything in the block on this side, once each, in the free slots: a quick start for a
+  sorting wall (items and fluids).
 - Fluid and chemical filters list what a container holds: click with a filled bucket or tank, or with a filled Mekanism
   chemical tank (a jetpack or scuba tank works too). Chemical entries match by **Chemical**, **Tag** or **Mod**; chemicals
   have no extra data to match.

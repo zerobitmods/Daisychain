@@ -88,4 +88,35 @@ public final class StuckTests {
             helper.succeed();
         });
     }
+
+    /**
+     * Step 201: "Add from block" lists each item in the block on this side once (cobblestone twice in the chest, dirt
+     * once: 2 entries); pressing it again adds nothing new.
+     */
+    @GameTest(template = EMPTY)
+    public static void addFromBlockListsEachItemOnce(GameTestHelper helper) {
+        BlockPos chest = new BlockPos(1, 1, 2);
+        helper.setBlock(chest, Blocks.CHEST.defaultBlockState());
+        if (helper.getLevel().getBlockEntity(helper.absolutePos(chest)) instanceof ChestBlockEntity c) {
+            c.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+            c.setItem(1, new ItemStack(Items.DIRT, 5));
+            c.setItem(2, new ItemStack(Items.COBBLESTONE, 3));
+        }
+        helper.setBlock(new BlockPos(2, 1, 2), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        BlockPos pipe = helper.absolutePos(new BlockPos(2, 1, 2));
+        BasePipeBlock.refreshArms(helper.getLevel(), pipe);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pipe, 1 << Direction.WEST.get3DDataValue());
+        com.daisychain.block.PipeDataBlockEntity data =
+                (com.daisychain.block.PipeDataBlockEntity) helper.getLevel().getBlockEntity(pipe);
+        int first = data.addFromNeighbor(helper.getLevel(), pipe, Direction.WEST, false,
+                com.daisychain.block.PipeKind.ITEMS, 256);
+        int second = data.addFromNeighbor(helper.getLevel(), pipe, Direction.WEST, false,
+                com.daisychain.block.PipeKind.ITEMS, 256);
+        com.daisychain.filter.ItemFilter filter = data.activeFilter(Direction.WEST, com.daisychain.block.PipeKind.ITEMS);
+        helper.assertTrue(first == 2, "Added " + first + " entries (should be 2: cobblestone and dirt)");
+        helper.assertTrue(second == 0, "Pressing again added " + second);
+        helper.assertTrue(filter != null && filter.test(new ItemStack(Items.DIRT), false)
+                && !filter.test(new ItemStack(Items.STONE), false), "The filter doesn't list what the chest holds");
+        helper.succeed();
+    }
 }

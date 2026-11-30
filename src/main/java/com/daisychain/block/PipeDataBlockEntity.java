@@ -534,6 +534,72 @@ public final class PipeDataBlockEntity extends BlockEntity {
     }
 
     /**
+     * Step 201: "Add from block". Lists each item (or fluid) in the block on this side in this side's filter, once each,
+     * in the free slots, until the filter is full. Looks at most maxSlots slots or tanks, once, on a click (never per
+     * tick). Returns how many entries were added. Items and fluids only (chemicals and energy have no such list here).
+     */
+    public int addFromNeighbor(ServerLevel world, BlockPos pipePos, Direction side, boolean insert, int resource,
+                               int maxSlots) {
+        if (!carries(resource) || (resource != PipeKind.ITEMS && resource != PipeKind.FLUIDS)) {
+            return 0;
+        }
+        BlockPos neighbor = pipePos.relative(side);
+        if (!com.daisychain.network.Loaded.isLoaded(world, neighbor)) {
+            return 0;
+        }
+        java.util.List<ItemStack> found = new java.util.ArrayList<>();
+        if (resource == PipeKind.ITEMS) {
+            net.neoforged.neoforge.items.IItemHandler handler = world.getCapability(
+                    net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, neighbor, side.getOpposite());
+            if (handler != null) {
+                for (int slot = 0; slot < Math.min(handler.getSlots(), maxSlots); slot++) {
+                    ItemStack stack = handler.getStackInSlot(slot);
+                    if (!stack.isEmpty()) {
+                        found.add(stack.copyWithCount(1));
+                    }
+                }
+            }
+        } else {
+            net.neoforged.neoforge.fluids.capability.IFluidHandler handler = world.getCapability(
+                    net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK, neighbor, side.getOpposite());
+            if (handler != null) {
+                for (int tank = 0; tank < Math.min(handler.getTanks(), maxSlots); tank++) {
+                    net.neoforged.neoforge.fluids.FluidStack fluid = handler.getFluidInTank(tank);
+                    if (!fluid.isEmpty()) {
+                        found.add(com.daisychain.filter.FluidGhost.of(fluid, world.registryAccess()));
+                    }
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            return 0;
+        }
+        ItemFilter[] array = filterArray(insert);
+        int i = slot(side, resource);
+        if (array[i] == null) {
+            array[i] = new ItemFilter();
+        }
+        ItemFilter filter = array[i];
+        int added = 0;
+        int free = 0;
+        for (ItemStack entry : found) {
+            while (free < ItemFilter.SIZE && !filter.isSlotEmpty(free)) {
+                free++;
+            }
+            if (free >= ItemFilter.SIZE) {
+                break; // the filter is full
+            }
+            if (filter.set(free, entry, world.registryAccess())) { // refused if already listed
+                added++;
+            }
+        }
+        if (added > 0) {
+            onFilterChanged(insert);
+        }
+        return added;
+    }
+
+    /**
      * Server only. Changes how one entry matches (already validated by the caller: mode, tag exists, menu open).
      * The filter itself refuses impossible or duplicate entries.
      */
