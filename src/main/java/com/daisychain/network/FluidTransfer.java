@@ -446,16 +446,21 @@ final class FluidTransfer {
      */
     private static void putBack(Extractor extractor, IFluidHandler source, FluidStack rest, IFluidHandler failed,
                                 List<PipeNetwork.Endpoint> others) {
-        rest.shrink(source.fill(rest.copy(), FluidAction.EXECUTE));
+        // Step 186: clamped (a handler answering more than it was given can't grow what is left), and only into
+        // destinations that take this fluid (not switched off, redstone-blocked or filtered against it), like energy.
+        rest.shrink(Math.max(0, Math.min(rest.getAmount(), source.fill(rest.copy(), FluidAction.EXECUTE))));
         extractor.calls++;
         if (rest.isEmpty()) {
             return;
         }
         if (extractor.data != null && extractor.data.getLevel() instanceof ServerLevel level) {
             for (int i = 0; i < others.size() && !rest.isEmpty(); i++) {
+                if (!others.get(i).acceptsFluid(rest)) {
+                    continue;
+                }
                 IFluidHandler other = others.get(i).fluidHandler(level);
-                if (other != null && other != failed) {
-                    rest.shrink(other.fill(rest.copy(), FluidAction.EXECUTE));
+                if (other != null && other != failed && other != source) {
+                    rest.shrink(Math.max(0, Math.min(rest.getAmount(), other.fill(rest.copy(), FluidAction.EXECUTE))));
                     extractor.calls++;
                 }
             }

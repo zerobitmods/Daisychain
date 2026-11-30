@@ -508,16 +508,20 @@ final class ChemicalTransfer {
                                        @Nullable H failed, List<PipeNetwork.Endpoint> others) {
         long left = ops.amount(rest);
         try {
-            left -= ops.insert(source, rest, false);
+            // Step 186: clamped, and below only into destinations that take this chemical (like energy).
+            left -= Math.max(0L, Math.min(left, ops.insert(source, rest, false)));
         } catch (LinkageError | RuntimeException ignored) {
             // the source refuses by throwing: try the others
         }
         extractor.calls++;
         for (int i = 0; i < others.size() && left > 0; i++) {
             try {
+                if (!others.get(i).acceptsChemical(ops, ops.chemical(rest))) {
+                    continue;
+                }
                 H other = (H) others.get(i).chemicalHandler(level);
-                if (other != null && other != failed) {
-                    left -= ops.insert(other, ops.withAmount(rest, left), false);
+                if (other != null && other != failed && other != source) {
+                    left -= Math.max(0L, Math.min(left, ops.insert(other, ops.withAmount(rest, left), false)));
                     extractor.calls++;
                 }
             } catch (LinkageError | RuntimeException ignored) {

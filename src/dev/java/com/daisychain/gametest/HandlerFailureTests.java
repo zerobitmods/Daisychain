@@ -2,6 +2,8 @@ package com.daisychain.gametest;
 
 import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
+import com.daisychain.block.PipeDataBlockEntity;
+import com.daisychain.block.PipeKind;
 import com.daisychain.command.StressTestEnergy;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
@@ -16,6 +18,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -113,6 +116,51 @@ public final class HandlerFailureTests {
             }
             helper.assertTrue(fed > fedAtThrow[0], "The lectern got nothing after the banner threw");
             ThrowingHandlers.off(helper.absolutePos(THROWING));
+        });
+    }
+
+    /**
+     * Step 186: a destination that takes half of what it promised, next to a source that won't take fluid back: the
+     * other half must not go into a destination whose side is switched off for fluids (before, put-back ignored that).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void fluidPutBackSkipsSwitchedOffDestination(GameTestHelper helper) {
+        BlockPos source = helper.absolutePos(SOURCE);
+        BlockPos half = helper.absolutePos(THROWING);
+        BlockPos off = helper.absolutePos(NORMAL);
+        FluidTestHandlers.GiveOnly giver =
+                new FluidTestHandlers.GiveOnly(new FluidStack(net.minecraft.world.level.material.Fluids.WATER, 1_000));
+        FluidTestHandlers.TakesHalf taker = new FluidTestHandlers.TakesHalf();
+        net.neoforged.neoforge.fluids.capability.templates.FluidTank offTank =
+                new net.neoforged.neoforge.fluids.capability.templates.FluidTank(1_000_000);
+        FluidTestHandlers.put(source, giver);
+        FluidTestHandlers.put(half, taker);
+        FluidTestHandlers.put(off, offTank);
+        for (BlockPos at : new BlockPos[] {SOURCE, THROWING, NORMAL}) {
+            helper.setBlock(at, Blocks.OAK_SIGN.defaultBlockState());
+        }
+        for (int x = 2; x <= 4; x++) {
+            helper.setBlock(new BlockPos(x, 1, 2), ModBlocks.FLUID_PIPE.get().defaultBlockState());
+        }
+        for (int x = 2; x <= 4; x++) {
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(x, 1, 2)));
+        }
+        BlockPos lastPipe = helper.absolutePos(new BlockPos(4, 1, 2));
+        BasePipeBlock.ensureData(helper.getLevel(), lastPipe);
+        if (!(helper.getLevel().getBlockEntity(lastPipe) instanceof PipeDataBlockEntity data)) {
+            throw new IllegalStateException("Setup: no settings on the last pipe");
+        }
+        data.applySetting(Direction.EAST, PipeDataBlockEntity.SETTING_INSERT_OFF, 1, PipeKind.FLUIDS);
+        helper.assertFalse(data.acceptsResource(Direction.EAST, PipeKind.FLUIDS), "Setup: the side still takes fluids");
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(new BlockPos(2, 1, 2)),
+                1 << Direction.WEST.get3DDataValue());
+        helper.succeedWhen(() -> {
+            helper.assertTrue(taker.getFluidAmount() > 0, "Setup: the half-taker never got anything");
+            helper.assertTrue(offTank.getFluidAmount() == 0,
+                    "The switched-off destination got " + offTank.getFluidAmount() + " mB");
+            FluidTestHandlers.remove(source);
+            FluidTestHandlers.remove(half);
+            FluidTestHandlers.remove(off);
         });
     }
 }
