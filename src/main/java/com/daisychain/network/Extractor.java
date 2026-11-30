@@ -494,6 +494,26 @@ final class Extractor {
 
     /** Settings, upgrades or sides changed: every side runs again on the next tick. */
     void wake() {
+        // Step F114 (Forge only): sides that slept with nothing to pull from look again for real on their next run. The
+        // caches remember "nothing here" for up to 20 ticks; if a block started offering something and said so once
+        // between this wake and that run, wakeIdleSides found no idle side to wake and the side went back to sleep for
+        // good (council review 2026-11-30). Only on settings changes and rebuilds, never per tick.
+        for (int i = 0; i < 6; i++) {
+            if ((idleMask & (1 << i)) != 0) {
+                if (sourceCaches[i] != null) {
+                    sourceCaches[i].forgetEmpty();
+                }
+                if (fluidSourceCaches[i] != null) {
+                    fluidSourceCaches[i].forgetEmpty();
+                }
+                if (energySourceCaches[i] != null) {
+                    energySourceCaches[i].forgetEmpty();
+                }
+                if (chemicalSourceCaches[i] != null) {
+                    Chemicals.forgetEmpty(chemicalSourceCaches[i]);
+                }
+            }
+        }
         idleMask = 0;
         nextRun = 0;
         Arrays.fill(sideNextRun, 0L);
