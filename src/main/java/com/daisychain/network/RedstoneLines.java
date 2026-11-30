@@ -14,6 +14,7 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
@@ -30,8 +31,11 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
  * only re-reads its inputs. Neighbors are told only when the line's on/off really changed, so nothing recurses:
  * anything that marks a line dirty while lines are being worked out waits for the next tick.
  * <p>
- * Never loads chunks. A line only reaches the loaded part of the world; inputs in unloaded chunks count as off, and
- * pipes there keep their saved state until their chunk loads (it is checked again then). Server thread only.
+ * Never loads chunks. A line only reaches the loaded part of the world. Step 183: a line that can't see all of itself
+ * (it stops at an unloaded chunk, or an input can't be read because its block or that block's neighbors aren't loaded)
+ * pauses like the rest of the mod: it turns on if a readable input is on, and otherwise keeps the state it has, instead
+ * of switching off (which started "Off with signal" pipes and fired a pulse when the chunk came back). Pipes in unloaded
+ * chunks keep their saved state until their chunk loads (it is checked again then). Server thread only.
  */
 public final class RedstoneLines {
     private static final Map<ServerLevel, RedstoneLines> LINES = new IdentityHashMap<>();
@@ -40,6 +44,10 @@ public final class RedstoneLines {
     private static final Direction[] DIRECTIONS = Direction.values();
     /** Neighbor updates for a strongly powered block: like a repeater, without updates and shape changes elsewhere. */
     private static final int SET_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+    /** Step 183: what a line's inputs say. UNKNOWN = none is on and at least one can't be read (or the line is cut). */
+    private static final int OFF = 0;
+    private static final int ON = 1;
+    private static final int UNKNOWN = 2;
 
     private final ServerLevel level;
     private final Long2ObjectOpenHashMap<Line> lineByPipe = new Long2ObjectOpenHashMap<>();
@@ -64,10 +72,14 @@ public final class RedstoneLines {
         final long[] outputs;
         final byte[] outputSides;
         final long[] chunks;
+        /** Step 183: the line stops at an unloaded chunk, so part of it (maybe an input) can't be seen. */
+        final boolean cut;
         boolean valid = true;
         int stamp = -1;
 
-        Line(long[] pipes, long[] inputs, byte[] inputSides, long[] outputs, byte[] outputSides, long[] chunks) {
+        Line(long[] pipes, long[] inputs, byte[] inputSides, long[] outputs, byte[] outputSides, long[] chunks,
+             boolean cut) {
+            this.cut = cut;
             this.pipes = pipes;
             this.inputs = inputs;
             this.inputSides = inputSides;
@@ -276,23 +288,56 @@ public final class RedstoneLines {
             }
             if (line.stamp != stamp) {
                 line.stamp = stamp;
-                apply(line, readInputs(line));
+                int signal = readInputs(line);
+                if (signal != UNKNOWN) { // step 183: can't tell: keep what it is, like a paused network
+                    apply(line, signal == ON);
+                }
             }
         }
         todo.clear();
     }
 
-    /** True if any input side of the line reads a signal. Inputs in unloaded chunks count as off. */
-    private boolean readInputs(Line line) {
+    /**
+     * ON if any input side of the line reads a signal; else UNKNOWN if an input can't be read or the line is cut by an
+     * unloaded chunk (step 183); else OFF.
+     */
+    private int readInputs(Line line) {
+        boolean unknown = line.cut;
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (int i = 0; i < line.inputs.length; i++) {
             Direction side = DIRECTIONS[line.inputSides[i]];
             at.set(line.inputs[i]).move(side);
-            if (Loaded.isLoaded(level, at) && level.getSignal(at, side) > 0) {
-                return true;
+            if (level.isOutsideBuildHeight(at)) {
+                continue; // nothing there: no signal
+            }
+            if (!signalReadable(at)) {
+                unknown = true;
+                continue;
+            }
+            if (level.getSignal(at, side) > 0) {
+                return ON;
             }
         }
-        return false;
+        return unknown ? UNKNOWN : OFF;
+    }
+
+    /**
+     * Step 183: true if the block at pos and its neighbors are in really loaded chunks. Reading a signal from a solid
+     * block asks that block's neighbors too, so checking pos alone could load a chunk next to it.
+     */
+    private boolean signalReadable(BlockPos pos) {
+        int minX = SectionPos.blockToSectionCoord(pos.getX() - 1);
+        int maxX = SectionPos.blockToSectionCoord(pos.getX() + 1);
+        int minZ = SectionPos.blockToSectionCoord(pos.getZ() - 1);
+        int maxZ = SectionPos.blockToSectionCoord(pos.getZ() + 1);
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (Loaded.chunk(level, x, z) == null) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Sets every loaded pipe of the line to on / off; then tells the blocks on the changed pipes' output sides. */
@@ -362,6 +407,7 @@ public final class RedstoneLines {
         it.unimi.dsi.fastutil.bytes.ByteArrayList inputSides = new it.unimi.dsi.fastutil.bytes.ByteArrayList();
         it.unimi.dsi.fastutil.bytes.ByteArrayList outputSides = new it.unimi.dsi.fastutil.bytes.ByteArrayList();
         LongOpenHashSet chunks = new LongOpenHashSet();
+        boolean cut = false;
         seen.add(start);
         queue.enqueue(start);
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
@@ -380,6 +426,16 @@ public final class RedstoneLines {
                 if (side == SideState.EXTRACT) {
                     inputs.add(packed);
                     inputSides.add((byte) direction.get3DDataValue());
+                    // Step 183: the chunks the input's signal is read from (its block and that block's neighbors), so
+                    // the line is worked out again when one of them loads, unloads or loses its ticket.
+                    next.setWithOffset(at, direction);
+                    for (int x = SectionPos.blockToSectionCoord(next.getX() - 1);
+                         x <= SectionPos.blockToSectionCoord(next.getX() + 1); x++) {
+                        for (int z = SectionPos.blockToSectionCoord(next.getZ() - 1);
+                             z <= SectionPos.blockToSectionCoord(next.getZ() + 1); z++) {
+                            chunks.add(ChunkPos.asLong(x, z));
+                        }
+                    }
                     continue;
                 }
                 if (side != SideState.CONNECTED) {
@@ -391,6 +447,7 @@ public final class RedstoneLines {
                     // Unloaded: the line stops here. It is listed under that chunk too, so it is built again (and
                     // grows into it) when the chunk loads or gets its ticket back.
                     chunks.add(ChunkPos.asLong(next));
+                    cut = true;
                     continue;
                 }
                 if (neighbor.getBlock() instanceof RedstonePipeBlock) {
@@ -405,7 +462,7 @@ public final class RedstoneLines {
             }
         }
         Line line = new Line(pipes.toLongArray(), inputs.toLongArray(), inputSides.toByteArray(),
-                outputs.toLongArray(), outputSides.toByteArray(), chunks.toLongArray());
+                outputs.toLongArray(), outputSides.toByteArray(), chunks.toLongArray(), cut);
         for (long pipe : line.pipes) {
             Line old = lineByPipe.put(pipe, line);
             if (old != null && old != line && old.valid) {
@@ -415,6 +472,9 @@ public final class RedstoneLines {
                     ReferenceArrayList<Line> inChunk = linesByChunk.get(chunk);
                     if (inChunk != null) {
                         inChunk.remove(old);
+                        if (inChunk.isEmpty()) {
+                            linesByChunk.remove(chunk); // step 183: don't keep empty lists for chunks no line uses
+                        }
                     }
                 }
             }
