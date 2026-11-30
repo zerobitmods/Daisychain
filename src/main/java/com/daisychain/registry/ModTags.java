@@ -51,6 +51,14 @@ public final class ModTags {
     public static final TagKey<Block> ENERGY_AUTO_PULL =
             TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("daisychain", "energy_auto_pull"));
 
+    /**
+     * Step 197: blocks no pipe connects to (no insert arm, so no destination; an existing side toward one is left as it
+     * is until the pipe updates). Empty by default; pack makers add blocks that shouldn't be piped, for example a big
+     * storage that is slow to ask. Like FlowLine's no_connect tag.
+     */
+    public static final TagKey<Block> NEVER_CONNECT =
+            TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("daisychain", "never_connect"));
+
     private ModTags() {
     }
 }
