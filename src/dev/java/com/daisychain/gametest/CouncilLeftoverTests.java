@@ -52,4 +52,64 @@ public final class CouncilLeftoverTests {
             helper.succeed();
         });
     }
+
+    /**
+     * Step 193 (council finding 11): energy pushed into an "Off with signal" pull side whose signal can't be read yet
+     * (the pipe is within 2 blocks of a chunk that isn't loaded) is refused, as a pulled transfer already waits there.
+     * Before, "unknown" counted as "no signal" and the push went through. Built far away at a chunk edge, like
+     * RedstoneChunkTests, with only the near chunk loaded.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void pushIntoOffWithSignalWaitsForSignal(GameTestHelper helper) {
+        net.minecraft.server.level.ServerLevel level = helper.getLevel();
+        net.minecraft.server.level.ServerChunkCache chunks = level.getChunkSource();
+        net.minecraft.world.level.ChunkPos near = new net.minecraft.world.level.ChunkPos(-1500, 1400);
+        int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
+        BlockPos sink = new BlockPos(near.getMaxBlockX(), y, near.getMinBlockZ() + 8); // next chunk east: not loaded
+        BlockPos pipe = sink.west();
+        chunks.addRegionTicket(TICKET, near, 0, near);
+        level.getChunk(near.x, near.z);
+        int[] ticks = {0};
+        boolean[] done = {false};
+        Runnable close = () -> chunks.removeRegionTicket(TICKET, near, 0, near);
+        helper.onEachTick(() -> {
+            if (done[0]) {
+                return;
+            }
+            ticks[0]++;
+            if (com.daisychain.network.Loaded.chunk(level, near.x, near.z) == null) {
+                if (ticks[0] > 150) {
+                    done[0] = true;
+                    close.run();
+                    helper.fail("Test setup: the chunk didn't load");
+                }
+                return;
+            }
+            done[0] = true;
+            int quiet = net.minecraft.world.level.block.Block.UPDATE_CLIENTS
+                    | net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE;
+            level.setBlock(sink, Blocks.LECTERN.defaultBlockState(), quiet); // counting dev sink
+            level.setBlock(pipe, ModBlocks.energyPipes()[0].defaultBlockState(), 3);
+            BasePipeBlock.refreshArms(level, pipe);
+            BasePipeBlock.setPullSidesForTest(level, pipe, 1 << Direction.WEST.get3DDataValue());
+            if (!(level.getBlockEntity(pipe) instanceof PipeDataBlockEntity data)) {
+                close.run();
+                helper.fail("Setup: no pipe settings");
+                return;
+            }
+            data.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_REDSTONE,
+                    com.daisychain.block.RedstoneMode.OFF_WITH_SIGNAL.ordinal(), com.daisychain.block.PipeKind.ENERGY_RES);
+            net.neoforged.neoforge.energy.IEnergyStorage input = level.getCapability(
+                    net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK, pipe, Direction.WEST);
+            int accepted = input == null ? -1 : input.receiveEnergy(1_000, false);
+            close.run();
+            helper.assertTrue(input != null, "Setup: the pull side offers no energy input");
+            helper.assertTrue(accepted == 0, "The push went through with the signal unknown (" + accepted + " FE)");
+            helper.succeed();
+        });
+    }
+
+    private static final net.minecraft.server.level.TicketType<net.minecraft.world.level.ChunkPos> TICKET =
+            net.minecraft.server.level.TicketType.create("daisychain_council_test",
+                    java.util.Comparator.comparingLong(net.minecraft.world.level.ChunkPos::toLong));
 }
