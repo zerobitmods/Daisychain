@@ -25,8 +25,10 @@ import java.util.List;
  * Keep, Fill or Max stock.
  * <p>
  * Names no Mekanism type: handlers and stacks go through {@link ChemicalOps} (H and S are Mekanism's types at run
- * time). If anything Mekanism-side throws or is missing, gas switches off for the session (Chemicals.switchOff); a
- * throw between taking chemicals out and putting them in first tries to put them back.
+ * time). If something Mekanism-side is missing (a LinkageError), gas switches off for the session
+ * (Chemicals.switchOff). Step 184: a handler that throws only takes itself out: a destination is skipped for
+ * QUARANTINE_TICKS, a source's side stops this run; a throw between taking chemicals out and putting them in first puts
+ * them back.
  */
 final class ChemicalTransfer {
     private static final int RESOURCE = PipeKind.CHEMICALS;
@@ -36,6 +38,13 @@ final class ChemicalTransfer {
     private static final long CANT_COUNT = Long.MIN_VALUE;
 
     private static boolean warnedAboutLeftover;
+    /** Step 184: tryMove's answer when the destination's handler threw (it is left alone for QUARANTINE_TICKS). */
+    private static final long TARGET_FAILED = -2;
+    /** Step 184: how long a destination whose handler threw is skipped (10 s). */
+    static final int QUARANTINE_TICKS = 200;
+    /** Step 184: what the last TARGET_FAILED threw (server thread only), for the warning. */
+    @Nullable
+    private static RuntimeException lastFailure;
 
     private ChemicalTransfer() {
     }
@@ -66,8 +75,12 @@ final class ChemicalTransfer {
         try {
             run(level, extractor, side, destinations, distribution, allowSelfFeed, filter, deny, tierAmount, sideBatch,
                     keep, fill, maxCounted, maxTanks, maxCalls, ops);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             Chemicals.switchOff("moving chemicals at " + extractor.pos.toShortString(), e);
+        } catch (RuntimeException e) {
+            // Step 184: the source (or a lookup) threw: only this side stops for now (it backs off like any side that
+            // moved nothing); gas stays on everywhere else.
+            Chemicals.handlerFailed("moving chemicals out of the block next to " + extractor.pos.toShortString(), e);
         } finally {
             for (int i = 0; i < extractor.chemicalFillSize; i++) {
                 extractor.chemicalFillTargets[i] = null; // don't keep other mods' handlers alive between transfers
@@ -290,10 +303,11 @@ final class ChemicalTransfer {
         Object chemical = ops.chemical(offer);
         long remaining = ops.amount(offer);
         long sent = 0;
+        long now = level.getGameTime();
         for (int i = 0; i < ordered.size() && remaining > 0 && extractor.calls < maxCalls; i++) {
             PipeNetwork.Endpoint destination = ordered.get(i);
             if ((!allowSelfFeed && destination.targetPos().equals(sourcePos))
-                    || !destination.acceptsChemical(ops, chemical)) {
+                    || !destination.acceptsChemical(ops, chemical) || destination.chemicalFailedUntil > now) {
                 continue;
             }
             H target = (H) destination.chemicalHandler(level);
@@ -301,7 +315,13 @@ final class ChemicalTransfer {
                 continue;
             }
             long want = remaining;
-            long room = roomFor(extractor, ops, destination, target, chemical, fill, maxCounted);
+            long room;
+            try {
+                room = roomFor(extractor, ops, destination, target, chemical, fill, maxCounted);
+            } catch (RuntimeException e) {
+                quarantine(destination, now, e);
+                continue;
+            }
             if (room != NO_LIMIT) {
                 if (room <= 0) {
                     continue;
@@ -309,6 +329,10 @@ final class ChemicalTransfer {
                 want = Math.min(want, room);
             }
             long result = tryMove(level, extractor, ops, source, ops.withAmount(offer, want), target, ordered);
+            if (result == TARGET_FAILED) {
+                quarantine(destination, now, lastFailure);
+                continue;
+            }
             if (result < 0) {
                 break; // the source no longer has it
             }
@@ -335,6 +359,7 @@ final class ChemicalTransfer {
         int count = destinations.size();
         long remaining = ops.amount(offer);
         long sent = 0;
+        long now = level.getGameTime();
         int groupStart = 0;
         while (groupStart < count && remaining > 0 && extractor.calls < maxCalls) {
             int priority = destinations.get(groupStart).priority();
@@ -347,7 +372,7 @@ final class ChemicalTransfer {
             for (int i = groupStart; i < groupEnd; i++) {
                 PipeNetwork.Endpoint destination = destinations.get(i);
                 if ((allowSelfFeed || !destination.targetPos().equals(sourcePos))
-                        && destination.acceptsChemical(ops, chemical)) {
+                        && destination.acceptsChemical(ops, chemical) && destination.chemicalFailedUntil <= now) {
                     eligible++;
                 }
             }
@@ -364,7 +389,7 @@ final class ChemicalTransfer {
                     int index = groupStart + (position - groupStart + k) % size;
                     PipeNetwork.Endpoint destination = destinations.get(index);
                     if ((!allowSelfFeed && destination.targetPos().equals(sourcePos))
-                            || !destination.acceptsChemical(ops, chemical)) {
+                            || !destination.acceptsChemical(ops, chemical) || destination.chemicalFailedUntil > now) {
                         continue;
                     }
                     long share = base + (visited < extra ? 1 : 0);
@@ -379,7 +404,13 @@ final class ChemicalTransfer {
                     if (target == null) {
                         continue;
                     }
-                    long room = roomFor(extractor, ops, destination, target, chemical, fill, maxCounted);
+                    long room;
+                    try {
+                        room = roomFor(extractor, ops, destination, target, chemical, fill, maxCounted);
+                    } catch (RuntimeException e) {
+                        quarantine(destination, now, e);
+                        continue;
+                    }
                     if (room != NO_LIMIT) {
                         if (room <= 0) {
                             continue;
@@ -388,6 +419,10 @@ final class ChemicalTransfer {
                     }
                     long result = tryMove(level, extractor, ops, source, ops.withAmount(offer, share), target,
                             destinations);
+                    if (result == TARGET_FAILED) {
+                        quarantine(destination, now, lastFailure);
+                        continue;
+                    }
                     if (result < 0) {
                         sourceEmpty = true;
                         break;
@@ -412,12 +447,18 @@ final class ChemicalTransfer {
 
     /**
      * One safe move of up to want's amount into target. Returns mB that ended up in the target, 0 if it takes none, or
-     * -1 if the source no longer has the chemical. If the real insert throws, what was taken out is put back first,
-     * then the throw goes on (and switches gas off).
+     * -1 if the source no longer has the chemical, or TARGET_FAILED if the destination's handler threw (step 184; what was
+     * taken out is put back first). A LinkageError still goes on and switches gas off.
      */
     private static <H, S> long tryMove(ServerLevel level, Extractor extractor, ChemicalOps<H, S> ops, H source, S want,
                                        H target, List<PipeNetwork.Endpoint> others) {
-        long accepted = ops.insert(target, want, true);
+        long accepted;
+        try {
+            accepted = ops.insert(target, want, true);
+        } catch (RuntimeException e) {
+            lastFailure = e; // step 184: this destination is left alone for a while; nothing was taken out yet
+            return TARGET_FAILED;
+        }
         extractor.calls++;
         if (accepted <= 0) {
             return 0;
@@ -430,9 +471,15 @@ final class ChemicalTransfer {
         long inserted;
         try {
             inserted = ops.insert(target, taken, false);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             putBack(level, extractor, ops, source, taken, target, others);
             throw e;
+        } catch (RuntimeException e) {
+            // Step 184: put back what was taken out; only this destination is left alone, gas stays on.
+            extractor.calls++;
+            putBack(level, extractor, ops, source, taken, target, others);
+            lastFailure = e;
+            return TARGET_FAILED;
         }
         extractor.calls++;
         long took = Math.max(0, Math.min(inserted, ops.amount(taken)));
@@ -442,6 +489,14 @@ final class ChemicalTransfer {
             putBack(level, extractor, ops, source, ops.withAmount(taken, ops.amount(taken) - took), target, others);
         }
         return took;
+    }
+
+    /** Step 184: a destination's handler threw: skip it for QUARANTINE_TICKS and log it (the first few times). */
+    private static void quarantine(PipeNetwork.Endpoint destination, long now, @Nullable RuntimeException cause) {
+        destination.chemicalFailedUntil = now + QUARANTINE_TICKS;
+        Chemicals.handlerFailed("moving chemicals into " + destination.targetPos().toShortString(),
+                cause != null ? cause : new IllegalStateException("unknown"));
+        lastFailure = null;
     }
 
     /**
