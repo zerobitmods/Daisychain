@@ -393,6 +393,8 @@ public final class PipeNetwork {
          * as full. Shared by all pull sides sending here; starts at 0 when the network is built.
          */
         int itemSlotHint;
+        /** Step F108 (port of 184): game time until which chemical transfers skip this destination (its handler threw). */
+        long chemicalFailedUntil;
         /**
          * Step F65 (port of 139): for destinations of a double chest or smaller, what the item transfer numbered slotMemoryId
          * (Extractor.itemTransferId) learned about their slots: slotTookMask = slots that took items in that transfer

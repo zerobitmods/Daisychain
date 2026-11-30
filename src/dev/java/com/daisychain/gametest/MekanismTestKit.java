@@ -25,7 +25,7 @@ import javax.annotation.Nullable;
 /**
  * Step F96 (port of 172; game tests only, and only called when Mekanism is loaded): fills and reads Mekanism chemical
  * tanks (gas) through Mekanism's api, and gives barrels a gas handler that takes gas in simulation but throws when it
- * really arrives (to check that a throwing handler switches gas off without losing anything).
+ * really arrives (to check that a throwing handler loses nothing and leaves gas on, step F108).
  */
 final class MekanismTestKit {
     private static final Capability<IGasHandler> GAS = CapabilityManager.get(new CapabilityToken<>() {

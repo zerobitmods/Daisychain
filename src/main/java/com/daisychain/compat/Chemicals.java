@@ -22,9 +22,11 @@ import java.util.function.BooleanSupplier;
  * Step F95 (port of step 171): what the rest of Daisychain uses for Mekanism chemicals (gas, infusion, pigment, slurry). Never names a
  * Mekanism class itself; it calls {@link MekanismChemicals} only while Mekanism is loaded and gas is still on.
  * <p>
- * If Mekanism's hookup breaks (a Mekanism update moved or changed what we use, or one of its handlers throws), gas
- * switches off until the game restarts, with one warning in the log. Gas pipes stay where they are and carry nothing;
- * items, fluids, energy and redstone keep working.
+ * If Mekanism's hookup breaks (a Mekanism update moved or changed what we use: a LinkageError, or the startup check),
+ * gas switches off until the game restarts, with one warning in the log. Gas pipes stay where they are and carry
+ * nothing; items, fluids, energy and redstone keep working. Step F108 (port of 184): a block or item that merely throws (one buggy
+ * handler, often from another mod) no longer switches gas off for everyone: that call answers "nothing", a warning is
+ * logged (the first few times), and ChemicalTransfer leaves that block alone for a while.
  */
 public final class Chemicals {
     private static final boolean MEKANISM = ModList.get().isLoaded("mekanism");
@@ -59,8 +61,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.hasHandler(level, pos, side);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("looking for a chemical handler at " + pos.toShortString(), e);
+            return false;
+        } catch (RuntimeException e) {
+            handlerFailed("looking for a chemical handler at " + pos.toShortString(), e);
             return false;
         }
     }
@@ -78,8 +83,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.newCache(level, pos, side, onValid, onInvalidate);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("looking for a chemical handler at " + pos.toShortString(), e);
+            return null;
+        } catch (RuntimeException e) {
+            handlerFailed("looking for a chemical handler at " + pos.toShortString(), e);
             return null;
         }
     }
@@ -88,8 +96,10 @@ public final class Chemicals {
     public static void releaseCache(Object cache) {
         try {
             MekanismChemicals.releaseCache(cache);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("releasing a chemical handler cache", e);
+        } catch (RuntimeException e) {
+            handlerFailed("releasing a chemical handler cache", e);
         }
     }
 
@@ -97,8 +107,10 @@ public final class Chemicals {
     public static void forgetEmpty(Object cache) {
         try {
             MekanismChemicals.forgetEmpty(cache);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("waking a chemical handler cache", e);
+        } catch (RuntimeException e) {
+            handlerFailed("waking a chemical handler cache", e);
         }
     }
 
@@ -110,8 +122,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.handler(cache, type);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("reading a chemical handler", e);
+            return null;
+        } catch (RuntimeException e) {
+            handlerFailed("reading a chemical handler", e);
             return null;
         }
     }
@@ -124,8 +139,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.ops(type);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("setting up chemical transfers", e);
+            return null;
+        } catch (RuntimeException e) {
+            handlerFailed("setting up chemical transfers", e);
             return null;
         }
     }
@@ -150,8 +168,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.exists(id.type(), id.id());
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("looking up chemical " + id, e);
+            return false;
+        } catch (RuntimeException e) {
+            handlerFailed("looking up chemical " + id, e);
             return false;
         }
     }
@@ -164,8 +185,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.byId(id.type(), id.id());
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("looking up chemical " + id, e);
+            return null;
+        } catch (RuntimeException e) {
+            handlerFailed("looking up chemical " + id, e);
             return null;
         }
     }
@@ -181,8 +205,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.tag(type, tag);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("making chemical tag #" + tag, e);
+            return null;
+        } catch (RuntimeException e) {
+            handlerFailed("making chemical tag #" + tag, e);
             return null;
         }
     }
@@ -194,8 +221,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.tagExists(type, tag);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("looking up chemical tag #" + tag, e);
+            return false;
+        } catch (RuntimeException e) {
+            handlerFailed("looking up chemical tag #" + tag, e);
             return false;
         }
     }
@@ -207,8 +237,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.tagsOf(id.type(), id.id());
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("reading the tags of chemical " + id, e);
+            return List.of();
+        } catch (RuntimeException e) {
+            handlerFailed("reading the tags of chemical " + id, e);
             return List.of();
         }
     }
@@ -220,8 +253,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.allTagNames(type);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("listing chemical tags", e);
+            return List.of();
+        } catch (RuntimeException e) {
+            handlerFailed("listing chemical tags", e);
             return List.of();
         }
     }
@@ -234,8 +270,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.idInItem(stack);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("reading the chemical in " + stack, e);
+            return null;
+        } catch (RuntimeException e) {
+            handlerFailed("reading the chemical in " + stack, e);
             return null;
         }
     }
@@ -248,8 +287,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.idOfIngredient(ingredient);
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("reading a JEI chemical", e);
+            return null;
+        } catch (RuntimeException e) {
+            handlerFailed("reading a JEI chemical", e);
             return null;
         }
     }
@@ -262,8 +304,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.name(id.type(), id.id());
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("reading the name of chemical " + id, e);
+            return null;
+        } catch (RuntimeException e) {
+            handlerFailed("reading the name of chemical " + id, e);
             return null;
         }
     }
@@ -279,8 +324,11 @@ public final class Chemicals {
         }
         try {
             return MekanismChemicals.look(id.type(), id.id());
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError e) {
             switchOff("reading the look of chemical " + id, e);
+            return null;
+        } catch (RuntimeException e) {
+            handlerFailed("reading the look of chemical " + id, e);
             return null;
         }
     }
@@ -311,6 +359,26 @@ public final class Chemicals {
     /** For a type from pipeHandlerType: a handler that holds and takes nothing. */
     public static Object nothingHandler(int type) {
         return MekanismChemicals.nothingHandler(type);
+    }
+
+    /** Step F108 (port of 184): warnings logged for throwing chemical handlers so far (capped, so a broken block can't flood the log). */
+    private static int failures;
+    private static final int MAX_FAILURE_WARNINGS = 20;
+
+    /**
+     * Step F108 (port of 184): one chemical handler (a block, an item) threw. Gas stays on; the caller treats it as
+     * "nothing there". Logs the first few, then says it stops logging.
+     */
+    public static void handlerFailed(String what, Throwable cause) {
+        failures++;
+        if (failures == 1) {
+            Daisychain.LOGGER.warn("Daisychain: a chemical handler threw while {}. That block is left alone for a "
+                    + "while; other gas pipes keep working.", what, cause); // the first with its stack trace
+        } else if (failures <= MAX_FAILURE_WARNINGS) {
+            Daisychain.LOGGER.warn("Daisychain: a chemical handler threw while {} ({}). That block is left alone for a "
+                    + "while; other gas pipes keep working.{}", what, cause,
+                    failures == MAX_FAILURE_WARNINGS ? " (Not logging further chemical handler errors.)" : "");
+        }
     }
 
     /** Turns gas off for the rest of this game, with one warning. */

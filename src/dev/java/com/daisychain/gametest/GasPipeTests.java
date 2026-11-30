@@ -185,26 +185,33 @@ public final class GasPipeTests {
     }
 
     static void gasLine(GameTestHelper helper, long hydrogen, @javax.annotation.Nullable Block atB, Block pipe) {
+        gasLineAt(helper, 2, hydrogen, atB, pipe);
+    }
+
+    /** The same line along row z: tank A at (1,1,z), pipes x 2..4, tank B (or atB) at (5,1,z). */
+    static void gasLineAt(GameTestHelper helper, int z, long hydrogen, @javax.annotation.Nullable Block atB, Block pipe) {
         Block tank = BuiltInRegistries.BLOCK.get(TANK);
-        helper.setBlock(TANK_A, tank.defaultBlockState());
-        chemicalSidesOn(helper, TANK_A);
+        BlockPos tankA = new BlockPos(1, 1, z);
+        BlockPos tankB = new BlockPos(5, 1, z);
+        helper.setBlock(tankA, tank.defaultBlockState());
+        chemicalSidesOn(helper, tankA);
         if (atB == null) {
-            helper.setBlock(TANK_B, tank.defaultBlockState());
-            chemicalSidesOn(helper, TANK_B);
+            helper.setBlock(tankB, tank.defaultBlockState());
+            chemicalSidesOn(helper, tankB);
         } else {
-            helper.setBlock(TANK_B, atB.defaultBlockState());
+            helper.setBlock(tankB, atB.defaultBlockState());
         }
         if (hydrogen > 0) {
-            long in = MekanismTestKit.fill(helper.getLevel(), helper.absolutePos(TANK_A), "mekanism:hydrogen", hydrogen);
+            long in = MekanismTestKit.fill(helper.getLevel(), helper.absolutePos(tankA), "mekanism:hydrogen", hydrogen);
             helper.assertTrue(in == hydrogen, "Setup: tank A took " + in + " mB");
         }
         for (int x = 2; x <= 4; x++) {
-            helper.setBlock(new BlockPos(x, 1, 2), pipe.defaultBlockState());
+            helper.setBlock(new BlockPos(x, 1, z), pipe.defaultBlockState());
         }
         for (int x = 2; x <= 4; x++) {
-            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(x, 1, 2)));
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(x, 1, z)));
         }
-        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(new BlockPos(2, 1, 2)),
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(new BlockPos(2, 1, z)),
                 1 << Direction.WEST.get3DDataValue());
     }
 
@@ -340,19 +347,27 @@ public final class GasPipeTests {
 
     /**
      * A destination that accepts in simulation but throws when the hydrogen really arrives (a barrel with the test
-     * handler): gas switches off, and the hydrogen taken out goes back into tank A.
+     * handler): the hydrogen taken out goes back into tank A, and (step F108) gas stays on: a second line next to it
+     * still delivers everything. Before step F108 one throwing block switched gas off for the whole server.
      */
-    @GameTest(template = EMPTY, batch = "gasThrows", timeoutTicks = 100)
-    public static void throwingHandlerSwitchesGasOff(GameTestHelper helper) {
+    @GameTest(template = EMPTY, batch = "gasThrows", timeoutTicks = 200)
+    public static void throwingHandlerLeavesGasOn(GameTestHelper helper) {
         if (!Chemicals.mekanismLoaded()) {
             helper.succeed();
             return;
         }
         gasLine(helper, 1_000, Blocks.BARREL);
-        helper.succeedWhen(() -> {
-            helper.assertFalse(Chemicals.available(), "Gas is still on after a handler threw");
+        gasLineAt(helper, 4, 2_000, null, ModBlocks.GAS_PIPE.get());
+        BlockPos otherB = new BlockPos(5, 1, 4);
+        helper.runAfterDelay(30, () -> {
+            helper.assertTrue(Chemicals.available(), "Gas switched off after one handler threw");
             helper.assertTrue(gas(helper, TANK_A) == 1_000, "Tank A has " + gas(helper, TANK_A) + " (should be back to 1000)");
-            // Finished tests stay in the world: without this the barrel would switch gas off again in later batches.
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(Chemicals.available(), "Gas switched off after one handler threw");
+            helper.assertTrue(gas(helper, otherB) == 2_000, "The other line's tank B has " + gas(helper, otherB));
+            helper.assertTrue(gas(helper, TANK_A) == 1_000, "Tank A has " + gas(helper, TANK_A) + " (should be back to 1000)");
+            // Finished tests stay in the world: without this the barrel would keep throwing in later batches.
             helper.setBlock(TANK_B, Blocks.AIR.defaultBlockState());
         });
     }
