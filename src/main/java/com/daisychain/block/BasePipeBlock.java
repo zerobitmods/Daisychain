@@ -162,6 +162,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (neighborState.getBlock() instanceof BasePipeBlock) {
             return connectsToOtherPipe(neighborState); // step 161: only the redstone pipe, as an output
         }
+        if (neighborState.is(ModTags.NEVER_CONNECT)) {
+            return false; // step F120 (197): pack makers' "pipes leave this block alone"
+        }
         return !neighborState.isAir() && canConnectToBlock(level, neighborPos, side.getOpposite());
     }
 

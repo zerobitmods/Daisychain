@@ -25,6 +25,16 @@ down.
 
 Each player also gets their own `config/daisychain-client.toml` for personal things like hints and which view screens open in.
 
+## Block tags
+
+Datapacks and KubeJS can tune which blocks pipes work with:
+
+- `daisychain:never_connect`: pipes don't connect to these blocks at all. Handy for a storage block that's slow to ask, or
+  anything you'd rather keep off the network. Empty by default.
+- `daisychain:energy_auto_pull`: a new energy pipe side next to one of these starts out pulling (Flux Networks' flux point is
+  in it already).
+- `daisychain:not_facades`: blocks that can't be made into facades.
+
 ## Commands
 
 These all need operator permission.
