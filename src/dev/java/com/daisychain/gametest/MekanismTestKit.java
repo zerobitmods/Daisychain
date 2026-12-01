@@ -31,7 +31,25 @@ final class MekanismTestKit {
      */
     static volatile boolean throwingArmed;
 
+    private static final BlockCapability<mekanism.api.energy.IStrictEnergyHandler, Direction> STRICT_ENERGY =
+            BlockCapability.createSided(ResourceLocation.fromNamespaceAndPath("mekanism", "strict_energy_handler"),
+                    mekanism.api.energy.IStrictEnergyHandler.class);
+
     private MekanismTestKit() {
+    }
+
+    /** Step 203: fills a Mekanism block's energy to the top (a generator that has been running a while). */
+    static boolean fillEnergy(ServerLevel level, BlockPos pos) {
+        for (Direction side : Direction.values()) {
+            mekanism.api.energy.IStrictEnergyHandler handler = level.getCapability(STRICT_ENERGY, pos, side);
+            if (handler != null && handler.getEnergyContainerCount() > 0) {
+                for (int i = 0; i < handler.getEnergyContainerCount(); i++) {
+                    handler.setEnergy(i, handler.getMaxEnergy(i));
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     private static IChemicalHandler handler(ServerLevel level, BlockPos pos) {

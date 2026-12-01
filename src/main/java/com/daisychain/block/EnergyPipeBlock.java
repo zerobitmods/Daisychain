@@ -151,7 +151,8 @@ public final class EnergyPipeBlock extends BasePipeBlock {
      * sides, so the pipe never drains a battery on its own. Some generators say they can take energy too (Mekanism's, on
      * their output face): such a block counts as a generator only if it has room and still refuses 1,000 FE (asked as a
      * simulation, nothing moves). A full battery can't be told apart that way, so it stays an insert side. Step 181:
-     * blocks in the tag daisychain:energy_auto_pull (flux points, which push their power out) start as pull sides too. Asked once,
+     * blocks in the tag daisychain:energy_auto_pull (flux points, which push their power out) start as pull sides too.
+     * Step 203: so do Mekanism's generators, named in that tag, which a full one would otherwise fail (full = no room). Asked once,
      * one tick after the side connected; a handler that throws counts as "no".
      */
     @Override

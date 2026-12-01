@@ -48,6 +48,7 @@ public final class ModTags {
      * and answer "neither gives nor takes" when asked (a Flux Networks flux point). Not a general rule: a Flux Plug that
      * hasn't joined its network yet gives the same answers but wants power. Optional entries; pack makers can add more.
      */
+    // Step 203: the shipped tag also names Mekanism's generators (optional entries), so a full one starts as pull.
     public static final TagKey<Block> ENERGY_AUTO_PULL =
             TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("daisychain", "energy_auto_pull"));
 

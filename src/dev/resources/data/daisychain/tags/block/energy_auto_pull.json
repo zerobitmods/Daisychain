@@ -5,6 +5,30 @@
       "id": "fluxnetworks:flux_point",
       "required": false
     },
+    {
+      "id": "mekanismgenerators:heat_generator",
+      "required": false
+    },
+    {
+      "id": "mekanismgenerators:solar_generator",
+      "required": false
+    },
+    {
+      "id": "mekanismgenerators:advanced_solar_generator",
+      "required": false
+    },
+    {
+      "id": "mekanismgenerators:wind_generator",
+      "required": false
+    },
+    {
+      "id": "mekanismgenerators:gas_burning_generator",
+      "required": false
+    },
+    {
+      "id": "mekanismgenerators:bio_generator",
+      "required": false
+    },
     "minecraft:brewing_stand"
   ]
 }
