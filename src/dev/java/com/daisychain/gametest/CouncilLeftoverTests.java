@@ -113,4 +113,41 @@ public final class CouncilLeftoverTests {
     private static final net.minecraft.server.level.TicketType<net.minecraft.world.level.ChunkPos> TICKET =
             net.minecraft.server.level.TicketType.create("daisychain_council_test",
                     java.util.Comparator.comparingLong(net.minecraft.world.level.ChunkPos::toLong));
+
+    /**
+     * Step 194 / F117 (council finding 6): a paste put a diamond upgrade and a filter over an iron upgrade; the player no longer
+     * has the iron one, so undo puts the settings back but leaves the diamond in place. Redo must still put the filter
+     * back (before, it compared with the original "before" snapshot, saw a mismatch and skipped the side).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 40)
+    public static void redoAfterUndoWithoutOldUpgrade(GameTestHelper helper) {
+        net.minecraft.server.level.ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(2, 1, 2));
+        helper.setBlock(new BlockPos(1, 1, 2), Blocks.CHEST.defaultBlockState());
+        helper.setBlock(new BlockPos(2, 1, 2), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        BasePipeBlock.refreshArms(level, at);
+        BasePipeBlock.setPullSidesForTest(level, at, 1 << Direction.WEST.get3DDataValue());
+        PipeDataBlockEntity data = (PipeDataBlockEntity) level.getBlockEntity(at);
+        data.setUpgradeLevel(Direction.WEST, 1); // iron
+        net.minecraft.nbt.CompoundTag before = data.copySide(Direction.WEST, false, level.registryAccess());
+        // The paste: diamond + a diamond in the filter.
+        data.setUpgradeLevel(Direction.WEST, 3);
+        data.setFilterEntry(Direction.WEST, 0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND),
+                false, com.daisychain.block.PipeKind.ITEMS);
+        net.minecraft.nbt.CompoundTag after = data.copySide(Direction.WEST, false, level.registryAccess());
+        // A fake player: a server player with an empty inventory and no connection (no packets, no highlights).
+        net.minecraft.server.level.ServerPlayer player = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "daisychain_test"));
+        player.getAbilities().mayBuild = true;
+        String pipeId = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(ModBlocks.ITEM_PIPE.get()).toString();
+        com.daisychain.item.CopierSessions.of(player.getUUID()).record(new com.daisychain.item.CopierSessions.SideChange(
+                at, Direction.WEST, false, before, 1, after), level.dimension(), pipeId, 1024);
+        com.daisychain.item.SettingsCopierItem.undo(player, 0); // the player has no iron upgrade: diamond stays
+        helper.assertTrue(data.upgradeLevel(Direction.WEST) == 3, "Setup: undo took the diamond back without an iron one");
+        com.daisychain.item.SettingsCopierItem.redo(player);
+        net.minecraft.nbt.CompoundTag now = data.copySide(Direction.WEST, false, level.registryAccess());
+        com.daisychain.item.CopierSessions.remove(player.getUUID());
+        helper.assertTrue(now.equals(after), "Redo skipped the side (the filter wasn't put back)");
+        helper.succeed();
+    }
 }

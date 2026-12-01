@@ -403,11 +403,15 @@ public final class SettingsCopierItem extends Item {
                     missingItem = missing;
                 }
             }
+            // Step F117 (194): redo compares the side with what undo really left. If the old upgrade couldn't be taken
+            // from the player, the pasted one stayed, and the original "before" no longer matches.
+            CompoundTag left = data.copySide(change.side(), change.insert(), level.registryAccess());
             BasePipeBlock.dropDataIfUnused(level, pos);
             restored++;
             restoredPipes.add(pos.asLong());
             restoredSides.add(change.side());
-            undone.changes.add(0, change); // keep the paste's own order for redo
+            undone.changes.add(0, new CopierSessions.SideChange(change.pos(), change.side(), change.insert(), left,
+                    change.beforeUpgrade(), change.after())); // keep the paste's own order for redo
         }
         if (!undone.changes.isEmpty()) {
             session.pushRedo(undone);
@@ -487,8 +491,11 @@ public final class SettingsCopierItem extends Item {
                     missingItem = missing;
                 }
             }
+            // Step F117 (194): the same the other way: a later undo compares with what redo really left.
+            CompoundTag left = data.copySide(change.side(), change.insert(), level.registryAccess());
             BasePipeBlock.dropDataIfUnused(level, pos);
-            redone.changes.add(change);
+            redone.changes.add(new CopierSessions.SideChange(change.pos(), change.side(), change.insert(),
+                    change.before(), change.beforeUpgrade(), left));
             pipes.add(pos.asLong());
             sides.add(change.side());
         }
