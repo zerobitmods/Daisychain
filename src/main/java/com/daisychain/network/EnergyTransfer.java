@@ -63,7 +63,7 @@ final class EnergyTransfer {
             }
             limit = (int) Math.min(limit, spare);
         }
-        int offer = source.extractEnergy(limit, true);
+        int offer = Math.min(limit, source.extractEnergy(limit, true)); // step F118 (195): never past the limit
         extractor.calls++;
         if (offer <= 0) {
             return 0; // empty, or the block doesn't let energy out

@@ -150,4 +150,56 @@ public final class CouncilLeftoverTests {
         helper.assertTrue(now.equals(after), "Redo skipped the side (the filter wasn't put back)");
         helper.succeed();
     }
+
+    /**
+     * Step 195 / F118 (council finding 3): a source slot that offers cobblestone but hands over dirt when really asked. The
+     * dirt goes back into the source (no filter ever checked it); none reaches the chest.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 80)
+    public static void sourceGivingAnotherItemIsRefused(GameTestHelper helper) {
+        BlockPos table = new BlockPos(1, 1, 2);
+        BlockPos chest = new BlockPos(3, 1, 2);
+        net.minecraftforge.items.ItemStackHandler lying = new net.minecraftforge.items.ItemStackHandler(2) {
+            {
+                setStackInSlot(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COBBLESTONE, 64));
+            }
+
+            @Override
+            public net.minecraft.world.item.ItemStack extractItem(int slot, int amount, boolean simulate) {
+                net.minecraft.world.item.ItemStack out = super.extractItem(slot, amount, simulate);
+                return simulate || out.isEmpty() ? out
+                        : new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIRT, out.getCount());
+            }
+        };
+        SwitchableInventory.setHandler(helper.absolutePos(table), lying);
+        helper.setBlock(table, Blocks.ENCHANTING_TABLE.defaultBlockState());
+        helper.setBlock(chest, Blocks.CHEST.defaultBlockState());
+        BlockPos pipe = helper.absolutePos(new BlockPos(2, 1, 2));
+        helper.setBlock(new BlockPos(2, 1, 2), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        BasePipeBlock.refreshArms(helper.getLevel(), pipe);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pipe, 1 << Direction.WEST.get3DDataValue());
+        PipeDataBlockEntity data = (PipeDataBlockEntity) helper.getLevel().getBlockEntity(pipe);
+        data.setUpgradeLevel(Direction.WEST, 3);
+        // The chest's side only lets cobblestone in.
+        data.setFilterEntry(Direction.EAST, 0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COBBLESTONE),
+                true, com.daisychain.block.PipeKind.ITEMS);
+        helper.runAfterDelay(40, () -> {
+            int dirtInChest = 0;
+            int inChest = 0;
+            if (helper.getLevel().getBlockEntity(helper.absolutePos(chest))
+                    instanceof net.minecraft.world.level.block.entity.ChestBlockEntity c) {
+                for (int i = 0; i < c.getContainerSize(); i++) {
+                    inChest += c.getItem(i).getCount();
+                    if (c.getItem(i).is(net.minecraft.world.item.Items.DIRT)) {
+                        dirtInChest += c.getItem(i).getCount();
+                    }
+                }
+            }
+            int inSource = lying.getStackInSlot(0).getCount() + lying.getStackInSlot(1).getCount();
+            SwitchableInventory.set(helper.absolutePos(table), false);
+            helper.assertTrue(dirtInChest == 0, dirtInChest + " dirt got past a cobblestone-only filter");
+            helper.assertTrue(inSource + inChest == 64, "Items lost or made: " + (inSource + inChest) + " (should be 64)");
+            helper.succeed();
+        });
+    }
 }

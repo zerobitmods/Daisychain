@@ -129,6 +129,9 @@ final class FluidTransfer {
             if (offer.isEmpty() || !Compat.sameFluidSameData(offer, inTank)) {
                 continue;
             }
+            if (offer.getAmount() > limit) {
+                offer = Compat.withAmount(offer, limit); // step F118 (195): a source offering more than asked can't pass the limit
+            }
             int sent = distribution == Distribution.ROUND_ROBIN
                     ? splitRoundRobin(level, extractor, sideIndex, source, offer, destinations, sourcePos,
                             allowSelfFeed, fluidFill, maxCounted, maxCalls)
@@ -421,6 +424,11 @@ final class FluidTransfer {
         FluidStack drained = source.drain(Compat.withAmount(want, Math.min(accepted, want.getAmount())), FluidAction.EXECUTE);
         extractor.calls++;
         if (drained.isEmpty()) {
+            return -1;
+        }
+        if (!Compat.sameFluidSameData(drained, want)) {
+            // Step F118 (195): the source gave another fluid than it offered: it goes back, the filters never checked it.
+            putBack(extractor, source, drained, target, others);
             return -1;
         }
         int filled;

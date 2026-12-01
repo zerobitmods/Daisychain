@@ -193,6 +193,9 @@ final class ChemicalTransfer {
             if (ops.isEmpty(offer) || ops.chemical(offer) != chemical) {
                 continue;
             }
+            if (ops.amount(offer) > limit) {
+                offer = ops.withAmount(offer, limit); // step F118 (195): a source offering more than asked can't pass the limit
+            }
             long sent = distribution == Distribution.ROUND_ROBIN
                     ? splitRoundRobin(level, extractor, type, sideIndex, ops, source, offer, destinations, sourcePos,
                             allowSelfFeed, chemicalFill, maxCounted, maxCalls)
@@ -485,6 +488,11 @@ final class ChemicalTransfer {
         S taken = ops.extract(source, ops.withAmount(want, Math.min(accepted, ops.amount(want))), false);
         extractor.calls++;
         if (ops.isEmpty(taken)) {
+            return -1;
+        }
+        if (ops.chemical(taken) != ops.chemical(want)) {
+            // Step F118 (195): the source gave another chemical than it offered: it goes back, the filters never checked it.
+            putBack(level, extractor, type, ops, source, taken, target, others);
             return -1;
         }
         long inserted;
