@@ -76,6 +76,8 @@ public final class PullSideMenu extends AbstractContainerMenu {
 
     /** Menu button id for "Clear filter". */
     public static final int BUTTON_CLEAR_FILTER = 0;
+    /** Step F124 (201): lists what's in the block on this side in the filter. */
+    public static final int BUTTON_ADD_FROM_BLOCK = 1;
     /** Menu button ids 10, 11, 12: show the Items / Fluids / Energy tab (universal pipes, step 33a). */
     public static final int BUTTON_SHOW_RESOURCE = 10;
     /** Step 44: the client says which view it shows (20 = Simple, 21 = Advanced). Not stored. */
@@ -602,6 +604,16 @@ public final class PullSideMenu extends AbstractContainerMenu {
     public boolean clickMenuButton(Player player, int id) {
         if (id == BUTTON_CLEAR_FILTER && data != null && hasFilter()) {
             data.clearFilter(side, insert, resource);
+            return true;
+        }
+        if (id == BUTTON_ADD_FROM_BLOCK && data != null && hasFilter()
+                && player.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                && com.daisychain.block.ClaimCheck.mayChange(serverLevel, pos.relative(side), player)) {
+            // Step F124 (201): only where the player may build (claims), so it can't read someone else's chest.
+            int added = data.addFromNeighbor(serverLevel, pos, side, insert, resource,
+                    com.daisychain.config.DaisychainConfig.MAX_SLOTS_COUNTED.get());
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable(added > 0
+                    ? "message.daisychain.filter_added" : "message.daisychain.filter_added_none", added), true);
             return true;
         }
         int shown = id - BUTTON_SHOW_RESOURCE;

@@ -342,6 +342,11 @@ public final class ItemFilter {
 
     // ---------------------------------------------------------------- reading
 
+    /** Step F124 (201): true if nothing is listed in this slot. */
+    public boolean isSlotEmpty(int slot) {
+        return slot < 0 || slot >= SIZE || entries[slot] == null || entries[slot].isEmpty();
+    }
+
     /** The display copy for a filter slot (empty if unused). Never hand this to a player as a real item. */
     public ItemStack display(int slot) {
         return slot >= 0 && slot < SIZE ? display[slot] : ItemStack.EMPTY;
