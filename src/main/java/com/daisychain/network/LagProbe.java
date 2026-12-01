@@ -34,7 +34,7 @@ import java.util.UUID;
  * pay one null check per transfer and nothing else. While it runs, each transfer costs two System.nanoTime() calls and
  * a few additions; each pulling pipe gets one Sample the first time it is seen (dropped again at the end).
  */
-final class LagProbe {
+public final class LagProbe {
     /** Networks listed in the report. */
     private static final int TOP_NETWORKS = 5;
     /** Busiest pull sides outlined per listed network. */
@@ -240,18 +240,7 @@ final class LagProbe {
 
             StringBuilder second = new StringBuilder(String.format(Locale.ROOT, "    %d pull side%s, %s calls/tick",
                     stat.sides.size(), stat.sides.size() == 1 ? "" : "s", compact(stat.calls / tickCount)));
-            if (stat.moved[PipeKind.ITEMS] > 0) {
-                second.append(", ").append(compact(stat.moved[PipeKind.ITEMS] / seconds)).append(" items/s");
-            }
-            if (stat.moved[PipeKind.FLUIDS] > 0) {
-                second.append(", ").append(compact(stat.moved[PipeKind.FLUIDS] / seconds)).append(" mB/s");
-            }
-            if (stat.moved[PipeKind.ENERGY_RES] > 0) {
-                second.append(", ").append(compact(stat.moved[PipeKind.ENERGY_RES] / tickCount)).append(" FE/t");
-            }
-            if (stat.moved[PipeKind.ITEMS] + stat.moved[PipeKind.FLUIDS] + stat.moved[PipeKind.ENERGY_RES] == 0) {
-                second.append(", moved nothing");
-            }
+            second.append(movedText(stat.moved, seconds, tickCount));
             if (stat.waits > 0) {
                 second.append(String.format(Locale.ROOT, ", waited on the limit %,d times", stat.waits));
             }
@@ -329,7 +318,7 @@ final class LagProbe {
         } else if (callsPerRun >= BIG_TRANSFER_CALLS) {
             reason = String.format(Locale.ROOT, "very big transfers, about %,.0f inventory calls each (big storage "
                     + "blocks or top upgrades)", callsPerRun);
-        } else if (stat.moved[PipeKind.ITEMS] + stat.moved[PipeKind.FLUIDS] + stat.moved[PipeKind.ENERGY_RES] == 0) {
+        } else if (movedNothing(stat.moved)) {
             // Step 152: "it just moves a lot" read wrong next to "moved nothing" on the line above.
             reason = "it moved nothing while measured, its pull sides only checked for something to send";
         } else {
@@ -340,6 +329,35 @@ final class LagProbe {
             line.append(extra.withStyle(ChatFormatting.GRAY));
         }
         return line;
+    }
+
+    /**
+     * Step F119 (196): what a network moved while measured, e.g. ", 1.2k items/s, 40 mB/s of chemicals", or ", moved
+     * nothing". Chemicals were measured but left out, so a busy gas network read "moved nothing" (council review
+     * 2026-11-30).
+     */
+    public static String movedText(long[] moved, double seconds, double ticks) {
+        StringBuilder text = new StringBuilder();
+        if (moved[PipeKind.ITEMS] > 0) {
+            text.append(", ").append(compact(moved[PipeKind.ITEMS] / seconds)).append(" items/s");
+        }
+        if (moved[PipeKind.FLUIDS] > 0) {
+            text.append(", ").append(compact(moved[PipeKind.FLUIDS] / seconds)).append(" mB/s");
+        }
+        if (moved[PipeKind.CHEMICALS] > 0) {
+            text.append(", ").append(compact(moved[PipeKind.CHEMICALS] / seconds)).append(" mB/s of chemicals");
+        }
+        if (moved[PipeKind.ENERGY_RES] > 0) {
+            text.append(", ").append(compact(moved[PipeKind.ENERGY_RES] / ticks)).append(" FE/t");
+        }
+        if (movedNothing(moved)) {
+            text.append(", moved nothing");
+        }
+        return text.toString();
+    }
+
+    private static boolean movedNothing(long[] moved) {
+        return moved[PipeKind.ITEMS] + moved[PipeKind.FLUIDS] + moved[PipeKind.ENERGY_RES] + moved[PipeKind.CHEMICALS] == 0;
     }
 
     /** "item pipe, Nether Star upgrade" / "energy pipes, Diamond tier". */

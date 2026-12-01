@@ -202,4 +202,18 @@ public final class CouncilLeftoverTests {
             helper.succeed();
         });
     }
+
+    /**
+     * Step 196 / F119 (council finding 14): /daisychain lag's line for a network that only moved chemicals says how
+     * much, not "moved nothing" (chemicals were measured but left out of the report).
+     */
+    @GameTest(template = EMPTY)
+    public static void lagReportCountsChemicals(GameTestHelper helper) {
+        long[] moved = new long[com.daisychain.block.PipeKind.RESOURCE_COUNT];
+        moved[com.daisychain.block.PipeKind.CHEMICALS] = 40_000; // 4,000 mB/s over 10 s
+        String text = com.daisychain.network.LagProbe.movedText(moved, 10, 200);
+        helper.assertFalse(text.contains("moved nothing"), "A gas network read: " + text);
+        helper.assertTrue(text.contains("of chemicals"), "No chemicals in: " + text);
+        helper.succeed();
+    }
 }
