@@ -331,7 +331,6 @@ public final class LagProbe {
         return line;
     }
 
-    /** "item pipe, Nether Star upgrade" / "energy pipes, Diamond tier". */
     /**
      * Step 196: what a network moved while measured, e.g. ", 1.2k items/s, 40 mB/s of chemicals", or ", moved nothing".
      * Chemicals were measured but left out, so a busy gas network read "moved nothing" (council review 2026-11-30).
@@ -360,6 +359,7 @@ public final class LagProbe {
         return moved[PipeKind.ITEMS] + moved[PipeKind.FLUIDS] + moved[PipeKind.ENERGY_RES] + moved[PipeKind.CHEMICALS] == 0;
     }
 
+    /** "item pipe, Nether Star upgrade" / "energy pipes, Diamond tier". */
     private static MutableComponent tierLabel(Extractor extractor, Direction direction) {
         int tier = extractor.speedTier(extractor.data, direction);
         Component tierName = Component.translatable("upgrade.daisychain.tier." + UpgradeTier.byLevel(tier).id());

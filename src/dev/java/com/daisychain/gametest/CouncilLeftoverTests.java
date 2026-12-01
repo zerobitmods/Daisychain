@@ -103,7 +103,7 @@ public final class CouncilLeftoverTests {
                     net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK, pipe, Direction.WEST);
             int accepted = input == null ? -1 : input.receiveEnergy(1_000, false);
             close.run();
-            helper.assertTrue(input != null, "Setup: the pull side offers no energy input");
+            helper.assertTrue(input instanceof com.daisychain.network.EnergyInput, "Setup: the side isn't a pull side taking pushes");
             helper.assertTrue(accepted == 0, "The push went through with the signal unknown (" + accepted + " FE)");
             helper.succeed();
         });

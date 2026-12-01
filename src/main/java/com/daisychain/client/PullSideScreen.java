@@ -132,7 +132,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private final DaisyKey[] sendBackKeys = new DaisyKey[2];
     private final DaisyKey[] insertRedstoneKeys = new DaisyKey[PipeDataBlockEntity.INSERT_REDSTONE_MODES];
     private DaisyKey clearFilterKey;
-    /** Step 201: "Add from block", right-aligned in the Clear filter row (items and fluids). */
+    /** Steps 201 / 202: "Add from block", on its own row above Clear filter (items and fluids). */
     private DaisyKey addFromBlockKey;
     private int clearLabelWidth;
     private int confirmLabelWidth;
@@ -1115,7 +1115,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         tickEntry();
     }
 
-    /** Two-line tooltip: name and state, then a dim how-to line (spec). */
     /** Step 199: true if the filter shown has no entries (the ghost slots are empty). */
     private boolean filterIsEmpty() {
         for (int i = 0; i < menu.slots.size(); i++) {
@@ -1126,6 +1125,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         return true;
     }
 
+    /** Two-line tooltip: name and state, then a dim how-to line (spec). */
     private static Tooltip keyTooltip(Component state, @Nullable Component hint) {
         MutableComponent text = state.copy();
         if (hint != null) {
