@@ -1135,6 +1135,15 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         // Same pipe but no settings left: drop the block entity so plain pipes stay cheap. (Step F68 / F104: energy,
         // universal and, with Mekanism, gas pipes get a fresh, empty one straight away, see newBlockEntity.)
         if (sameBlock && state.getValue(HAS_DATA) && !newState.getValue(HAS_DATA)) {
+            // Step F115 (192): the mod only clears HAS_DATA once nothing is stored, but /setblock, /fill or a building
+            // tool can put the same pipe down without it: drop what it held instead of deleting it with the block entity.
+            if (level instanceof ServerLevel && !swappingTier) {
+                PipeDataBlockEntity data = getData(level, pos, state);
+                if (data != null) {
+                    data.dropUpgrades(level, pos);
+                    data.dropCover(level, pos);
+                }
+            }
             level.removeBlockEntity(pos);
         }
         super.onRemove(state, level, pos, newState, movedByPiston);
