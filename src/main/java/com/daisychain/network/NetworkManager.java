@@ -1082,6 +1082,7 @@ public final class NetworkManager {
             if ((extractor.extractMask & bit) == 0
                     || state.getValue(BasePipeBlock.propertyFor(direction)) != SideState.EXTRACT) {
                 extractor.sideNextRun[side] = 0;
+                extractor.stuckSince[side] = 0; // step 204: not pulling, so not stuck either
                 continue;
             }
             if (now < extractor.sideNextRun[side]) {
@@ -1103,6 +1104,7 @@ public final class NetworkManager {
                 extractor.sideNextRun[side] = retry;
                 next = Math.min(next, retry);
                 extractor.setStatus(side, SideStatus.STARTING);
+                extractor.stuckSince[side] = 0; // step 204: waiting for the signal, not for room
                 continue;
             }
             if (!active) {
@@ -1110,6 +1112,7 @@ public final class NetworkManager {
                 extractor.sideNextRun[side] = Long.MAX_VALUE;
                 extractor.setStatus(side, mode == RedstoneMode.PULSE ? SideStatus.WAITING_FOR_PULSE
                         : SideStatus.REDSTONE_OFF);
+                extractor.stuckSince[side] = 0; // step 204: switched off by redstone, so not stuck
                 continue;
             }
             if (!outOfBudget && budgetSpent()) {
@@ -1169,6 +1172,8 @@ public final class NetworkManager {
                         (byte) status(moved, noDestination, extractor.sawItems);
                 noteMoved(extractor, extractor.kind.resource() * 6 + side, moved, now);
                 noteStuck(extractor, side, moved, noDestination, extractor.sawItems, now);
+            } else {
+                extractor.stuckSince[side] = 0; // step 204: this side's pulling is switched off
             }
             tickCalls += Math.max(1, calls);
             if (extractor.index < 0) {

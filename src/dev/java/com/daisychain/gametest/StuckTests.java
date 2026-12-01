@@ -119,4 +119,35 @@ public final class StuckTests {
                 && !filter.test(new ItemStack(Items.STONE), false), "The filter doesn't list what the chest holds");
         helper.succeed();
     }
+
+    /**
+     * Step 204: a side that was stuck and is then switched off by redstone ("On with signal", no signal) isn't stuck any
+     * more: it isn't trying to send. Before, it never reached the stuck tracking again and stayed listed for good.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 120)
+    public static void stuckSideSwitchedOffIsNotListed(GameTestHelper helper) {
+        chestWithCobble(helper, new BlockPos(1, 1, 2));
+        helper.setBlock(new BlockPos(2, 1, 2), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        BlockPos pipe = helper.absolutePos(new BlockPos(2, 1, 2));
+        BasePipeBlock.refreshArms(helper.getLevel(), pipe);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pipe, 1 << Direction.WEST.get3DDataValue());
+        helper.startSequence()
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    helper.assertTrue(listed(helper, pipe, 20), "Setup: the side with nowhere to send isn't listed");
+                    com.daisychain.block.PipeDataBlockEntity data =
+                            (com.daisychain.block.PipeDataBlockEntity) helper.getLevel().getBlockEntity(pipe);
+                    data.applySetting(Direction.WEST, com.daisychain.block.PipeDataBlockEntity.SETTING_REDSTONE,
+                            com.daisychain.block.RedstoneMode.ON_WITH_SIGNAL.ordinal(), com.daisychain.block.PipeKind.ITEMS);
+                })
+                .thenIdle(30)
+                .thenExecute(() -> helper.assertFalse(listed(helper, pipe, 1),
+                        "The side switched off by redstone is still listed as stuck"))
+                .thenSucceed();
+    }
+
+    private static boolean listed(GameTestHelper helper, BlockPos pipe, long minTicks) {
+        return NetworkManager.get(helper.getLevel()).stuckSides(minTicks).stream()
+                .anyMatch(s -> s.pos().equals(pipe) && s.side() == Direction.WEST);
+    }
 }
