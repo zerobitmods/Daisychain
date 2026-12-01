@@ -114,6 +114,33 @@ public enum PipeInfoProvider implements IBlockComponentProvider {
         PipeDataBlockEntity data = BasePipeBlock.getData(level, pos, state);
         int upgrade = data == null ? 0 : data.upgradeLevel(looked);
         tooltip.add(upgradeAndSpeed(BasePipeBlock.kindOf(state), upgrade).withStyle(ChatFormatting.GRAY));
+        if (server.contains(PipeNetworkDataProvider.MOVED)) {
+            tooltip.add(recentlyMoved(BasePipeBlock.kindOf(state), server.getLongArray(PipeNetworkDataProvider.MOVED))
+                    .withStyle(ChatFormatting.GRAY));
+        }
+    }
+
+    /** Step F123 (200): "Last 10 s: 640 items, 2,000 mB", only for what this pipe carries; "nothing moved" if idle. */
+    private static MutableComponent recentlyMoved(PipeKind kind, long[] moved) {
+        String[] keys = new String[PipeKind.RESOURCE_COUNT];
+        keys[PipeKind.ITEMS] = "jade.daisychain.moved.items";
+        keys[PipeKind.FLUIDS] = "jade.daisychain.moved.fluids";
+        keys[PipeKind.ENERGY_RES] = "jade.daisychain.moved.energy";
+        keys[PipeKind.CHEMICALS] = "jade.daisychain.moved.chemicals";
+        MutableComponent parts = Component.empty();
+        boolean any = false;
+        for (int resource = 0; resource < PipeKind.RESOURCE_COUNT && resource < moved.length; resource++) {
+            if (!kind.carries(resource) || moved[resource] <= 0) {
+                continue;
+            }
+            if (any) {
+                parts.append(", ");
+            }
+            parts.append(Component.translatable(keys[resource], number(moved[resource])));
+            any = true;
+        }
+        return Component.translatable("jade.daisychain.moved", any ? parts
+                : Component.translatable("jade.daisychain.moved.nothing"));
     }
 
     private static Component upgradeName(int level) {

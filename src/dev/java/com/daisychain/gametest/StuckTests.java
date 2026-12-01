@@ -60,4 +60,33 @@ public final class StuckTests {
             helper.succeed();
         });
     }
+
+
+    /**
+     * Step 200 / F123: Jade's "Last 10 s" line. A side that has been moving cobblestone reports some for the last full 10 s
+     * window, never more than really arrived.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 300)
+    public static void recentlyMovedCountsLastWindow(GameTestHelper helper) {
+        chestWithCobble(helper, new BlockPos(1, 1, 2));
+        helper.setBlock(new BlockPos(2, 1, 2), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        helper.setBlock(new BlockPos(3, 1, 2), Blocks.CHEST.defaultBlockState());
+        BlockPos pipe = helper.absolutePos(new BlockPos(2, 1, 2));
+        BasePipeBlock.refreshArms(helper.getLevel(), pipe);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pipe, 1 << Direction.WEST.get3DDataValue());
+        helper.runAfterDelay(NetworkManager.MOVED_WINDOW + 20, () -> {
+            long moved = NetworkManager.get(helper.getLevel()).recentlyMoved(pipe, Direction.WEST,
+                    com.daisychain.block.PipeKind.ITEMS);
+            int arrived = 0;
+            if (helper.getLevel().getBlockEntity(helper.absolutePos(new BlockPos(3, 1, 2))) instanceof ChestBlockEntity c) {
+                for (int i = 0; i < c.getContainerSize(); i++) {
+                    arrived += c.getItem(i).getCount();
+                }
+            }
+            // The windows don't line up with the test, so the last full one holds part or all of the 64.
+            helper.assertTrue(moved > 0 && moved <= arrived, "Last 10 s shows " + moved + " items; " + arrived
+                    + " arrived");
+            helper.succeed();
+        });
+    }
 }
