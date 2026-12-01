@@ -96,6 +96,40 @@ public final class EnergyStartTests {
                 .thenSucceed();
     }
 
+    /**
+     * Step 203 / F125: a Mekanism heat generator that is already full (it sat next to lava before the pipe came) starts
+     * as a pull side. Mekanism's generators say they take energy too and refuse it; a full one can't be told apart from
+     * a full battery by what it answers, so they are named in daisychain:energy_auto_pull. Its output face is its north.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 40)
+    public static void fullMekanismGeneratorStartsAsPull(GameTestHelper helper) {
+        if (!com.daisychain.compat.Chemicals.mekanismLoaded()) {
+            helper.succeed();
+            return;
+        }
+        BlockPos pipe = new BlockPos(3, 1, 2);
+        BlockPos generator = pipe.south(); // its north (output) face touches the pipe
+        helper.setBlock(generator, net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(
+                new net.minecraft.resources.ResourceLocation("mekanismgenerators", "heat_generator")).defaultBlockState());
+        helper.assertTrue(MekanismTestKit.fillEnergy(helper.getLevel(), helper.absolutePos(generator)),
+                "Setup: couldn't fill the generator");
+        net.minecraft.world.level.block.entity.BlockEntity generatorEntity =
+                helper.getLevel().getBlockEntity(helper.absolutePos(generator));
+        net.minecraftforge.energy.IEnergyStorage output = generatorEntity == null ? null : generatorEntity.getCapability(
+                net.minecraftforge.common.capabilities.ForgeCapabilities.ENERGY, Direction.NORTH).resolve().orElse(null);
+        helper.assertTrue(output != null && output.getEnergyStored() == output.getMaxEnergyStored()
+                && output.receiveEnergy(1_000, true) == 0, "Setup: the generator isn't full and refusing ("
+                + (output == null ? "no energy on its north face" : output.getEnergyStored() + "/"
+                + output.getMaxEnergyStored() + ", takes " + output.receiveEnergy(1_000, true)) + ")");
+        helper.setBlock(pipe, ModBlocks.ENERGY_PIPE.get().defaultBlockState());
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(pipe));
+        helper.startSequence()
+                .thenIdle(3)
+                .thenExecute(() -> helper.assertTrue(side(helper, pipe, Direction.SOUTH) == SideState.EXTRACT,
+                        "The side on the full generator didn't start as a pull side: " + side(helper, pipe, Direction.SOUTH)))
+                .thenSucceed();
+    }
+
     /** A generator put next to a pipe later: that side becomes a pull side too. */
     @GameTest(template = EMPTY, timeoutTicks = 40)
     public static void generatorPlacedLaterPulls(GameTestHelper helper) {

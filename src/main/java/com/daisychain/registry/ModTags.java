@@ -51,6 +51,7 @@ public final class ModTags {
      * a Flux Plug that hasn't joined its network yet gives the same answers but wants power. Optional entries; pack
      * makers can add more.
      */
+    // Step F125 (203): the shipped tag also names Mekanism's generators (optional entries), so a full one starts as pull.
     public static final TagKey<Block> ENERGY_AUTO_PULL =
             TagKey.create(Registries.BLOCK, new ResourceLocation("daisychain", "energy_auto_pull"));
 
