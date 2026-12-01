@@ -32,6 +32,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 
 import javax.annotation.Nullable;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -851,6 +852,44 @@ public final class NetworkManager {
         return lastSecondBudgetHits;
     }
 
+    /** Step F121 (198): remembers since when a side has had something to send that went nowhere (/daisychain stuck). */
+    private static void noteStuck(Extractor extractor, int side, int moved, boolean noDestination, boolean sawItems,
+                                  long now) {
+        if (moved > 0 || !(sawItems || noDestination)) {
+            extractor.stuckSince[side] = 0;
+        } else if (extractor.stuckSince[side] == 0) {
+            extractor.stuckSince[side] = Math.max(1, now);
+        }
+    }
+
+    /** Step F121 (198): a pull side that has been stuck since a given game time. */
+    public record StuckSide(BlockPos pos, Direction side, long since, int status) {
+    }
+
+    /**
+     * Step F121 (198): pull sides in this dimension stuck for at least minTicks (something to send that nothing takes,
+     * or no destinations), longest first. Only when asked (the command), never per tick.
+     */
+    public List<StuckSide> stuckSides(long minTicks) {
+        long now = level.getGameTime();
+        List<StuckSide> out = new java.util.ArrayList<>();
+        for (int i = 0; i < extractors.size(); i++) {
+            Extractor extractor = extractors.get(i);
+            for (int side = 0; side < 6; side++) {
+                long since = extractor.stuckSince[side];
+                if (since > 0 && now - since >= minTicks && (extractor.extractMask & (1 << side)) != 0) {
+                    int status = SideStatus.STARTING;
+                    for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
+                        status = SideStatus.better(status, extractor.sideStatus[resource * 6 + side]);
+                    }
+                    out.add(new StuckSide(extractor.pos, Direction.from3DDataValue(side), since, status));
+                }
+            }
+        }
+        out.sort(java.util.Comparator.comparingLong(StuckSide::since));
+        return out;
+    }
+
     /** Most pulling pipes left waiting for the next tick, during the last full second. */
     public int lastSecondMaxWaiting() {
         return lastSecondMaxWaiting;
@@ -1074,12 +1113,14 @@ public final class NetworkManager {
                     itemsBlocked |= resource == PipeKind.ITEMS && movedNow == 0 && extractor.sawItems;
                 }
                 extractor.sawItems = saw; // any resource had something to give (backoff below)
+                noteStuck(extractor, side, moved, noDestination, saw, now);
             } else if (data.pullsResource(direction, extractor.kind.resource())) {
                 moved = transfer(extractor, direction, extractor.kind.resource(), tier, data, maxSlots, maxCalls);
                 calls = extractor.calls;
                 itemsBlocked = extractor.kind.resource() == PipeKind.ITEMS && moved == 0 && extractor.sawItems;
                 extractor.sideStatus[extractor.kind.resource() * 6 + side] =
                         (byte) status(moved, noDestination, extractor.sawItems);
+                noteStuck(extractor, side, moved, noDestination, extractor.sawItems, now);
             }
             tickCalls += Math.max(1, calls);
             if (extractor.index < 0) {

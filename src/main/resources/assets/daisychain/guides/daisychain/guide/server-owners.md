@@ -45,5 +45,8 @@ These all need operator permission.
   lists the five networks that cost the most: how much of each tick they take, where they are (click to teleport), their busiest
   pull side, and a plain reason when there is one, like a slow storage block or full destinations. Their busiest pull sides glow
   red through walls for 30 seconds, just for you. It only measures while it runs, so it costs nothing the rest of the time.
+- `/daisychain stuck [minutes]` lists pull sides that have had something to send for 5 minutes (or as many as you give it)
+  without it going anywhere: the destinations are full or filter it out, or there are none. Longest first, click to teleport.
+  A side that waits costs nothing, so these never show up in `/daisychain lag`.
 - `/daisychain network <x y z>` shows the network a pipe belongs to.
 - `/daisychain version` tells you which version you're running.
