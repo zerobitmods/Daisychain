@@ -483,7 +483,11 @@ public final class NetworkManager {
             extractor.lastPowered = level.hasNeighborSignal(extractor.pos);
             extractor.poweredKnown = true;
         }
-        boolean allowed = switch (data.redstoneMode(side)) {
+        RedstoneMode mode = data.redstoneMode(side);
+        if (!extractor.poweredKnown && (mode == RedstoneMode.ON_WITH_SIGNAL || mode == RedstoneMode.OFF_WITH_SIGNAL)) {
+            return null; // step F116 (193; review R5, as in runExtractor): the signal can't be read yet, so don't guess
+        }
+        boolean allowed = switch (mode) {
             case ALWAYS -> true;
             case ON_WITH_SIGNAL -> extractor.lastPowered;
             case OFF_WITH_SIGNAL -> !extractor.lastPowered;
