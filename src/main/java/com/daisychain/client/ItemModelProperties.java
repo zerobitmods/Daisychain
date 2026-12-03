@@ -4,7 +4,7 @@ import com.daisychain.Daisychain;
 import com.daisychain.registry.ModDataComponents;
 import com.daisychain.registry.ModItems;
 import net.minecraft.client.renderer.item.ItemProperties;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -24,7 +24,7 @@ public final class ItemModelProperties {
     public static void onClientSetup(FMLClientSetupEvent event) {
         // ItemProperties isn't thread-safe: register on the main thread.
         event.enqueueWork(() -> ItemProperties.register(ModItems.SETTINGS_COPIER.get(),
-                ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "loaded"),
+                Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "loaded"),
                 (stack, level, entity, seed) -> stack.has(ModDataComponents.COPIED_SETTINGS.get()) ? 1.0F : 0.0F));
     }
 }

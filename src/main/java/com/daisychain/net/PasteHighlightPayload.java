@@ -5,7 +5,7 @@ import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Server -> client, steps 48e/48f: outline these pipe sides for the Settings Copier (shown while held). Only sent to the
@@ -29,7 +29,7 @@ public record PasteHighlightPayload(byte kind, long[] positions, byte[] sides) i
     public static final int MAX_SIDES = 100_000;
 
     public static final Type<PasteHighlightPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "paste_highlight"));
+            new Type<>(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "paste_highlight"));
 
     public static final StreamCodec<FriendlyByteBuf, PasteHighlightPayload> STREAM_CODEC = StreamCodec.of(
             (buf, payload) -> {

@@ -7,7 +7,7 @@ import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.item.FacadeItem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import snownee.jade.api.BlockAccessor;
@@ -28,10 +28,10 @@ import javax.annotation.Nullable;
 public enum PipeCoverProvider implements IBlockComponentProvider {
     INSTANCE;
 
-    private static final ResourceLocation UID = ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "pipe_cover");
+    private static final Identifier UID = Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "pipe_cover");
 
     @Override
-    public ResourceLocation getUid() {
+    public Identifier getUid() {
         return UID;
     }
 

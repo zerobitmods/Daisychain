@@ -13,7 +13,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.common.NeoForge;
 import com.daisychain.registry.ModTags;
-import net.neoforged.neoforge.common.util.TriState;
+import net.minecraft.util.TriState;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -91,17 +91,17 @@ public final class DaisychainEvents {
 
     public static void onChunkLoad(ChunkEvent.Load event) {
         if (event.getLevel() instanceof ServerLevel serverLevel) {
-            NetworkManager.onChunkEvent(serverLevel, event.getChunk().getPos().toLong());
-            NetworkManager.onChunkEventForWatches(serverLevel, event.getChunk().getPos().toLong(), true);
-            RedstoneLines.onChunkEvent(serverLevel, event.getChunk().getPos().toLong(), true); // step 162
+            NetworkManager.onChunkEvent(serverLevel, event.getChunk().getPos().pack());
+            NetworkManager.onChunkEventForWatches(serverLevel, event.getChunk().getPos().pack(), true);
+            RedstoneLines.onChunkEvent(serverLevel, event.getChunk().getPos().pack(), true); // step 162
         }
     }
 
     public static void onChunkUnload(ChunkEvent.Unload event) {
         if (event.getLevel() instanceof ServerLevel serverLevel) {
-            NetworkManager.onChunkEvent(serverLevel, event.getChunk().getPos().toLong());
-            NetworkManager.onChunkEventForWatches(serverLevel, event.getChunk().getPos().toLong(), false);
-            RedstoneLines.onChunkEvent(serverLevel, event.getChunk().getPos().toLong(), false); // step 162
+            NetworkManager.onChunkEvent(serverLevel, event.getChunk().getPos().pack());
+            NetworkManager.onChunkEventForWatches(serverLevel, event.getChunk().getPos().pack(), false);
+            RedstoneLines.onChunkEvent(serverLevel, event.getChunk().getPos().pack(), false); // step 162
         }
     }
 

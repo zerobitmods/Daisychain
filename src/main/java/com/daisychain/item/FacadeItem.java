@@ -13,6 +13,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
@@ -20,6 +21,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Step 125 (facades, zerobit 2026-11-14): a cover for a pipe. Remembers its block in the daisychain:facade data
@@ -100,16 +102,17 @@ public final class FacadeItem extends Item {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
+                                Consumer<Component> tooltip, TooltipFlag flag) {
         BlockState cover = coverOf(stack);
         if (cover == null) {
-            tooltip.add(Component.translatable("tooltip.daisychain.facade.empty").withStyle(ChatFormatting.GRAY));
+            tooltip.accept(Component.translatable("tooltip.daisychain.facade.empty").withStyle(ChatFormatting.GRAY));
         } else if (isTransparent(cover)) {
-            tooltip.add(Component.translatable("tooltip.daisychain.facade.transparent").withStyle(ChatFormatting.AQUA));
+            tooltip.accept(Component.translatable("tooltip.daisychain.facade.transparent").withStyle(ChatFormatting.AQUA));
         }
-        tooltip.add(Component.translatable("tooltip.daisychain.facade.looks").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("tooltip.daisychain.facade.apply").withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable("tooltip.daisychain.facade.mass").withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable("tooltip.daisychain.facade.remove").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.accept(Component.translatable("tooltip.daisychain.facade.looks").withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.translatable("tooltip.daisychain.facade.apply").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.accept(Component.translatable("tooltip.daisychain.facade.mass").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.accept(Component.translatable("tooltip.daisychain.facade.remove").withStyle(ChatFormatting.DARK_GRAY));
     }
 }

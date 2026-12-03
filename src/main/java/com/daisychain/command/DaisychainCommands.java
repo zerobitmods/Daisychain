@@ -35,27 +35,27 @@ public final class DaisychainCommands {
         // Every player can use "undo" and "redo" (Settings Copier); the rest is for operators.
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("daisychain");
         root.then(Commands.literal("network")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.argument("pos", BlockPosArgument.blockPos())
                                 .executes(context -> showNetwork(context.getSource(),
                                         BlockPosArgument.getLoadedBlockPos(context, "pos")))))
                 .then(Commands.literal("stats")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(context -> showStats(context.getSource())))
                 .then(Commands.literal("lag") // step 116: the lag finder
-                        .requires(source -> source.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(context -> startLag(context.getSource(), DEFAULT_LAG_SECONDS))
                         .then(Commands.argument("seconds", IntegerArgumentType.integer(1, MAX_LAG_SECONDS))
                                 .executes(context -> startLag(context.getSource(),
                                         IntegerArgumentType.getInteger(context, "seconds")))))
                 .then(Commands.literal("stuck") // step 198: sides that have had something to send for a while
-                        .requires(source -> source.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(context -> showStuck(context.getSource(), DEFAULT_STUCK_MINUTES))
                         .then(Commands.argument("minutes", IntegerArgumentType.integer(1, 1440))
                                 .executes(context -> showStuck(context.getSource(),
                                         IntegerArgumentType.getInteger(context, "minutes")))))
                 .then(Commands.literal("version")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(context -> showVersion(context.getSource())))
                 .then(Commands.literal("undo")
                         .requires(source -> source.getEntity() instanceof net.minecraft.server.level.ServerPlayer)

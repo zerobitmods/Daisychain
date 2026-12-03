@@ -5,7 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.inventory.InventoryMenu;
 
 import javax.annotation.Nullable;
@@ -21,7 +21,7 @@ final class ChemicalRender {
     private ChemicalRender() {
     }
 
-    static void drawChemical(GuiGraphics graphics, @Nullable ResourceLocation id, int x, int y) {
+    static void drawChemical(GuiGraphics graphics, @Nullable Identifier id, int x, int y) {
         if (id == null) {
             return;
         }

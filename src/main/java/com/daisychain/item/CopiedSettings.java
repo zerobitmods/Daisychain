@@ -36,9 +36,9 @@ public record CopiedSettings(boolean insert, String pipe, CompoundTag settings) 
 
     /** Number of filter entries held, all resources together (for the tooltip and messages). */
     public int filterEntries() {
-        int count = settings.getList("Filter", Tag.TAG_COMPOUND).size();
+        int count = settings.getListOrEmpty("Filter").size();
         for (String key : RESOURCE_KEYS) {
-            count += settings.getCompound(key).getList("Filter", Tag.TAG_COMPOUND).size();
+            count += settings.getCompoundOrEmpty(key).getListOrEmpty("Filter").size();
         }
         return count;
     }
@@ -46,16 +46,16 @@ public record CopiedSettings(boolean insert, String pipe, CompoundTag settings) 
     /** Filter mode of the first held filter with entries (for the tooltip): true = Deny. */
     public boolean filterDenies() {
         for (String key : RESOURCE_KEYS) {
-            CompoundTag part = settings.getCompound(key);
-            if (!part.getList("Filter", Tag.TAG_COMPOUND).isEmpty()) {
-                return part.getBoolean("Deny");
+            CompoundTag part = settings.getCompoundOrEmpty(key);
+            if (!part.getListOrEmpty("Filter").isEmpty()) {
+                return part.getBooleanOr("Deny", false);
             }
         }
-        return settings.getBoolean("Deny");
+        return settings.getBooleanOr("Deny", false);
     }
 
     /** Upgrade level held by pull side settings (0 = none). */
     public int upgradeLevel() {
-        return insert ? 0 : settings.getByte("Upgrade");
+        return insert ? 0 : settings.getByteOr("Upgrade", (byte) 0);
     }
 }

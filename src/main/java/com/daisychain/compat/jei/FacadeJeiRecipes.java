@@ -17,7 +17,7 @@ import mezz.jei.api.recipe.category.extensions.vanilla.crafting.ICraftingCategor
 import mezz.jei.api.registration.IRecipeRegistration;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -49,8 +49,8 @@ import java.util.Set;
 final class FacadeJeiRecipes implements ICraftingCategoryExtension<FacadeRecipe> {
     static final FacadeJeiRecipes INSTANCE = new FacadeJeiRecipes();
 
-    private static final ResourceLocation TRANSPARENT_EXAMPLE =
-            ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "jei/transparent_facade");
+    private static final Identifier TRANSPARENT_EXAMPLE =
+            Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "jei/transparent_facade");
 
     /** Facades are different JEI entries per cover; a facade without one is its own entry too. */
     static final ISubtypeInterpreter<ItemStack> SUBTYPES = new ISubtypeInterpreter<>() {

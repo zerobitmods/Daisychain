@@ -44,7 +44,7 @@ import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
@@ -1467,7 +1467,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (menu.upgradeParked() && slot.index == 0 && stack.getItem() instanceof UpgradeItem upgrade) {
             int x = slot.x;
             int y = slot.y;
-            graphics.blit(ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID,
+            graphics.blit(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID,
                     "textures/gui/parked/" + upgrade.tier().id() + "_upgrade.png"), x, y, 0, 0, 16, 16, 16, 16);
             // Step 69 (zerobit): a pause badge bottom right, so a parked upgrade can't be mistaken for an iron one.
             graphics.fill(x + 10, y + 9, x + 15, y + 16, PARKED_BADGE);
@@ -1765,7 +1765,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         List<String> own = new ArrayList<>();
         List<String> all = new ArrayList<>();
         SimpleFluidContent fluid = FluidGhost.contentOf(entry);
-        ResourceLocation chemical = ChemicalGhost.idOf(entry);
+        Identifier chemical = ChemicalGhost.idOf(entry);
         if (chemical != null) {
             own.addAll(Chemicals.tagsOf(chemical));
             all.addAll(Chemicals.allTagNames());

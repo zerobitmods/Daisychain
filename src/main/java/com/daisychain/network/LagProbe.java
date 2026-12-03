@@ -284,10 +284,10 @@ public final class LagProbe {
                 positions[i] = outlined.get(i).extractor().pos.asLong();
                 sides[i] = (byte) outlined.get(i).side();
             }
-            PacketDistributor.sendToPlayer(player, new LagHighlightPayload(level.dimension().location(), positions,
+            PacketDistributor.sendToPlayer(player, new LagHighlightPayload(level.dimension().identifier(), positions,
                     sides));
-            String where = player.serverLevel() == level ? ""
-                    : " once you're back in " + level.dimension().location();
+            String where = player.level() == level ? ""
+                    : " once you're back in " + level.dimension().identifier();
             send(level, Component.literal(String.format(Locale.ROOT,
                     "The busiest pull sides of these networks glow red for %d s%s (only you see them).",
                     LagHighlightPayload.SECONDS, where)).withStyle(ChatFormatting.RED));
@@ -418,11 +418,10 @@ public final class LagProbe {
     /** Clickable text that teleports the operator onto the pipe, in the measured dimension. */
     public static MutableComponent teleport(ServerLevel level, BlockPos pos, String text) {
         String command = String.format(Locale.ROOT, "/execute in %s run tp @s %.1f %d %.1f",
-                level.dimension().location(), pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5);
+                level.dimension().identifier(), pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5);
         return Component.literal(text).withStyle(style -> style.withColor(ChatFormatting.GREEN)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                        Component.literal("Teleport onto the pipe at " + coords(pos)))));
+                .withClickEvent(new ClickEvent.RunCommand(command))
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal("Teleport onto the pipe at " + coords(pos)))));
     }
 
     /** 1,210 / 40k / 2.1M */

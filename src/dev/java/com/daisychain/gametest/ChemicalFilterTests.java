@@ -19,7 +19,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.material.Fluids;
@@ -36,8 +36,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ChemicalFilterTests {
     private static final String EMPTY = "empty";
-    private static final ResourceLocation HYDROGEN = ResourceLocation.fromNamespaceAndPath("mekanism", "hydrogen");
-    private static final ResourceLocation OXYGEN = ResourceLocation.fromNamespaceAndPath("mekanism", "oxygen");
+    private static final Identifier HYDROGEN = Identifier.fromNamespaceAndPath("mekanism", "hydrogen");
+    private static final Identifier OXYGEN = Identifier.fromNamespaceAndPath("mekanism", "oxygen");
     private static final BlockPos PULL = new BlockPos(2, 1, 2);
 
     private ChemicalFilterTests() {
@@ -151,11 +151,11 @@ public final class ChemicalFilterTests {
         }
         GasPipeTests.gasLine(helper, 8_000, null);
         PipeDataBlockEntity pull = data(helper, PULL);
-        pull.setFilterEntry(Direction.WEST, 0, ChemicalGhost.of(ResourceLocation.fromNamespaceAndPath("mekanism", "carbon")), false, PipeKind.CHEMICALS);
+        pull.setFilterEntry(Direction.WEST, 0, ChemicalGhost.of(Identifier.fromNamespaceAndPath("mekanism", "carbon")), false, PipeKind.CHEMICALS);
         helper.runAfterDelay(40, () -> {
             helper.assertTrue(GasPipeTests.gas(helper, GasPipeTests.TANK_B) == 0,
                     "Hydrogen got past a carbon-only entry: B has " + GasPipeTests.gas(helper, GasPipeTests.TANK_B));
-            pull.setFilterMatch(Direction.WEST, 0, MatchMode.TAG, ResourceLocation.fromNamespaceAndPath("mekanism", "gaseous"), false,
+            pull.setFilterMatch(Direction.WEST, 0, MatchMode.TAG, Identifier.fromNamespaceAndPath("mekanism", "gaseous"), false,
                     PipeKind.CHEMICALS);
             helper.succeedWhen(() -> helper.assertTrue(GasPipeTests.gas(helper, GasPipeTests.TANK_B) == 8_000,
                     "Tag #mekanism:gaseous, B has " + GasPipeTests.gas(helper, GasPipeTests.TANK_B)));
@@ -211,7 +211,7 @@ public final class ChemicalFilterTests {
             return;
         }
         BlockPos tankC = new BlockPos(3, 1, 3);
-        helper.setBlock(tankC, BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("mekanism",
+        helper.setBlock(tankC, BuiltInRegistries.BLOCK.get(Identifier.fromNamespaceAndPath("mekanism",
                 "basic_chemical_tank")).defaultBlockState());
         GasPipeTests.chemicalSidesOn(helper, tankC);
         GasPipeTests.gasLine(helper, 8_000, null);
@@ -249,7 +249,7 @@ public final class ChemicalFilterTests {
                 "JEI oxygen read as " + Chemicals.idOfIngredient(MekanismTestKit.jeiIngredient("mekanism:oxygen")));
         helper.assertTrue(Chemicals.idOfIngredient(new ItemStack(net.minecraft.world.item.Items.STONE)) == null,
                 "Stone read as a chemical");
-        helper.assertTrue(ChemicalGhost.listable(ChemicalGhost.of(ResourceLocation.fromNamespaceAndPath("mekanism",
+        helper.assertTrue(ChemicalGhost.listable(ChemicalGhost.of(Identifier.fromNamespaceAndPath("mekanism",
                 "no_such_gas"))).isEmpty(), "A chemical that doesn't exist was listed");
         helper.succeed();
     }
@@ -294,7 +294,7 @@ public final class ChemicalFilterTests {
         filter.set(0, ChemicalGhost.of(HYDROGEN), registries);
         filter.setNumber(0, ItemFilter.KEEP, 500);
         filter.set(1, ChemicalGhost.of(OXYGEN), registries);
-        ResourceLocation tag = ResourceLocation.fromNamespaceAndPath("daisychain", "test_gases");
+        Identifier tag = Identifier.fromNamespaceAndPath("daisychain", "test_gases");
         helper.assertTrue(filter.setMatch(1, MatchMode.TAG, tag), "Setup: tag mode refused");
         ItemFilter loaded = new ItemFilter();
         loaded.load(filter.save(registries), registries);

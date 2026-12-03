@@ -60,8 +60,8 @@ public final class FluidGhost {
             return ItemStack.EMPTY;
         }
         FluidStack kept = fluid.copyWithAmount(1000);
-        if (!kept.getComponentsPatch().isEmpty() && kept.save(registries).sizeInBytes() > ItemFilter.MAX_DATA_BYTES) {
-            kept = new FluidStack(fluid.getFluidHolder(), 1000);
+        if (!kept.getComponentsPatch().isEmpty() && StackNbt.save(kept, registries).sizeInBytes() > ItemFilter.MAX_DATA_BYTES) {
+            kept = new FluidStack(fluid.typeHolder(), 1000);
         }
         ItemStack ghost = new ItemStack(ModItems.FLUID_GHOST.get());
         ghost.set(ModDataComponents.GHOST_FLUID.get(), SimpleFluidContent.copyOf(kept));

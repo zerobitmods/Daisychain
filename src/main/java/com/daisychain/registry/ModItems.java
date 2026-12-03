@@ -46,18 +46,18 @@ public final class ModItems {
      * Its behavior comes from the c:tools/wrench tag.
      */
     public static final DeferredItem<BloomWrenchItem> BLOOM_WRENCH =
-            ITEMS.registerItem("bloom_wrench", BloomWrenchItem::new, new Item.Properties().stacksTo(1));
+            ITEMS.registerItem("bloom_wrench", BloomWrenchItem::new, properties -> properties.stacksTo(1));
 
-    public static final DeferredItem<SettingsCopierItem> SETTINGS_COPIER = ITEMS.register("settings_copier",
-            () -> new SettingsCopierItem(new Item.Properties().stacksTo(1)));
+    public static final DeferredItem<SettingsCopierItem> SETTINGS_COPIER = ITEMS.registerItem("settings_copier", SettingsCopierItem::new,
+            properties -> properties.stacksTo(1));
 
     /** A fluid listed in a filter (never a real item in survival; not in the creative tab). */
-    public static final DeferredItem<FluidGhostItem> FLUID_GHOST = ITEMS.register("fluid",
-            () -> new FluidGhostItem(new Item.Properties().stacksTo(1)));
+    public static final DeferredItem<FluidGhostItem> FLUID_GHOST = ITEMS.registerItem("fluid", FluidGhostItem::new,
+            properties -> properties.stacksTo(1));
 
     /** Step 178: a Mekanism chemical listed in a filter (like FLUID_GHOST: never a real item, not in the creative tab). */
-    public static final DeferredItem<ChemicalGhostItem> CHEMICAL_GHOST = ITEMS.register("chemical",
-            () -> new ChemicalGhostItem(new Item.Properties().stacksTo(1)));
+    public static final DeferredItem<ChemicalGhostItem> CHEMICAL_GHOST = ITEMS.registerItem("chemical", ChemicalGhostItem::new,
+            properties -> properties.stacksTo(1));
 
     /** Step 125: a pipe cover; which block it shows is in the daisychain:facade data component. */
     public static final DeferredItem<FacadeItem> FACADE = ITEMS.registerItem("facade", FacadeItem::new);
@@ -72,7 +72,8 @@ public final class ModItems {
     }
 
     private static DeferredItem<EnergyPipeItem> energyPipe(String id, DeferredBlock<EnergyPipeBlock> block) {
-        return ITEMS.register(id, () -> new EnergyPipeItem(block.get(), new Item.Properties()));
+        return ITEMS.registerItem(id, properties -> new EnergyPipeItem(block.get(), properties),
+                properties -> properties.useBlockDescriptionPrefix());
     }
 
     /** Every energy pipe item, basic first (index = tier). */
@@ -82,7 +83,7 @@ public final class ModItems {
     }
 
     private static DeferredItem<UpgradeItem> upgrade(UpgradeTier tier) {
-        return ITEMS.register(tier.id() + "_upgrade", () -> new UpgradeItem(tier, new Item.Properties()));
+        return ITEMS.registerItem(tier.id() + "_upgrade", properties -> new UpgradeItem(tier, properties));
     }
 
     /** The upgrade item for a saved upgrade level, or null for 0 / unknown levels. */

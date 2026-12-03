@@ -26,7 +26,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -62,7 +62,7 @@ public final class FacadeMassPreview {
     private static final int REFRESH_TICKS = 10;
     private static final int DEFAULT_MAX = 64;
     private static final int COLOR = 0x7FC8FF;
-    private static final ResourceLocation LAYER = ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID,
+    private static final Identifier LAYER = Identifier.fromNamespaceAndPath(Daisychain.MOD_ID,
             "facade_mass_preview");
 
     /** Outline edges (FacadeOutline format) of the current preview; empty = nothing shown. */

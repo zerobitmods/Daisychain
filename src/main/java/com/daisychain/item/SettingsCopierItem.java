@@ -22,12 +22,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -37,6 +37,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Settings Copier (step 24). Right-click a pull or insert side: copies that side's settings (filter, numbers, modes,
@@ -85,15 +86,15 @@ public final class SettingsCopierItem extends Item {
                 }
             }
         }
-        return InteractionResult.sidedSuccess(level.isClientSide());
+        return InteractionResult.SUCCESS;
     }
 
     /** Sneak + right-click the air clears what the copier holds. */
     @Override
-    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+    public InteractionResult use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (!player.isSecondaryUseActive() || !stack.has(ModDataComponents.COPIED_SETTINGS.get())) {
-            return InteractionResultHolder.pass(stack);
+            return InteractionResult.PASS;
         }
         if (!level.isClientSide()) {
             stack.remove(ModDataComponents.COPIED_SETTINGS.get());
@@ -101,7 +102,7 @@ public final class SettingsCopierItem extends Item {
             highlight(player, PasteHighlightPayload.CLEAR, BlockPos.ZERO, Direction.DOWN);
             tell(player, Component.translatable("message.daisychain.copier.cleared"), ChatFormatting.GRAY);
         }
-        return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+        return InteractionResult.SUCCESS;
     }
 
     private static void copy(ServerLevel level, BlockPos pos, BlockState state, Direction side, Player player,
@@ -190,7 +191,7 @@ public final class SettingsCopierItem extends Item {
             message = Component.translatable("message.daisychain.copier.already", sideName(side));
         } else if (missing[0] != null) {
             message = Component.translatable("message.daisychain.copier.pasted_no_upgrade", sideName(side),
-                    missing[0].getDescription());
+                    Component.translatable(missing[0].getDescriptionId()));
         } else {
             message = Component.translatable("message.daisychain.copier.pasted", sideName(side));
         }
@@ -301,7 +302,7 @@ public final class SettingsCopierItem extends Item {
                 batch.changes.size());
         if (missingItem != null) {
             message.append(" ").append(Component.translatable("message.daisychain.copier.pasted_network_missing",
-                    withoutUpgrade, missingItem.getDescription()));
+                    withoutUpgrade, Component.translatable(missingItem.getDescriptionId())));
         }
         if (protectedSides > 0) {
             message.append(" ").append(Component.translatable("message.daisychain.copier.network_protected",
@@ -424,7 +425,7 @@ public final class SettingsCopierItem extends Item {
         }
         if (missingItem != null) {
             message.append(" ").append(Component.translatable("message.daisychain.copier.undo_missing", keptUpgrade,
-                    missingItem.getDescription()));
+                    Component.translatable(missingItem.getDescriptionId())));
         }
         if (!undone.changes.isEmpty()) {
             message.append(redoKeyHint());
@@ -485,7 +486,7 @@ public final class SettingsCopierItem extends Item {
             }
             data.pasteSide(change.side(), change.insert(), change.after(), level.registryAccess());
             if (!change.insert()) {
-                Item missing = restoreUpgrade(data, change.side(), change.after().getByte("Upgrade"), player);
+                Item missing = restoreUpgrade(data, change.side(), change.after().getByteOr("Upgrade", (byte) 0), player);
                 if (missing != null) {
                     withoutUpgrade++;
                     missingItem = missing;
@@ -510,7 +511,7 @@ public final class SettingsCopierItem extends Item {
         }
         if (missingItem != null) {
             message.append(" ").append(Component.translatable("message.daisychain.copier.pasted_network_missing",
-                    withoutUpgrade, missingItem.getDescription()));
+                    withoutUpgrade, Component.translatable(missingItem.getDescriptionId())));
         }
         if (!redone.changes.isEmpty()) {
             message.append(undoKeyHint());
@@ -618,7 +619,7 @@ public final class SettingsCopierItem extends Item {
 
     /** A short line above the hotbar. */
     private static void tell(Player player, Component message, ChatFormatting color) {
-        player.displayClientMessage(message.copy().withStyle(color), true);
+        player.sendOverlayMessage(message.copy().withStyle(color));
     }
 
     /** Glints while it holds settings, so a loaded copier is easy to tell apart. */
@@ -628,32 +629,33 @@ public final class SettingsCopierItem extends Item {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
+                                Consumer<Component> tooltip, TooltipFlag flag) {
         CopiedSettings copied = stack.get(ModDataComponents.COPIED_SETTINGS.get());
         if (copied == null) {
-            tooltip.add(Component.translatable("tooltip.daisychain.copier.empty").withStyle(ChatFormatting.GRAY));
+            tooltip.accept(Component.translatable("tooltip.daisychain.copier.empty").withStyle(ChatFormatting.GRAY));
         } else {
-            tooltip.add(Component.translatable("tooltip.daisychain.copier.holds", kindName(copied.insert()))
+            tooltip.accept(Component.translatable("tooltip.daisychain.copier.holds", kindName(copied.insert()))
                     .withStyle(ChatFormatting.GREEN));
             int entries = copied.filterEntries();
             if (entries > 0) {
-                tooltip.add(Component.translatable(copied.filterDenies()
+                tooltip.accept(Component.translatable(copied.filterDenies()
                                 ? "tooltip.daisychain.copier.filter_deny" : "tooltip.daisychain.copier.filter_allow", entries)
                         .withStyle(ChatFormatting.GRAY));
             }
             UpgradeItem upgrade = ModItems.upgradeFor(copied.upgradeLevel());
             if (upgrade != null) {
-                tooltip.add(Component.translatable("tooltip.daisychain.copier.upgrade", upgrade.getDescription())
+                tooltip.accept(Component.translatable("tooltip.daisychain.copier.upgrade", Component.translatable(upgrade.getDescriptionId()))
                         .withStyle(ChatFormatting.GRAY));
             }
-            if (copied.insert() && copied.settings().getInt("Priority") != 0) {
-                tooltip.add(Component.translatable("tooltip.daisychain.copier.priority",
+            if (copied.insert() && copied.settings().getIntOr("Priority", 0) != 0) {
+                tooltip.accept(Component.translatable("tooltip.daisychain.copier.priority",
                         copied.settings().getInt("Priority")).withStyle(ChatFormatting.GRAY));
             }
         }
-        tooltip.add(Component.translatable("tooltip.daisychain.copier.copy").withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable("tooltip.daisychain.copier.paste").withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable("tooltip.daisychain.copier.paste_network").withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable("tooltip.daisychain.copier.clear").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.accept(Component.translatable("tooltip.daisychain.copier.copy").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.accept(Component.translatable("tooltip.daisychain.copier.paste").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.accept(Component.translatable("tooltip.daisychain.copier.paste_network").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.accept(Component.translatable("tooltip.daisychain.copier.clear").withStyle(ChatFormatting.DARK_GRAY));
     }
 }

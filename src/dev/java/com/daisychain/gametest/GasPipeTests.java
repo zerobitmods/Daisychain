@@ -16,7 +16,7 @@ import net.minecraft.gametest.framework.BeforeBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -39,7 +39,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class GasPipeTests {
     private static final String EMPTY = "empty";
-    private static final ResourceLocation TANK = ResourceLocation.fromNamespaceAndPath("mekanism", "basic_chemical_tank");
+    private static final Identifier TANK = Identifier.fromNamespaceAndPath("mekanism", "basic_chemical_tank");
 
     private GasPipeTests() {
     }
@@ -104,13 +104,13 @@ public final class GasPipeTests {
     public static void gasPipeRecipeOnlyWithMekanism(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         boolean loaded = level.getRecipeManager()
-                .byKey(ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "gas_pipe")).isPresent();
+                .byKey(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "gas_pipe")).isPresent();
         helper.assertTrue(loaded == Chemicals.mekanismLoaded(), "Gas pipe recipe loaded: " + loaded + ", Mekanism: "
                 + Chemicals.mekanismLoaded());
         if (Chemicals.mekanismLoaded()) {
-            ItemStack steel = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("mekanism", "ingot_steel")));
+            ItemStack steel = new ItemStack(BuiltInRegistries.ITEM.get(Identifier.fromNamespaceAndPath("mekanism", "ingot_steel")));
             ItemStack circuit = new ItemStack(BuiltInRegistries.ITEM.get(
-                    ResourceLocation.fromNamespaceAndPath("mekanism", "basic_control_circuit")));
+                    Identifier.fromNamespaceAndPath("mekanism", "basic_control_circuit")));
             ItemStack glass = new ItemStack(Items.GLASS);
             CraftingInput input = CraftingInput.of(3, 3, java.util.List.of(steel, steel, steel, glass, circuit, glass,
                     steel, steel, steel));
@@ -256,7 +256,7 @@ public final class GasPipeTests {
             return;
         }
         Block tank = BuiltInRegistries.BLOCK.get(TANK);
-        Block tube = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("mekanism", "basic_pressurized_tube"));
+        Block tube = BuiltInRegistries.BLOCK.get(Identifier.fromNamespaceAndPath("mekanism", "basic_pressurized_tube"));
         helper.assertTrue(tube != Blocks.AIR, "Setup: Mekanism has no basic_pressurized_tube");
         helper.setBlock(TANK_A, tank.defaultBlockState());
         chemicalSidesOn(helper, TANK_A);

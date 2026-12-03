@@ -14,7 +14,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -58,7 +58,7 @@ public final class ItemFilter {
     /** Step 178: true for entries that are chemicals (ChemicalGhost). Set by rebuild. */
     private final boolean[] chemicalEntry = new boolean[SIZE];
     /** Step 178, TAG mode on chemical entries: the tag's name (kept as a name so it saves without Mekanism). */
-    private final ResourceLocation[] chemicalTagIds = new ResourceLocation[SIZE];
+    private final Identifier[] chemicalTagIds = new Identifier[SIZE];
     /** Compiled per chemical entry: the chemical (ITEM mode) or tag key (TAG mode) from compat.Chemicals, or null. */
     private final Object[] chemicalOf = new Object[SIZE];
     private final Object[] chemicalTagOf = new Object[SIZE];
@@ -428,7 +428,7 @@ public final class ItemFilter {
      * Changes how an existing entry matches. Returns false and changes nothing if the entry is empty, the mode
      * isn't possible for it (DATA without stored data, TAG without a tag), or an identical entry already exists.
      */
-    public boolean setMatch(int slot, MatchMode mode, @Nullable ResourceLocation tagId) {
+    public boolean setMatch(int slot, MatchMode mode, @Nullable Identifier tagId) {
         if (slot < 0 || slot >= SIZE || entries[slot].isEmpty()) {
             return false;
         }
@@ -438,7 +438,7 @@ public final class ItemFilter {
         if (mode == MatchMode.TAG && tagId == null) {
             return false;
         }
-        ResourceLocation newTag = mode == MatchMode.TAG ? tagId : null;
+        Identifier newTag = mode == MatchMode.TAG ? tagId : null;
         if (isDuplicate(slot, entries[slot], mode, newTag)) {
             return false;
         }
@@ -448,7 +448,7 @@ public final class ItemFilter {
     }
 
     /** Stores an entry's mode and tag in the tag array of its kind (the others cleared). */
-    private void setTag(int slot, MatchMode mode, @Nullable ResourceLocation tag, PipeKind units) {
+    private void setTag(int slot, MatchMode mode, @Nullable Identifier tag, PipeKind units) {
         modes[slot] = mode;
         tags[slot] = tag != null && units == PipeKind.ITEM ? TagKey.create(Registries.ITEM, tag) : null;
         fluidTags[slot] = tag != null && units == PipeKind.FLUID ? TagKey.create(Registries.FLUID, tag) : null;
@@ -468,7 +468,7 @@ public final class ItemFilter {
 
     /** The tag an entry matches (item or fluid tag), or null. */
     @Nullable
-    private ResourceLocation tagId(int slot) {
+    private Identifier tagId(int slot) {
         if (tags[slot] != null) {
             return tags[slot].location();
         }
@@ -480,7 +480,7 @@ public final class ItemFilter {
 
     /** The mod id of an entry's item, or of its fluid / chemical for a fluid / chemical ghost. */
     public static String modOf(ItemStack entry) {
-        ResourceLocation chemical = ChemicalGhost.idOf(entry);
+        Identifier chemical = ChemicalGhost.idOf(entry);
         if (chemical != null) {
             return chemical.getNamespace();
         }
@@ -501,7 +501,7 @@ public final class ItemFilter {
     }
 
     /** True if another entry (not at exceptSlot) would match exactly the same things. */
-    private boolean isDuplicate(int exceptSlot, ItemStack ghost, MatchMode mode, @Nullable ResourceLocation tag) {
+    private boolean isDuplicate(int exceptSlot, ItemStack ghost, MatchMode mode, @Nullable Identifier tag) {
         PipeKind units = unitsOf(ghost);
         for (int i = 0; i < SIZE; i++) {
             if (i == exceptSlot || entries[i].isEmpty() || modes[i] != mode || unitsOf(entries[i]) != units) {
@@ -543,7 +543,7 @@ public final class ItemFilter {
         ItemStack ghost = stack.copyWithCount(1);
         ghost.remove(ModDataComponents.FILTER_MATCH.get());
         ghost.remove(ModDataComponents.FILTER_NUMBERS.get());
-        if (hasData(ghost) && ghost.save(registries).sizeInBytes() > MAX_DATA_BYTES) {
+        if (hasData(ghost) && StackNbt.save(ghost, registries).sizeInBytes() > MAX_DATA_BYTES) {
             return new ItemStack(stack.getItem());
         }
         return ghost;
@@ -592,7 +592,7 @@ public final class ItemFilter {
         for (int i = 0; i < SIZE; i++) {
             ItemStack entry = entries[i];
             SimpleFluidContent content = FluidGhost.contentOf(entry);
-            ResourceLocation chemicalId = ChemicalGhost.idOf(entry);
+            Identifier chemicalId = ChemicalGhost.idOf(entry);
             fluidEntry[i] = content != null;
             chemicalEntry[i] = chemicalId != null;
             if (entry.isEmpty() || (fluidEntry[i] && content.isEmpty())) {
@@ -683,9 +683,9 @@ public final class ItemFilter {
             }
             CompoundTag entry = new CompoundTag();
             entry.putByte("Slot", (byte) i);
-            entry.put("Item", entries[i].save(registries));
+            entry.put("Item", StackNbt.save(entries[i], registries));
             entry.putByte("Mode", (byte) modes[i].id());
-            ResourceLocation tag = tagId(i);
+            Identifier tag = tagId(i);
             if (tag != null) {
                 entry.putString("Tag", tag.toString());
             }
@@ -705,10 +705,10 @@ public final class ItemFilter {
 
     /** A saved number, or UNSET if it's missing or out of range (e.g. edited by hand). */
     private static int readNumber(CompoundTag entry, String key, int which, PipeKind units) {
-        if (!entry.contains(key, Tag.TAG_INT)) {
+        if (!entry.getInt(key).isPresent()) {
             return UNSET;
         }
-        int value = entry.getInt(key);
+        int value = entry.getIntOr(key, 0);
         return validNumber(which, value, units) ? value : UNSET;
     }
 
@@ -722,20 +722,20 @@ public final class ItemFilter {
             Arrays.fill(values, UNSET);
         }
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag entry = list.getCompound(i);
-            int slot = entry.getByte("Slot");
-            if (slot < 0 || slot >= SIZE || !entry.contains("Item", Tag.TAG_COMPOUND)) {
+            CompoundTag entry = list.getCompoundOrEmpty(i);
+            int slot = entry.getByteOr("Slot", (byte) 0);
+            if (slot < 0 || slot >= SIZE || !entry.getCompound("Item").isPresent()) {
                 continue;
             }
-            ItemStack ghost = ghostOf(ItemStack.parseOptional(registries, entry.getCompound("Item")), registries);
+            ItemStack ghost = ghostOf(StackNbt.parseItem(registries, entry.getCompoundOrEmpty("Item")), registries);
             if (ghost.isEmpty()) {
                 continue;
             }
             entries[slot] = ghost;
-            MatchMode mode = MatchMode.byId(entry.getByte("Mode"));
-            ResourceLocation tag = null;
+            MatchMode mode = MatchMode.byId(entry.getByteOr("Mode", (byte) 0));
+            Identifier tag = null;
             if (mode == MatchMode.TAG) {
-                tag = ResourceLocation.tryParse(entry.getString("Tag"));
+                tag = Identifier.tryParse(entry.getStringOr("Tag", ""));
             }
             if (mode == null || (mode == MatchMode.TAG && tag == null) || (mode == MatchMode.DATA && !hasData(ghost))) {
                 mode = MatchMode.ITEM; // anything unreadable falls back to plain item matching

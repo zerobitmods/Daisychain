@@ -27,6 +27,6 @@ public final class ItemPipeBlock extends BasePipeBlock {
 
     @Override
     protected boolean canConnectToBlock(Level level, BlockPos targetPos, Direction targetSide) {
-        return level.getCapability(Capabilities.ItemHandler.BLOCK, targetPos, targetSide) != null;
+        return level.getCapability(Capabilities.Item.BLOCK, targetPos, targetSide) != null;
     }
 }

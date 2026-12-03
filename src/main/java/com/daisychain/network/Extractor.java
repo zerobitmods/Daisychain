@@ -11,6 +11,10 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.capabilities.BlockCapabilityCache;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
@@ -206,12 +210,16 @@ final class Extractor {
     final EnergyTransfer.PushSource pushSource = new EnergyTransfer.PushSource();
 
     @SuppressWarnings("unchecked")
-    private final BlockCapabilityCache<IItemHandler, Direction>[] sourceCaches = new BlockCapabilityCache[6];
+    private final BlockCapabilityCache<ResourceHandler<ItemResource>, Direction>[] sourceCaches = new BlockCapabilityCache[6];
+    @SuppressWarnings("unchecked")
+    private final LegacyWrap<ResourceHandler<ItemResource>, IItemHandler>[] sourceWraps = newWraps();
     final int[] slotCursor = new int[6];
     @SuppressWarnings("unchecked")
-    private final BlockCapabilityCache<IFluidHandler, Direction>[] fluidSourceCaches = new BlockCapabilityCache[6];
+    private final BlockCapabilityCache<ResourceHandler<FluidResource>, Direction>[] fluidSourceCaches = new BlockCapabilityCache[6];
+    private final LegacyWrap<ResourceHandler<FluidResource>, IFluidHandler>[] fluidSourceWraps = newWraps();
     @SuppressWarnings("unchecked")
-    private final BlockCapabilityCache<IEnergyStorage, Direction>[] energySourceCaches = new BlockCapabilityCache[6];
+    private final BlockCapabilityCache<EnergyHandler, Direction>[] energySourceCaches = new BlockCapabilityCache[6];
+    private final LegacyWrap<EnergyHandler, IEnergyStorage>[] energySourceWraps = newWraps();
     /** Step 172: chemical handler caches per side (opaque, from compat.Chemicals.newCache). */
     private final Object[] chemicalSourceCaches = new Object[6];
 
@@ -226,9 +234,18 @@ final class Extractor {
      */
     final long chunkKey;
 
+    @SuppressWarnings("unchecked")
+    private static <R, W> LegacyWrap<R, W>[] newWraps() {
+        LegacyWrap<R, W>[] wraps = new LegacyWrap[6];
+        for (int i = 0; i < wraps.length; i++) {
+            wraps[i] = new LegacyWrap<>();
+        }
+        return wraps;
+    }
+
     Extractor(BlockPos pos) {
         this.pos = pos;
-        this.chunkKey = ChunkPos.asLong(pos);
+        this.chunkKey = ChunkPos.pack(pos);
         int mask = 0;
         for (Direction side : Direction.values()) {
             if (((pos.getX() + side.getStepX()) >> 4) != (pos.getX() >> 4)
@@ -254,13 +271,13 @@ final class Extractor {
             return null;
         }
         int i = side.get3DDataValue();
-        BlockCapabilityCache<IItemHandler, Direction> cache = sourceCaches[i];
+        BlockCapabilityCache<ResourceHandler<ItemResource>, Direction> cache = sourceCaches[i];
         if (cache == null) {
-            cache = BlockCapabilityCache.create(Capabilities.ItemHandler.BLOCK, level, pos.relative(side), side.getOpposite(),
+            cache = BlockCapabilityCache.create(Capabilities.Item.BLOCK, level, pos.relative(side), side.getOpposite(),
                     this::isRegistered, this::wakeIdleSides);
             sourceCaches[i] = cache;
         }
-        return cache.getCapability();
+        return sourceWraps[i].of(cache.getCapability(), IItemHandler::of);
     }
 
     /** The fluid handler of the block on this side (fluid pipes), cached. Null if it has none or isn't loaded. */
@@ -270,13 +287,13 @@ final class Extractor {
             return null;
         }
         int i = side.get3DDataValue();
-        BlockCapabilityCache<IFluidHandler, Direction> cache = fluidSourceCaches[i];
+        BlockCapabilityCache<ResourceHandler<FluidResource>, Direction> cache = fluidSourceCaches[i];
         if (cache == null) {
-            cache = BlockCapabilityCache.create(Capabilities.FluidHandler.BLOCK, level, pos.relative(side),
+            cache = BlockCapabilityCache.create(Capabilities.Fluid.BLOCK, level, pos.relative(side),
                     side.getOpposite(), this::isRegistered, this::wakeIdleSides);
             fluidSourceCaches[i] = cache;
         }
-        return cache.getCapability();
+        return fluidSourceWraps[i].of(cache.getCapability(), IFluidHandler::of);
     }
 
     /**
@@ -308,13 +325,13 @@ final class Extractor {
             return null;
         }
         int i = side.get3DDataValue();
-        BlockCapabilityCache<IEnergyStorage, Direction> cache = energySourceCaches[i];
+        BlockCapabilityCache<EnergyHandler, Direction> cache = energySourceCaches[i];
         if (cache == null) {
-            cache = BlockCapabilityCache.create(Capabilities.EnergyStorage.BLOCK, level, pos.relative(side),
+            cache = BlockCapabilityCache.create(Capabilities.Energy.BLOCK, level, pos.relative(side),
                     side.getOpposite(), this::isRegistered, this::wakeIdleSides);
             energySourceCaches[i] = cache;
         }
-        return cache.getCapability();
+        return energySourceWraps[i].of(cache.getCapability(), IEnergyStorage::of);
     }
 
     /** Caches stop reporting once this pipe no longer has pulling sides (removed from the manager). */

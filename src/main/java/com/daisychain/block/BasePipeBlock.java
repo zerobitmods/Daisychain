@@ -21,7 +21,6 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.Containers;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -35,6 +34,9 @@ import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.redstone.Orientation;
+import net.minecraft.world.level.ScheduledTickAccess;
+import net.minecraft.world.level.lighting.LightEngine;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -321,7 +323,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
      * changes it; only a pipe of the same type next to it overrides that (pipes connect, they never pull from pipes).
      */
     @Nullable
-    private SideState computeSide(LevelAccessor level, Direction direction, BlockPos neighborPos,
+    private SideState computeSide(LevelReader level, Direction direction, BlockPos neighborPos,
                                   BlockState neighborState, int extractMask, int disconnectMask) {
         if (hasBit(disconnectMask, direction)) {
             return SideState.NONE;
@@ -383,8 +385,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     }
 
     @Override
-    public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
-                                  LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+    protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
+                                     Direction direction, BlockPos neighborPos, BlockState neighborState,
+                                     RandomSource random) {
         SideState side = computeSide(level, direction, neighborPos, neighborState,
                 extractMask(level, pos, state), disconnectMask(level, pos, state));
         return side == null ? state : state.setValue(propertyFor(direction), side);
@@ -393,11 +396,11 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     // ---------------------------------------------------------------- wrench
 
     @Override
-    protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
-                                              Player player, InteractionHand hand, BlockHitResult hit) {
+    protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
+                                          Player player, InteractionHand hand, BlockHitResult hit) {
         if (stack.getItem() instanceof SettingsCopierItem) {
             // Skip the pipe's own click handling so the copier's useOn copies (or, sneaking, pastes) instead.
-            return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.PASS;
         }
         if (stack.is(ModTags.WRENCHES)) {
             // Step 65 (zerobit): sneak + right-click changes a side, like most pipe mods. Sneak-clicks reach this method
@@ -405,15 +408,15 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             // the same as an empty hand.
             if (!player.isSecondaryUseActive()) {
                 if (hand != InteractionHand.MAIN_HAND) {
-                    return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+                    return InteractionResult.TRY_WITH_EMPTY_HAND;
                 }
                 openScreen(state, level, pos, player, hit);
-                return ItemInteractionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
             if (level instanceof ServerLevel serverLevel && player.mayBuild()) { // review R12
                 cycleSide(serverLevel, pos, state, targetedSide(state, pos, hit), player, false);
             }
-            return ItemInteractionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
         // Step 93 (zerobit): sneak + right-click an energy pipe with a higher-tier energy pipe swaps it in place, keeping
         // its arms and settings. Sneak-clicks reach this method through DaisychainEvents.onRightClickBlock.
@@ -423,7 +426,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             if (level instanceof ServerLevel serverLevel) {
                 EnergyPipeBlock.swapInPlace(serverLevel, pos, state, player, stack);
             }
-            return ItemInteractionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
         // Step 125 (facades): right-click with a facade covers the pipe, or swaps the cover (the old one comes back).
         // Step 130: sneak + right-click covers the linked pipes of the same type (FacadeMassApply). Sneak-clicks reach
@@ -436,16 +439,16 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                     applyFacade(serverLevel, pos, player, stack);
                 }
             }
-            return ItemInteractionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
         if (stack.getItem() instanceof UpgradeItem upgrade && hand == InteractionHand.MAIN_HAND) {
             if (kind().isRedstone()) {
-                return ItemInteractionResult.SUCCESS; // step 161: redstone pipes take no upgrades
+                return InteractionResult.SUCCESS; // step 161: redstone pipes take no upgrades
             }
             if (level instanceof ServerLevel serverLevel && player.mayBuild()) { // review R12
                 installUpgrade(serverLevel, pos, state, targetedSide(state, pos, hit), player, stack, upgrade);
             }
-            return ItemInteractionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
         // Sneak + right-click with both hands empty pops the upgrade out of the side you clicked.
         // (With anything in either hand, vanilla skips the block when sneaking, so this only fires empty-handed.)
@@ -457,36 +460,36 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 if (level instanceof ServerLevel serverLevel && mayChange(serverLevel, pos, player)) {
                     removeCover(serverLevel, pos, player);
                 }
-                return ItemInteractionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
             Direction side = targetedSide(state, pos, hit);
             if (data != null && data.upgradeLevel(side) > 0) {
                 if (level instanceof ServerLevel serverLevel && player.mayBuild()) { // review R12
                     removeUpgrade(serverLevel, pos, side, player);
                 }
-                return ItemInteractionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
         }
         if (kind().isRedstone()) {
             // Step 161: no settings screens, so any other item does its own thing (redstone dust, a lever, a block
             // placed against the pipe).
-            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
         // Step 95 (zerobit): a plain right-click on a pull cap opens that side's settings, even holding a pipe, so a pull
         // side is never lost to a misclick. Sneak + right-click places the pipe there, like any other block.
         if (hand == InteractionHand.MAIN_HAND && !player.isSecondaryUseActive() && isPullCapHit(state, pos, hit)) {
             openScreen(state, level, pos, player, hit);
-            return ItemInteractionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
         // Pipes are placed against pipes as normal, so building lines stays quick.
         // (Sneak + right-click always skips this method in vanilla, so sneaking places any block.)
         if (hand != InteractionHand.MAIN_HAND
                 || (stack.getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof BasePipeBlock)) {
-            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            return InteractionResult.TRY_WITH_EMPTY_HAND;
         }
         // Empty hand or any other item (including other blocks): open the settings.
         openScreen(state, level, pos, player, hit);
-        return ItemInteractionResult.SUCCESS;
+        return InteractionResult.SUCCESS;
     }
 
     /** Fallback for when the main hand holds nothing (normally useItemOn already handled it). */
@@ -496,7 +499,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             return InteractionResult.PASS;
         }
         openScreen(state, level, pos, player, hit);
-        return InteractionResult.sidedSuccess(level.isClientSide());
+        return InteractionResult.SUCCESS;
     }
 
     /**
@@ -522,7 +525,8 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 PullSideMenu.openSettings(serverPlayer, serverLevel, pos, side);
             }
         } else if (level.isClientSide()) {
-            com.daisychain.client.ClientAccess.openPipeSidesScreen(pos);
+            // PORT-CLIENT (26.1): the client screens come back in the client steps (client/ isn't compiled yet).
+            // com.daisychain.client.ClientAccess.openPipeSidesScreen(pos);
         }
     }
 
@@ -547,15 +551,20 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     }
 
     @Override
-    public void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighborBlock,
-                                BlockPos neighborPos, boolean movedByPiston) {
-        super.neighborChanged(state, level, pos, neighborBlock, neighborPos, movedByPiston);
+    protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighborBlock,
+                                   @Nullable Orientation orientation, boolean movedByPiston) {
+        super.neighborChanged(state, level, pos, neighborBlock, orientation, movedByPiston);
         // Step 111: a block entity next to us said it changed (Mekanism does this on 1.20.1 when a side's config changes;
         // other mods too). Its block state may be the same, so updateShape never runs: re-check the arms next tick.
-        if (level instanceof ServerLevel serverLevel && pos.distManhattan(neighborPos) == 1) {
-            BlockState neighborState = level.getBlockState(neighborPos);
-            if (neighborState.hasBlockEntity() && !(neighborState.getBlock() instanceof BasePipeBlock)) {
-                serverLevel.scheduleTick(pos, this, 1);
+        // 26.1 port: the changed neighbor's position isn't passed any more, so any neighbor with a block entity counts
+        // (six block reads; the tick is scheduled at most once).
+        if (level instanceof ServerLevel serverLevel) {
+            for (Direction direction : Direction.values()) {
+                BlockState neighborState = level.getBlockState(pos.relative(direction));
+                if (neighborState.hasBlockEntity() && !(neighborState.getBlock() instanceof BasePipeBlock)) {
+                    serverLevel.scheduleTick(pos, this, 1);
+                    break;
+                }
             }
         }
         // Only pipes with settings can have pull sides or redstone-controlled pull sides.
@@ -800,9 +809,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (kind().isRedstone()) { // step 161: a redstone pipe's pull side reads a signal, its insert side sends it
             modeKey = modeKey.equals("pull") ? "input" : modeKey.equals("insert") ? "output" : modeKey;
         }
-        player.displayClientMessage(Component.translatable("message.daisychain.side_mode",
+        player.sendOverlayMessage(Component.translatable("message.daisychain.side_mode",
                 Component.translatable("message.daisychain.direction." + side.getSerializedName()),
-                Component.translatable("message.daisychain.mode." + modeKey)), true);
+                Component.translatable("message.daisychain.mode." + modeKey)));
     }
 
     /**
@@ -877,6 +886,10 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
         // Called for new pipes and for arm/settings changes on existing pipes.
+        if (level instanceof ServerLevel && oldState != state && oldState.is(this) && oldState.getValue(HAS_DATA)
+                && !state.getValue(HAS_DATA)) {
+            dataFlagCleared(oldState, level, pos);
+        }
         if (level instanceof ServerLevel serverLevel && oldState != state) {
             if (oldState.is(this) && signalOnlyChange(oldState, state)) {
                 return; // step 162: a redstone pipe switched on / off; its arms and settings are the same
@@ -1130,34 +1143,45 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 disconnectMask(level, pipePos, updated));
     }
 
+    /**
+     * 26.1 port: replaces 1.21.1's onRemove for a pipe replaced by another block. Runs on the server after the block
+     * changed whenever neighbors are updated: breaking, explosions, /setblock, /fill, /clone (not their "strict" mode,
+     * which skips all side effects). Dropping upgrades and covers is in PipeDataBlockEntity.preRemoveSideEffects.
+     */
     @Override
-    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
-        boolean sameBlock = state.is(newState.getBlock());
-        if (level instanceof ServerLevel serverLevel && !sameBlock) {
-            NetworkManager.get(serverLevel).onPipeChanged(pos);
-            NetworkManager.get(serverLevel).takePlacement(pos); // step 118: a cancelled placement is undone here
-            // Broken, exploded or replaced: drop any installed upgrades so they're never deleted. Not during a tier swap
-            // (step 93): the settings, upgrades included, move to the new pipe there.
-            PipeDataBlockEntity data = getData(level, pos, state);
-            if (data != null && !swappingTier) {
+    protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean movedByPiston) {
+        NetworkManager.get(level).onPipeChanged(pos);
+        NetworkManager.get(level).takePlacement(pos); // step 118: a cancelled placement is undone here
+        super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston);
+    }
+
+    /**
+     * 26.1 port: broken, exploded or replaced (called from PipeDataBlockEntity.preRemoveSideEffects, server only):
+     * drop any installed upgrades and the cover so they're never deleted. Not during a tier swap (step 93): the
+     * settings, upgrades included, move to the new pipe there.
+     */
+    static void dropContentsOnRemoval(Level level, BlockPos pos, PipeDataBlockEntity data) {
+        if (!swappingTier) {
+            data.dropUpgrades(level, pos);
+            data.dropCover(level, pos); // step 125: the facade drops exactly once, like the upgrades
+        }
+    }
+
+    /**
+     * 26.1 port: the other half of 1.21.1's onRemove. The same pipe with no settings left: drop the block entity so plain
+     * pipes stay cheap (26.1 keeps a block entity when only the state changes). Step 192: the mod only clears HAS_DATA
+     * once nothing is stored, but /setblock, /fill or a building tool can put the same pipe down without it: drop what
+     * it held instead of deleting it with the block entity. Called from onPlace (server).
+     */
+    private static void dataFlagCleared(BlockState oldState, Level level, BlockPos pos) {
+        if (!swappingTier) {
+            PipeDataBlockEntity data = getData(level, pos, oldState);
+            if (data != null) {
                 data.dropUpgrades(level, pos);
-                data.dropCover(level, pos); // step 125: the facade drops exactly once, like the upgrades
+                data.dropCover(level, pos);
             }
         }
-        // Same pipe but no settings left: drop the block entity so plain pipes stay cheap.
-        if (sameBlock && state.getValue(HAS_DATA) && !newState.getValue(HAS_DATA)) {
-            // Step 192: the mod only clears HAS_DATA once nothing is stored, but /setblock, /fill or a building tool
-            // can put the same pipe down without it: drop what it held instead of deleting it with the block entity.
-            if (level instanceof ServerLevel && !swappingTier) {
-                PipeDataBlockEntity data = getData(level, pos, state);
-                if (data != null) {
-                    data.dropUpgrades(level, pos);
-                    data.dropCover(level, pos);
-                }
-            }
-            level.removeBlockEntity(pos);
-        }
-        super.onRemove(state, level, pos, newState, movedByPiston);
+        level.removeBlockEntity(pos);
     }
 
     /**
@@ -1181,11 +1205,11 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                                 ItemStack stack, UpgradeItem upgrade) {
         if (this instanceof EnergyPipeBlock) {
             // Step 84: energy pipes get their speed from their tier (craft faster pipes), not from upgrades.
-            player.displayClientMessage(Component.translatable("message.daisychain.upgrade_energy"), true);
+            player.sendOverlayMessage(Component.translatable("message.daisychain.upgrade_energy"));
             return;
         }
         if (state.getValue(propertyFor(side)) != SideState.EXTRACT) {
-            player.displayClientMessage(Component.translatable("message.daisychain.upgrade_pull_only"), true);
+            player.sendOverlayMessage(Component.translatable("message.daisychain.upgrade_pull_only"));
             return;
         }
         PipeDataBlockEntity data = getData(level, pos, state);
@@ -1195,12 +1219,12 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         int current = data.upgradeLevel(side);
         int newLevel = upgrade.tier().level();
         if (current == newLevel) {
-            player.displayClientMessage(Component.translatable("message.daisychain.upgrade_already"), true);
+            player.sendOverlayMessage(Component.translatable("message.daisychain.upgrade_already"));
             return;
         }
         if (newLevel < current) {
             // Upgrades only ever go up (zerobit): to fit a lower tier, take the better one out first.
-            player.displayClientMessage(Component.translatable("message.daisychain.upgrade_lower"), true);
+            player.sendOverlayMessage(Component.translatable("message.daisychain.upgrade_lower"));
             return;
         }
         if (!player.getAbilities().instabuild) {
@@ -1208,9 +1232,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         }
         giveUpgradeBack(player, current);
         data.setUpgradeLevel(side, newLevel);
-        player.displayClientMessage(Component.translatable("message.daisychain.upgrade_installed",
+        player.sendOverlayMessage(Component.translatable("message.daisychain.upgrade_installed",
                 Component.translatable("message.daisychain.direction." + side.getSerializedName()),
-                Component.translatable("upgrade.daisychain.tier." + upgrade.tier().id())), true);
+                Component.translatable("upgrade.daisychain.tier." + upgrade.tier().id())));
     }
 
     /** Takes the side's upgrade out: into an empty main hand, else the inventory, else dropped at the player's feet. */
@@ -1232,8 +1256,8 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         } else if (!player.getInventory().add(removed)) {
             player.drop(removed, false);
         }
-        player.displayClientMessage(Component.translatable("message.daisychain.upgrade_removed",
-                Component.translatable("upgrade.daisychain.tier." + UpgradeTier.byLevel(current).id())), true);
+        player.sendOverlayMessage(Component.translatable("message.daisychain.upgrade_removed",
+                Component.translatable("upgrade.daisychain.tier." + UpgradeTier.byLevel(current).id())));
         // If nothing else needs the settings data any more, let the pipe drop it again.
         BlockState updated = level.getBlockState(pos);
         applyConfig(level, pos, extractMask(level, pos, updated), disconnectMask(level, pos, updated));
@@ -1248,7 +1272,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             return; // step 187: adventure mode and the like
         }
         if (level.getBlockState(pos).getBlock() instanceof EnergyPipeBlock) {
-            player.displayClientMessage(Component.translatable("message.daisychain.upgrade_energy"), true);
+            player.sendOverlayMessage(Component.translatable("message.daisychain.upgrade_energy"));
             return;
         }
         PipeNetwork network = NetworkManager.get(level).getOrBuild(pos);
@@ -1281,9 +1305,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             data.setUpgradeLevel(endpoint.side(), newLevel);
             installed++;
         }
-        player.displayClientMessage(installed > 0
+        player.sendOverlayMessage(installed > 0
                 ? Component.translatable("message.daisychain.network_upgraded", installed)
-                : Component.translatable("message.daisychain.network_nothing"), true);
+                : Component.translatable("message.daisychain.network_nothing"));
     }
 
     /** Gives a replaced upgrade back to the player (or drops it at their feet if their inventory is full). */
@@ -1317,13 +1341,13 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (!FacadeItem.canCover(cover)) {
             // An empty facade, or one edited in creative to hold a block that can't be a cover. Step 134: or a
             // transparent facade on a server that turned them off.
-            player.displayClientMessage(FacadeItem.refusedMessage(cover), true);
+            player.sendOverlayMessage(FacadeItem.refusedMessage(cover));
             return;
         }
         PipeDataBlockEntity data = getData(level, pos, level.getBlockState(pos));
         BlockState old = data == null ? null : data.cover();
         if (old == cover) {
-            player.displayClientMessage(Component.translatable("message.daisychain.facade_same"), true);
+            player.sendOverlayMessage(Component.translatable("message.daisychain.facade_same"));
             return;
         }
         ensureData(level, pos);
@@ -1461,7 +1485,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (FacadeItem.isTransparent(cover)) {
             return CoverShape.GHOST;
         }
-        return cover.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) ? CoverShape.SOLID : CoverShape.CLEAR;
+        return cover.isSolidRender() ? CoverShape.SOLID : CoverShape.CLEAR;
     }
 
     /** True for a pipe with an opaque cover: it blocks light, conducts redstone and takes spawns like stone. */
@@ -1509,10 +1533,10 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
 
     /** Step 136 (facades step 5): pick block on a covered pipe gives a facade of its cover; bare pipes as before. */
     @Override
-    public ItemStack getCloneItemStack(BlockState state, HitResult target, LevelReader level, BlockPos pos,
+    public ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state, boolean includeData,
                                        Player player) {
         BlockState cover = coverAt(state, level, pos);
-        return cover != null ? FacadeItem.of(cover, 1) : super.getCloneItemStack(state, target, level, pos, player);
+        return cover != null ? FacadeItem.of(cover, 1) : super.getCloneItemStack(level, pos, state, includeData, player);
     }
 
     /**
@@ -1528,16 +1552,16 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
 
     /** Opaque covers block light like stone; see-through ones let it through like glass. Uncovered: as before. */
     @Override
-    protected int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
-        return state.getValue(COVER) == CoverShape.SOLID ? level.getMaxLightLevel() : super.getLightBlock(state, level, pos);
+    protected int getLightDampening(BlockState state) {
+        return state.getValue(COVER) == CoverShape.SOLID ? LightEngine.MAX_LEVEL : super.getLightDampening(state);
     }
 
     @Override
-    protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
+    protected boolean propagatesSkylightDown(BlockState state) {
         return switch (state.getValue(COVER)) {
             case SOLID -> false;
             case CLEAR, GHOST -> true; // step 142: GHOST is CLEAR for light (super would read the full-block outline)
-            default -> super.propagatesSkylightDown(state, level, pos);
+            default -> super.propagatesSkylightDown(state);
         };
     }
 

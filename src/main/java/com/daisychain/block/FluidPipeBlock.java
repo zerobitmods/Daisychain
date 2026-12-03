@@ -27,6 +27,6 @@ public final class FluidPipeBlock extends BasePipeBlock {
 
     @Override
     protected boolean canConnectToBlock(Level level, BlockPos targetPos, Direction targetSide) {
-        return level.getCapability(Capabilities.FluidHandler.BLOCK, targetPos, targetSide) != null;
+        return level.getCapability(Capabilities.Fluid.BLOCK, targetPos, targetSide) != null;
     }
 }

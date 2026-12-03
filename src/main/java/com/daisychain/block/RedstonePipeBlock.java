@@ -8,7 +8,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import javax.annotation.Nullable;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
@@ -66,9 +68,9 @@ public final class RedstonePipeBlock extends BasePipeBlock {
     }
 
     @Override
-    public void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighborBlock, BlockPos neighborPos,
-                                boolean movedByPiston) {
-        super.neighborChanged(state, level, pos, neighborBlock, neighborPos, movedByPiston);
+    protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighborBlock,
+                                   @Nullable Orientation orientation, boolean movedByPiston) {
+        super.neighborChanged(state, level, pos, neighborBlock, orientation, movedByPiston);
         if (level instanceof ServerLevel serverLevel && hasInput(state)) {
             RedstoneLines.get(serverLevel).markDirty(pos); // an input may read something else now
         }
@@ -120,16 +122,16 @@ public final class RedstonePipeBlock extends BasePipeBlock {
     }
 
     @Override
-    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
-        super.onRemove(state, level, pos, newState, movedByPiston);
-        if (level instanceof ServerLevel serverLevel && !state.is(newState.getBlock())) {
-            RedstoneLines.get(serverLevel).shapeChanged(pos);
-            if (state.getValue(POWERED)) {
-                // The removal told the direct neighbors; blocks this pipe powered strongly tell theirs too.
-                for (Direction direction : Direction.values()) {
-                    if (state.getValue(propertyFor(direction)) == SideState.CONNECTED) {
-                        RedstoneLines.notifyOutput(serverLevel, pos, direction, this);
-                    }
+    protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel serverLevel, BlockPos pos,
+                                               boolean movedByPiston) {
+        // 26.1 port: was onRemove; this runs only when the block changed (see BasePipeBlock).
+        super.affectNeighborsAfterRemoval(state, serverLevel, pos, movedByPiston);
+        RedstoneLines.get(serverLevel).shapeChanged(pos);
+        if (state.getValue(POWERED)) {
+            // The removal told the direct neighbors; blocks this pipe powered strongly tell theirs too.
+            for (Direction direction : Direction.values()) {
+                if (state.getValue(propertyFor(direction)) == SideState.CONNECTED) {
+                    RedstoneLines.notifyOutput(serverLevel, pos, direction, this);
                 }
             }
         }

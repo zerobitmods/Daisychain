@@ -2,9 +2,10 @@ package com.daisychain.item;
 
 import com.daisychain.registry.ModItems;
 import com.daisychain.registry.ModRecipes;
-import net.minecraft.core.HolderLookup;
+import com.mojang.serialization.MapCodec;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.RecipeSerializer;
@@ -24,8 +25,12 @@ public final class FacadeRecipe extends CustomRecipe {
     /** Facades per craft: 8 (zerobit, 2026-11-14). */
     public static final int COUNT = 8;
 
-    public FacadeRecipe(CraftingBookCategory category) {
-        super(category);
+    /** 26.1 port: the recipe holds no data, so one instance and unit codecs (like vanilla's RepairItemRecipe). */
+    public static final FacadeRecipe INSTANCE = new FacadeRecipe();
+    public static final MapCodec<FacadeRecipe> MAP_CODEC = MapCodec.unit(INSTANCE);
+    public static final StreamCodec<RegistryFriendlyByteBuf, FacadeRecipe> STREAM_CODEC = StreamCodec.unit(INSTANCE);
+
+    private FacadeRecipe() {
     }
 
     @Override
@@ -34,7 +39,7 @@ public final class FacadeRecipe extends CustomRecipe {
     }
 
     @Override
-    public ItemStack assemble(CraftingInput input, HolderLookup.Provider registries) {
+    public ItemStack assemble(CraftingInput input) {
         BlockState cover = coverIn(input);
         return cover == null ? ItemStack.EMPTY : FacadeItem.of(cover, COUNT);
     }
@@ -68,12 +73,7 @@ public final class FacadeRecipe extends CustomRecipe {
     }
 
     @Override
-    public boolean canCraftInDimensions(int width, int height) {
-        return width * height >= 2;
-    }
-
-    @Override
-    public RecipeSerializer<?> getSerializer() {
+    public RecipeSerializer<FacadeRecipe> getSerializer() {
         return ModRecipes.FACADE.get();
     }
 }

@@ -17,13 +17,15 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+// 26.1 port: blocks are made through registerBlock, which gives their properties the block's id (required since 1.21.2).
 public final class ModBlocks {
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(Daisychain.MOD_ID);
 
     public static final DeferredBlock<ItemPipeBlock> ITEM_PIPE =
-            BLOCKS.register("item_pipe", () -> new ItemPipeBlock(pipeProperties()));
+            BLOCKS.registerBlock("item_pipe", ItemPipeBlock::new, ModBlocks::pipeProperties);
     public static final DeferredBlock<FluidPipeBlock> FLUID_PIPE =
-            BLOCKS.register("fluid_pipe", () -> new FluidPipeBlock(pipeProperties().mapColor(MapColor.WATER)));
+            BLOCKS.registerBlock("fluid_pipe", FluidPipeBlock::new,
+                    () -> pipeProperties().mapColor(MapColor.WATER));
     /** Step 84: energy pipe tiers. The basic one keeps its old id, so existing worlds keep their pipes. */
     public static final DeferredBlock<EnergyPipeBlock> ENERGY_PIPE = energyPipe(0, "energy_pipe");
     public static final DeferredBlock<EnergyPipeBlock> IRON_ENERGY_PIPE = energyPipe(1, "iron_energy_pipe");
@@ -33,13 +35,16 @@ public final class ModBlocks {
     public static final DeferredBlock<EnergyPipeBlock> NETHER_STAR_ENERGY_PIPE =
             energyPipe(5, "nether_star_energy_pipe");
     public static final DeferredBlock<UniversalPipeBlock> UNIVERSAL_PIPE =
-            BLOCKS.register("universal_pipe", () -> new UniversalPipeBlock(pipeProperties().mapColor(MapColor.COLOR_BLACK)));
+            BLOCKS.registerBlock("universal_pipe", UniversalPipeBlock::new,
+                    () -> pipeProperties().mapColor(MapColor.COLOR_BLACK));
     /** Step 161: carries an on / off redstone signal along its line (RedstonePipeBlock). */
     public static final DeferredBlock<RedstonePipeBlock> REDSTONE_PIPE =
-            BLOCKS.register("redstone_pipe", () -> new RedstonePipeBlock(pipeProperties().mapColor(MapColor.COLOR_RED)));
+            BLOCKS.registerBlock("redstone_pipe", RedstonePipeBlock::new,
+                    () -> pipeProperties().mapColor(MapColor.COLOR_RED));
     /** Step 171: carries Mekanism chemicals (GasPipeBlock). Always registered; only shown and crafted with Mekanism. */
     public static final DeferredBlock<GasPipeBlock> GAS_PIPE =
-            BLOCKS.register("gas_pipe", () -> new GasPipeBlock(pipeProperties().mapColor(MapColor.COLOR_MAGENTA)));
+            BLOCKS.registerBlock("gas_pipe", GasPipeBlock::new,
+                    () -> pipeProperties().mapColor(MapColor.COLOR_MAGENTA));
 
     /**
      * Step 134 (transparent facade): the "block" a transparent facade covers a pipe with. Never placed in the world by
@@ -47,9 +52,9 @@ public final class ModBlocks {
      * it like any other cover. Its model is the wrench-only hologram cube. If someone /setblocks it: no collision,
      * breaks instantly, drops nothing, anything can replace it.
      */
-    public static final DeferredBlock<Block> TRANSPARENT_COVER = BLOCKS.register("transparent_cover",
-            () -> new Block(BlockBehaviour.Properties.of()
-                    .noCollission()
+    public static final DeferredBlock<Block> TRANSPARENT_COVER = BLOCKS.registerBlock("transparent_cover", Block::new,
+            () -> BlockBehaviour.Properties.of()
+                    .noCollision()
                     .noOcclusion()
                     .instabreak()
                     .noLootTable()
@@ -58,13 +63,14 @@ public final class ModBlocks {
                     .pushReaction(PushReaction.DESTROY)
                     .isRedstoneConductor((state, level, pos) -> false)
                     .isSuffocating((state, level, pos) -> false)
-                    .isViewBlocking((state, level, pos) -> false)));
+                    .isViewBlocking((state, level, pos) -> false));
 
     private ModBlocks() {
     }
 
     private static DeferredBlock<EnergyPipeBlock> energyPipe(int tier, String id) {
-        return BLOCKS.register(id, () -> new EnergyPipeBlock(tier, pipeProperties().mapColor(MapColor.COLOR_GREEN)));
+        return BLOCKS.registerBlock(id, properties -> new EnergyPipeBlock(tier, properties),
+                () -> pipeProperties().mapColor(MapColor.COLOR_GREEN));
     }
 
     /** Every energy pipe block, basic first (index = tier). */

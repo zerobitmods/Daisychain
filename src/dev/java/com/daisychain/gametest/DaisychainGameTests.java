@@ -688,7 +688,7 @@ public final class DaisychainGameTests {
     public static void guideRecipeNeedsGuideMe(GameTestHelper helper) {
         boolean guideMe = net.neoforged.fml.ModList.get().isLoaded("guideme");
         boolean recipe = helper.getLevel().getRecipeManager()
-                .byKey(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "guide")).isPresent();
+                .byKey(net.minecraft.resources.Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "guide")).isPresent();
         helper.assertTrue(recipe == guideMe, guideMe ? "GuideME is installed but the guide book recipe is missing"
                 : "The guide book recipe was loaded without GuideME");
         helper.succeed();

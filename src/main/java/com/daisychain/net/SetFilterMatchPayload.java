@@ -5,7 +5,7 @@ import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Client -> server: "make filter entry N of my open Pull side screen match this way", from the entry's detail page.
@@ -17,7 +17,7 @@ import net.minecraft.resources.ResourceLocation;
  */
 public record SetFilterMatchPayload(int containerId, byte slot, byte mode, String value) implements CustomPacketPayload {
     public static final Type<SetFilterMatchPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "set_filter_match"));
+            new Type<>(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "set_filter_match"));
 
     public static final StreamCodec<ByteBuf, SetFilterMatchPayload> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, SetFilterMatchPayload::containerId,

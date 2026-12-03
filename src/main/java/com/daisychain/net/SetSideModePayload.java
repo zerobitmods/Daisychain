@@ -6,7 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Client -> server, step 48: "set this pipe side to this mode" from the Pipe sides screen's mode keys. mode is
@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceLocation;
  */
 public record SetSideModePayload(BlockPos pos, byte side, byte mode) implements CustomPacketPayload {
     public static final Type<SetSideModePayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "set_side_mode"));
+            new Type<>(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "set_side_mode"));
 
     public static final StreamCodec<ByteBuf, SetSideModePayload> STREAM_CODEC = StreamCodec.composite(
             BlockPos.STREAM_CODEC, SetSideModePayload::pos,

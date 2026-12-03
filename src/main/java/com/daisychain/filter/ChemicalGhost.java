@@ -3,7 +3,7 @@ package com.daisychain.filter;
 import com.daisychain.compat.Chemicals;
 import com.daisychain.registry.ModDataComponents;
 import com.daisychain.registry.ModItems;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
@@ -24,7 +24,7 @@ public final class ChemicalGhost {
 
     /** The chemical's registry name, or null if the stack isn't a chemical ghost. */
     @Nullable
-    public static ResourceLocation idOf(ItemStack stack) {
+    public static Identifier idOf(ItemStack stack) {
         return isGhost(stack) ? stack.get(ModDataComponents.GHOST_CHEMICAL.get()) : null;
     }
 
@@ -35,7 +35,7 @@ public final class ChemicalGhost {
      * A ghost for this chemical; EMPTY for null or an absurdly long name. Doesn't check that the chemical exists
      * (callers that list do; loading keeps unknown ones so filters survive a game without Mekanism).
      */
-    public static ItemStack of(@Nullable ResourceLocation id) {
+    public static ItemStack of(@Nullable Identifier id) {
         if (id == null || id.toString().length() > MAX_ID_LENGTH) {
             return ItemStack.EMPTY;
         }
@@ -49,7 +49,7 @@ public final class ChemicalGhost {
      * scuba tank...) holds in its first non-empty tank. Null if none, or without Mekanism.
      */
     @Nullable
-    public static ResourceLocation fromClicked(ItemStack stack) {
+    public static Identifier fromClicked(ItemStack stack) {
         if (stack.isEmpty()) {
             return null;
         }
@@ -61,13 +61,13 @@ public final class ChemicalGhost {
 
     /** A ghost ready to list for a clicked stack, or EMPTY if it holds no chemical that exists here. */
     public static ItemStack listable(ItemStack clicked) {
-        ResourceLocation id = fromClicked(clicked);
+        Identifier id = fromClicked(clicked);
         return id != null && Chemicals.exists(id) ? of(id) : ItemStack.EMPTY;
     }
 
     /** True if both are chemical ghosts of the same chemical. */
     public static boolean sameChemical(ItemStack a, ItemStack b) {
-        ResourceLocation first = idOf(a);
+        Identifier first = idOf(a);
         return first != null && first.equals(idOf(b));
     }
 }

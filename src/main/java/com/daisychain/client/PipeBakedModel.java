@@ -173,10 +173,10 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
     /** Step 146: drawn only when all six sides are connected (no core face is drawn then). */
     private final BakedModel coreAll;
     /** Step 151: break and hit particles show the pipe's body texture (the node's particle is an old pre-thin image). */
-    private final net.minecraft.resources.ResourceLocation particleTexture;
+    private final net.minecraft.resources.Identifier particleTexture;
 
     PipeBakedModel(BakedModel node, BakedModel[][] cores, BakedModel[][] pieces, BakedModel[][] plugs,
-                   BakedModel coreAll, net.minecraft.resources.ResourceLocation particleTexture) {
+                   BakedModel coreAll, net.minecraft.resources.Identifier particleTexture) {
         super(node);
         this.node = node;
         this.cores = cores;

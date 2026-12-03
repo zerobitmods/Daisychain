@@ -377,7 +377,7 @@ public final class RedstoneLines {
         if (!Loaded.isLoaded(level, target)) {
             return;
         }
-        level.neighborChanged(target, pipeBlock, pipePos);
+        level.neighborChanged(target, pipeBlock, null); // 26.1: no source position, an orientation (none)
         BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
         for (Direction direction : DIRECTIONS) {
             if (direction == side.getOpposite()) {
@@ -385,7 +385,7 @@ public final class RedstoneLines {
             }
             next.setWithOffset(target, direction);
             if (Loaded.isLoaded(level, next)) {
-                level.neighborChanged(next, pipeBlock, target);
+                level.neighborChanged(next, pipeBlock, null);
             }
         }
     }
@@ -420,7 +420,7 @@ public final class RedstoneLines {
                 continue;
             }
             pipes.add(packed);
-            chunks.add(ChunkPos.asLong(at));
+            chunks.add(ChunkPos.pack(at));
             for (Direction direction : DIRECTIONS) {
                 SideState side = state.getValue(BasePipeBlock.propertyFor(direction));
                 if (side == SideState.EXTRACT) {
@@ -433,7 +433,7 @@ public final class RedstoneLines {
                          x <= SectionPos.blockToSectionCoord(next.getX() + 1); x++) {
                         for (int z = SectionPos.blockToSectionCoord(next.getZ() - 1);
                              z <= SectionPos.blockToSectionCoord(next.getZ() + 1); z++) {
-                            chunks.add(ChunkPos.asLong(x, z));
+                            chunks.add(ChunkPos.pack(x, z));
                         }
                     }
                     continue;
@@ -446,7 +446,7 @@ public final class RedstoneLines {
                 if (neighbor == null) {
                     // Unloaded: the line stops here. It is listed under that chunk too, so it is built again (and
                     // grows into it) when the chunk loads or gets its ticket back.
-                    chunks.add(ChunkPos.asLong(next));
+                    chunks.add(ChunkPos.pack(next));
                     cut = true;
                     continue;
                 }

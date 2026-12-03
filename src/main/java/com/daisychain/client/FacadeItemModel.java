@@ -15,7 +15,7 @@ import net.minecraft.client.renderer.block.model.ItemTransforms;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -50,11 +50,11 @@ import java.util.concurrent.ConcurrentHashMap;
 @EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
 public final class FacadeItemModel extends BakedModelWrapper<BakedModel> {
     private static final ModelResourceLocation PIPE_ENDS = ModelResourceLocation.standalone(
-            ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "item/facade_pipe_ends"));
+            Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "item/facade_pipe_ends"));
     private static final ModelResourceLocation FACADE = ModelResourceLocation.inventory(
-            ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "facade"));
-    private static final ResourceLocation DAISY =
-            ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "textures/gui/facade_daisy.png");
+            Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "facade"));
+    private static final Identifier DAISY =
+            Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "textures/gui/facade_daisy.png");
     private static volatile boolean warned;
 
     private final BakedModel pipeEnds;

@@ -5,7 +5,7 @@ import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Client -> server: "give filter entry N of my open Pull side screen its own Batch / Keep / Fill", from the entry's
@@ -18,7 +18,7 @@ import net.minecraft.resources.ResourceLocation;
  */
 public record SetFilterNumberPayload(int containerId, byte slot, byte which, int value) implements CustomPacketPayload {
     public static final Type<SetFilterNumberPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "set_filter_number"));
+            new Type<>(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "set_filter_number"));
 
     public static final StreamCodec<ByteBuf, SetFilterNumberPayload> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, SetFilterNumberPayload::containerId,

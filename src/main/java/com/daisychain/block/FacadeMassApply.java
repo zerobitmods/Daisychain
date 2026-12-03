@@ -98,13 +98,13 @@ public final class FacadeMassApply {
     public static void apply(ServerLevel level, BlockPos clicked, Player player, ItemStack stack, int max) {
         BlockState cover = FacadeItem.coverOf(stack);
         if (!FacadeItem.canCover(cover)) {
-            player.displayClientMessage(FacadeItem.refusedMessage(cover), true);
+            player.sendOverlayMessage(FacadeItem.refusedMessage(cover));
             return;
         }
         BlockState clickedState = level.getBlockState(clicked);
         BlockState match = coverAt(level, clicked, clickedState);
         if (match == cover) {
-            player.displayClientMessage(Component.translatable("message.daisychain.facade_same"), true);
+            player.sendOverlayMessage(Component.translatable("message.daisychain.facade_same"));
             return;
         }
         boolean creative = player.getAbilities().instabuild;
@@ -143,10 +143,10 @@ public final class FacadeMassApply {
             level.playSound(null, clicked, sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1.0F) / 2.0F,
                     sound.getPitch() * 0.8F);
         }
-        player.displayClientMessage(changed == 0
+        player.sendOverlayMessage(changed == 0
                 ? Component.translatable("message.daisychain.facade_mass_none")
                 : Component.translatable(match == null ? "message.daisychain.facade_mass_covered"
-                        : "message.daisychain.facade_mass_replaced", changed), true);
+                        : "message.daisychain.facade_mass_replaced", changed));
     }
 
     @Nullable

@@ -24,7 +24,7 @@ import net.minecraft.core.Direction;
 import com.daisychain.net.LagHighlightPayload;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -185,7 +185,7 @@ public final class PasteHighlights {
      * Step 116c: the busiest pull sides from /daisychain lag, red, for LagHighlightPayload.SECONDS from now, shown only
      * in the measured dimension (also if the player gets there later, while the time lasts). Replaces the previous ones.
      */
-    static void showLag(ResourceLocation dimension, long[] positions, byte[] sides) {
+    static void showLag(Identifier dimension, long[] positions, byte[] sides) {
         lag.set(positions, sides, RED);
         lagEnd = Util.getMillis() + LagHighlightPayload.SECONDS * 1000L;
         lagDimension = ResourceKey.create(Registries.DIMENSION, dimension);

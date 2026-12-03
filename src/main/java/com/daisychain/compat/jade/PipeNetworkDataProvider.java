@@ -8,7 +8,7 @@ import com.daisychain.network.NetworkManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import snownee.jade.api.BlockAccessor;
@@ -28,10 +28,10 @@ public enum PipeNetworkDataProvider implements IServerDataProvider<BlockAccessor
     static final String STATUS = "DaisychainStatus";
     /** Step 200: what the side moved in the last 10 s, one long per resource (items, mB, FE, mB of chemicals). */
     static final String MOVED = "DaisychainMoved";
-    private static final ResourceLocation UID = ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "pipe_network");
+    private static final Identifier UID = Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "pipe_network");
 
     @Override
-    public ResourceLocation getUid() {
+    public Identifier getUid() {
         return UID;
     }
 

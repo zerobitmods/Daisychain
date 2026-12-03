@@ -19,7 +19,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
@@ -29,7 +29,7 @@ import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
@@ -429,7 +429,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
      * Runs on the client too (as a prediction) and again on the server, which has the final say.
      */
     @Override
-    public void clicked(int slotId, int button, ClickType clickType, Player player) {
+    public void clicked(int slotId, int button, ContainerInput clickType, Player player) {
         if (isFilterSlot(slotId)) {
             if (hasFilter()) {
                 clickFilterSlot(slots.get(slotId), button, clickType, player);
@@ -439,7 +439,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
         super.clicked(slotId, button, clickType, player);
     }
 
-    private void clickFilterSlot(Slot slot, int button, ClickType clickType, Player player) {
+    private void clickFilterSlot(Slot slot, int button, ContainerInput clickType, Player player) {
         switch (clickType) {
             // Click an empty slot with an item: list a copy of it. (Clicking a used slot never changes it;
             // with an empty hand the screen opens the entry's detail page instead.)
@@ -537,9 +537,9 @@ public final class PullSideMenu extends AbstractContainerMenu {
         if (mode == null) {
             return;
         }
-        ResourceLocation tag = null;
+        Identifier tag = null;
         if (mode == MatchMode.TAG) {
-            tag = value.length() <= 256 ? ResourceLocation.tryParse(value) : null;
+            tag = value.length() <= 256 ? Identifier.tryParse(value) : null;
             if (tag == null) {
                 return;
             }
@@ -547,11 +547,11 @@ public final class PullSideMenu extends AbstractContainerMenu {
             // must exist on this server.
             boolean exists;
             if (isFluid()) {
-                exists = BuiltInRegistries.FLUID.getTag(TagKey.create(Registries.FLUID, tag)).isPresent();
+                exists = BuiltInRegistries.FLUID.get(TagKey.create(Registries.FLUID, tag)).isPresent();
             } else if (isChemical()) {
                 exists = Chemicals.tagExists(tag);
             } else {
-                exists = BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM, tag)).isPresent();
+                exists = BuiltInRegistries.ITEM.get(TagKey.create(Registries.ITEM, tag)).isPresent();
             }
             if (!exists) {
                 return; // no such tag on this server
@@ -608,8 +608,8 @@ public final class PullSideMenu extends AbstractContainerMenu {
             // Step 201: only where the player may build (claims), so it can't read someone else's chest.
             int added = data.addFromNeighbor(serverLevel, pos, side, insert, resource,
                     com.daisychain.config.DaisychainConfig.MAX_SLOTS_COUNTED.getAsInt());
-            player.displayClientMessage(net.minecraft.network.chat.Component.translatable(added > 0
-                    ? "message.daisychain.filter_added" : "message.daisychain.filter_added_none", added), true);
+            player.sendOverlayMessage(net.minecraft.network.chat.Component.translatable(added > 0
+                    ? "message.daisychain.filter_added" : "message.daisychain.filter_added_none", added));
             return true;
         }
         int shown = id - BUTTON_SHOW_RESOURCE;

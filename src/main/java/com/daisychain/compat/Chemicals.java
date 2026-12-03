@@ -6,7 +6,7 @@ import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -30,7 +30,9 @@ import java.util.function.BooleanSupplier;
  * logged (the first few times), and ChemicalTransfer leaves that block alone for a while.
  */
 public final class Chemicals {
-    private static final boolean MEKANISM = ModList.get().isLoaded("mekanism");
+    // 26.1 port: Mekanism has no 26.1 release yet, so this line has no Mekanism hookup (MekanismChemicals is a stand-in)
+    // and acts as if Mekanism weren't installed: gas pipes hidden, chemicals off. Put the ModList check back with the hookup.
+    private static final boolean MEKANISM = false;
     private static volatile boolean broken;
 
     private Chemicals() {
@@ -129,7 +131,7 @@ public final class Chemicals {
     // ---------------------------------------------------------------- step 178: filters (never per transfer)
 
     /** True if a chemical with this registry name exists here (false without Mekanism, or for the empty chemical). */
-    public static boolean exists(ResourceLocation id) {
+    public static boolean exists(Identifier id) {
         if (!available()) {
             return false;
         }
@@ -146,7 +148,7 @@ public final class Chemicals {
 
     /** The chemical itself (compared by identity in transfers), or null if it doesn't exist here. For filter rebuilds. */
     @Nullable
-    public static Object byId(ResourceLocation id) {
+    public static Object byId(Identifier id) {
         if (!available()) {
             return null;
         }
@@ -163,7 +165,7 @@ public final class Chemicals {
 
     /** A chemical tag key for {@link ChemicalOps#hasTag}, or null if gas is off. For filter rebuilds. */
     @Nullable
-    public static Object tagKey(ResourceLocation tag) {
+    public static Object tagKey(Identifier tag) {
         if (!available()) {
             return null;
         }
@@ -179,7 +181,7 @@ public final class Chemicals {
     }
 
     /** True if this chemical tag exists here (server check for a filter entry's tag). */
-    public static boolean tagExists(ResourceLocation tag) {
+    public static boolean tagExists(Identifier tag) {
         if (!available()) {
             return false;
         }
@@ -195,7 +197,7 @@ public final class Chemicals {
     }
 
     /** The tags of one chemical (as "namespace:path"), for the entry detail page. Empty if none or gas is off. */
-    public static List<String> tagsOf(ResourceLocation id) {
+    public static List<String> tagsOf(Identifier id) {
         if (!available()) {
             return List.of();
         }
@@ -228,7 +230,7 @@ public final class Chemicals {
 
     /** The first chemical an item holds (chemical tank, jetpack...), by registry name; null if none or gas is off. */
     @Nullable
-    public static ResourceLocation idInItem(ItemStack stack) {
+    public static Identifier idInItem(ItemStack stack) {
         if (!available() || stack.isEmpty()) {
             return null;
         }
@@ -245,7 +247,7 @@ public final class Chemicals {
 
     /** JEI: the chemical a dragged ingredient stands for (Mekanism lists chemicals as their own ingredient), or null. */
     @Nullable
-    public static ResourceLocation idOfIngredient(Object ingredient) {
+    public static Identifier idOfIngredient(Object ingredient) {
         if (!available()) {
             return null;
         }
@@ -262,7 +264,7 @@ public final class Chemicals {
 
     /** The chemical's display name, or null if it doesn't exist here. */
     @Nullable
-    public static Component name(ResourceLocation id) {
+    public static Component name(Identifier id) {
         if (!available()) {
             return null;
         }
@@ -282,7 +284,7 @@ public final class Chemicals {
      * doesn't exist here.
      */
     @Nullable
-    public static Look look(ResourceLocation id) {
+    public static Look look(Identifier id) {
         if (!available()) {
             return null;
         }
@@ -298,7 +300,7 @@ public final class Chemicals {
     }
 
     /** How to draw a chemical: a block-atlas texture tinted with a colour. */
-    public record Look(ResourceLocation texture, int tint) {
+    public record Look(Identifier texture, int tint) {
     }
 
     /**

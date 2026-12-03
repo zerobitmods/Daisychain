@@ -14,7 +14,7 @@ public final class ModBlockEntities {
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<PipeDataBlockEntity>> PIPE_DATA =
             BLOCK_ENTITY_TYPES.register("pipe_data",
-                    () -> BlockEntityType.Builder.of(PipeDataBlockEntity::new, ModBlocks.allPipes()).build(null));
+                    () -> new BlockEntityType<>(PipeDataBlockEntity::new, ModBlocks.allPipes()));
 
     private ModBlockEntities() {
     }

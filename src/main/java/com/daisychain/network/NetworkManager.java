@@ -1381,7 +1381,7 @@ public final class NetworkManager {
 
     /** True if the block entity at pos already has a live watch. */
     public boolean isWatched(BlockPos pos) {
-        Long2ObjectOpenHashMap<NeighborWatch> inChunk = watchesByChunk.get(ChunkPos.asLong(pos));
+        Long2ObjectOpenHashMap<NeighborWatch> inChunk = watchesByChunk.get(ChunkPos.pack(pos));
         NeighborWatch watch = inChunk == null ? null : inChunk.get(pos.asLong());
         return watch != null && !watch.removed;
     }
@@ -1391,7 +1391,7 @@ public final class NetworkManager {
      * and never from inside NeoForge's invalidation callbacks (only from a pipe's scheduled tick).
      */
     public void watch(BlockPos pos) {
-        long chunk = ChunkPos.asLong(pos);
+        long chunk = ChunkPos.pack(pos);
         Long2ObjectOpenHashMap<NeighborWatch> inChunk = watchesByChunk.get(chunk);
         if (inChunk == null) {
             inChunk = new Long2ObjectOpenHashMap<>();
@@ -1409,7 +1409,7 @@ public final class NetworkManager {
     /** The watch has nothing left to do; NeoForge drops it because onInvalidate returns false. */
     void dropWatch(NeighborWatch watch) {
         watch.removed = true;
-        long chunk = ChunkPos.asLong(watch.pos);
+        long chunk = ChunkPos.pack(watch.pos);
         Long2ObjectOpenHashMap<NeighborWatch> inChunk = watchesByChunk.get(chunk);
         if (inChunk != null && inChunk.get(watch.pos.asLong()) == watch) {
             inChunk.remove(watch.pos.asLong());
@@ -1767,7 +1767,7 @@ public final class NetworkManager {
             LevelChunk pipeChunk = chunkForBuild(pipeChunkX, pipeChunkZ);
             if (pipeChunk == null) {
                 // Pipes only get here through a loaded check, so this shouldn't happen; if it does, wait for the chunk.
-                network.missingChunks.add(ChunkPos.asLong(pipeChunkX, pipeChunkZ));
+                network.missingChunks.add(ChunkPos.pack(pipeChunkX, pipeChunkZ));
                 continue;
             }
             BlockState state = pipeChunk.getBlockState(cursor.set(pipe));
@@ -1781,7 +1781,7 @@ public final class NetworkManager {
             }
             indexByPipe.put(pipe, pipeIndex);
             int links = 0;
-            network.chunks.add(ChunkPos.asLong(
+            network.chunks.add(ChunkPos.pack(
                     SectionPos.blockToSectionCoord(BlockPos.getX(pipe)),
                     SectionPos.blockToSectionCoord(BlockPos.getZ(pipe))));
             PipeNetwork previous = networkByPipe.put(pipe, network);
@@ -1802,7 +1802,7 @@ public final class NetworkManager {
                 LevelChunk neighborChunk = chunkForBuild(chunkX, chunkZ);
                 if (neighborChunk == null) {
                     // Not loaded, or (review R4) still loading: the network stops here until that chunk's load event.
-                    network.missingChunks.add(ChunkPos.asLong(chunkX, chunkZ));
+                    network.missingChunks.add(ChunkPos.pack(chunkX, chunkZ));
                     continue;
                 }
                 BlockState neighborState = neighborChunk.getBlockState(cursor.set(neighbor));

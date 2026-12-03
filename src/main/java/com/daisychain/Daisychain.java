@@ -24,7 +24,7 @@ public final class Daisychain {
     public static final String MOD_ID = "daisychain";
     public static final Logger LOGGER = LogUtils.getLogger();
     /** Development step this build is at. Shown by /daisychain version; bumped with every step. */
-    public static final String DEV_STEP = "P1";
+    public static final String DEV_STEP = "P2";
 
     public Daisychain(IEventBus modEventBus, ModContainer modContainer) {
         ModBlocks.register(modEventBus);
@@ -42,7 +42,8 @@ public final class Daisychain {
         com.daisychain.compat.Chemicals.register(modEventBus); // step 171: Mekanism gas, optional
         // Step 98: optional FTB Ultimine add-on, only with an Ultimine new enough to have its right-click API.
         if (ModList.get().isLoaded("ftbultimine") && classExists("dev.ftb.mods.ftbultimine.api.rightclick.RegisterRightClickHandlerEvent")) {
-            com.daisychain.compat.ultimine.UltimineCompat.register();
+            // PORT-COMPAT (26.1): back when the Ultimine add-on is ported to FTB Ultimine 26.1.
+            // com.daisychain.compat.ultimine.UltimineCompat.register();
             LOGGER.info("Daisychain: FTB Ultimine found; Ultimine + right-click swaps energy pipe tiers");
         }
     }

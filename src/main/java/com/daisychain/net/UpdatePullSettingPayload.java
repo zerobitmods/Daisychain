@@ -6,7 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Client -> server: "set this setting on this side to this value". resource = which of the side's resources
@@ -17,7 +17,7 @@ import net.minecraft.resources.ResourceLocation;
 public record UpdatePullSettingPayload(BlockPos pos, byte side, byte setting, int value, byte resource)
         implements CustomPacketPayload {
     public static final Type<UpdatePullSettingPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "update_pull_setting"));
+            new Type<>(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "update_pull_setting"));
 
     public static final StreamCodec<ByteBuf, UpdatePullSettingPayload> STREAM_CODEC = StreamCodec.composite(
             BlockPos.STREAM_CODEC, UpdatePullSettingPayload::pos,

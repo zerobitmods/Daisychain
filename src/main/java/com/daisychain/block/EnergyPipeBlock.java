@@ -137,7 +137,7 @@ public final class EnergyPipeBlock extends BasePipeBlock {
 
     @Override
     protected boolean canConnectToBlock(Level level, BlockPos targetPos, Direction targetSide) {
-        return level.getCapability(Capabilities.EnergyStorage.BLOCK, targetPos, targetSide) != null;
+        return level.getCapability(Capabilities.Energy.BLOCK, targetPos, targetSide) != null;
     }
 
     @Override
@@ -165,8 +165,12 @@ public final class EnergyPipeBlock extends BasePipeBlock {
             return true;
         }
         try {
+            // 26.1 port: asked once when a side is set up (not per tick), through NeoForge's legacy view, which answers
+            // canExtract / canReceive with a simulated move as before.
+            net.neoforged.neoforge.transfer.energy.EnergyHandler handler =
+                    level.getCapability(Capabilities.Energy.BLOCK, pos.relative(side), side.getOpposite());
             net.neoforged.neoforge.energy.IEnergyStorage storage =
-                    level.getCapability(Capabilities.EnergyStorage.BLOCK, pos.relative(side), side.getOpposite());
+                    handler == null ? null : net.neoforged.neoforge.energy.IEnergyStorage.of(handler);
             if (storage == null || !storage.canExtract()) {
                 return false;
             }

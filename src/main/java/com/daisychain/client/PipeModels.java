@@ -9,7 +9,7 @@ import net.minecraft.client.renderer.block.BlockModelShaper;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.api.distmarker.Dist;
@@ -39,7 +39,7 @@ public final class PipeModels {
 
     private static ModelResourceLocation part(String type, String name) {
         return ModelResourceLocation.standalone(
-                ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "block/pipe/" + type + "/" + name));
+                Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "block/pipe/" + type + "/" + name));
     }
 
     private static String sideName(int side) {
@@ -150,7 +150,7 @@ public final class PipeModels {
                 continue;
             }
             PipeBakedModel model = new PipeBakedModel(node, cores, pieces, plugs, coreAll,
-                    ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "block/" + type + "_pipe_straight"));
+                    Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "block/" + type + "_pipe_straight"));
             for (Block block : blocks[t]) {
                 for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                     models.put(BlockModelShaper.stateToModelLocation(state), model);

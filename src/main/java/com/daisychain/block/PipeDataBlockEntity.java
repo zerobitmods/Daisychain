@@ -12,7 +12,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
+import com.mojang.serialization.MapCodec;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
@@ -21,15 +27,15 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.client.model.data.ModelData;
-import net.neoforged.neoforge.client.model.data.ModelProperty;
+import net.neoforged.neoforge.model.data.ModelData;
+import net.neoforged.neoforge.model.data.ModelProperty;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 
 import javax.annotation.Nullable;
@@ -152,7 +158,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * ModCapabilities shows NoEnergy instead (step 141).
      */
     @Nullable
-    public IEnergyStorage energyInput(@Nullable Direction side) {
+    public EnergyInput energyInput(@Nullable Direction side) {
         return energyInput(getBlockState(), side);
     }
 
@@ -162,7 +168,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * new state, and whoever asks again at once must get the new answer.
      */
     @Nullable
-    public IEnergyStorage energyInput(BlockState state, @Nullable Direction side) {
+    public EnergyInput energyInput(BlockState state, @Nullable Direction side) {
         if (side == null || isRemoved()) {
             return null;
         }
@@ -549,22 +555,28 @@ public final class PipeDataBlockEntity extends BlockEntity {
         }
         java.util.List<ItemStack> found = new java.util.ArrayList<>();
         if (resource == PipeKind.ITEMS) {
-            net.neoforged.neoforge.items.IItemHandler handler = world.getCapability(
-                    net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, neighbor, side.getOpposite());
+            // 26.1 port: read through the new transfer API (read only, no transaction needed).
+            net.neoforged.neoforge.transfer.ResourceHandler<net.neoforged.neoforge.transfer.item.ItemResource> handler =
+                    world.getCapability(net.neoforged.neoforge.capabilities.Capabilities.Item.BLOCK, neighbor,
+                            side.getOpposite());
             if (handler != null) {
-                for (int slot = 0; slot < Math.min(handler.getSlots(), maxSlots); slot++) {
-                    ItemStack stack = handler.getStackInSlot(slot);
-                    if (!stack.isEmpty()) {
-                        found.add(stack.copyWithCount(1));
+                for (int slot = 0; slot < Math.min(handler.size(), maxSlots); slot++) {
+                    net.neoforged.neoforge.transfer.item.ItemResource resourceInSlot = handler.getResource(slot);
+                    if (!resourceInSlot.isEmpty() && handler.getAmountAsLong(slot) > 0) {
+                        found.add(resourceInSlot.toStack(1));
                     }
                 }
             }
         } else {
-            net.neoforged.neoforge.fluids.capability.IFluidHandler handler = world.getCapability(
-                    net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK, neighbor, side.getOpposite());
+            net.neoforged.neoforge.transfer.ResourceHandler<net.neoforged.neoforge.transfer.fluid.FluidResource> handler =
+                    world.getCapability(net.neoforged.neoforge.capabilities.Capabilities.Fluid.BLOCK, neighbor,
+                            side.getOpposite());
             if (handler != null) {
-                for (int tank = 0; tank < Math.min(handler.getTanks(), maxSlots); tank++) {
-                    net.neoforged.neoforge.fluids.FluidStack fluid = handler.getFluidInTank(tank);
+                for (int tank = 0; tank < Math.min(handler.size(), maxSlots); tank++) {
+                    net.neoforged.neoforge.transfer.fluid.FluidResource fluidResource = handler.getResource(tank);
+                    int amount = handler.getAmountAsInt(tank);
+                    net.neoforged.neoforge.fluids.FluidStack fluid = fluidResource.isEmpty() || amount <= 0
+                            ? net.neoforged.neoforge.fluids.FluidStack.EMPTY : fluidResource.toStack(amount);
                     if (!fluid.isEmpty()) {
                         found.add(com.daisychain.filter.FluidGhost.of(fluid, world.registryAccess()));
                     }
@@ -603,7 +615,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * Server only. Changes how one entry matches (already validated by the caller: mode, tag exists, menu open).
      * The filter itself refuses impossible or duplicate entries.
      */
-    public void setFilterMatch(Direction side, int slot, MatchMode mode, @Nullable ResourceLocation tag, boolean insert,
+    public void setFilterMatch(Direction side, int slot, MatchMode mode, @Nullable Identifier tag, boolean insert,
                                int resource) {
         if (!carries(resource)) {
             return;
@@ -765,8 +777,8 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * top-level tag for the pipe's own resource.
      */
     public static CompoundTag copiedResource(CompoundTag tag, int resource, PipeKind kind) {
-        if (tag.contains(RESOURCE_KEYS[resource], Tag.TAG_COMPOUND)) {
-            return tag.getCompound(RESOURCE_KEYS[resource]);
+        if (tag.getCompound(RESOURCE_KEYS[resource]).isPresent()) {
+            return tag.getCompoundOrEmpty(RESOURCE_KEYS[resource]);
         }
         return kind.resource() == resource ? tag : new CompoundTag();
     }
@@ -778,10 +790,10 @@ public final class PipeDataBlockEntity extends BlockEntity {
      */
     private static boolean copiedBeforeChemicals(CompoundTag tag, int resource, PipeKind kind) {
         return resource == PipeKind.CHEMICALS && kind == PipeKind.UNIVERSAL
-                && !tag.contains(RESOURCE_KEYS[PipeKind.CHEMICALS], Tag.TAG_COMPOUND)
-                && tag.contains(RESOURCE_KEYS[PipeKind.ITEMS], Tag.TAG_COMPOUND)
-                && tag.contains(RESOURCE_KEYS[PipeKind.FLUIDS], Tag.TAG_COMPOUND)
-                && tag.contains(RESOURCE_KEYS[PipeKind.ENERGY_RES], Tag.TAG_COMPOUND);
+                && !tag.getCompound(RESOURCE_KEYS[PipeKind.CHEMICALS]).isPresent()
+                && tag.getCompound(RESOURCE_KEYS[PipeKind.ITEMS]).isPresent()
+                && tag.getCompound(RESOURCE_KEYS[PipeKind.FLUIDS]).isPresent()
+                && tag.getCompound(RESOURCE_KEYS[PipeKind.ENERGY_RES]).isPresent();
     }
 
     /**
@@ -794,17 +806,17 @@ public final class PipeDataBlockEntity extends BlockEntity {
         int bit = 1 << i;
         int keptBefore = keptPullMask();
         if (insert) {
-            int newPriority = tag.getInt("Priority");
+            int newPriority = tag.getIntOr("Priority", 0);
             priority[i] = newPriority >= MIN_PRIORITY && newPriority <= MAX_PRIORITY ? newPriority : 0;
-            int newRedstone = tag.getByte("Redstone"); // copies made before step 40 have none: Always
+            int newRedstone = tag.getByteOr("Redstone", (byte) 0); // copies made before step 40 have none: Always
             insertRedstone[i] = (byte) (newRedstone >= 0 && newRedstone < INSERT_REDSTONE_MODES ? newRedstone : 0);
         } else {
-            int newRedstone = tag.getByte("Redstone");
+            int newRedstone = tag.getByteOr("Redstone", (byte) 0);
             redstone[i] = (byte) (newRedstone >= 0 && newRedstone < RedstoneMode.values().length ? newRedstone : 0);
-            int newDistribution = tag.getByte("Distribution");
+            int newDistribution = tag.getByteOr("Distribution", (byte) 0);
             distribution[i] = (byte) (newDistribution >= 0 && newDistribution < Distribution.values().length
                     ? newDistribution : 0);
-            selfFeedMask = (byte) (tag.getBoolean("SendBack") ? selfFeedMask | bit : selfFeedMask & ~bit);
+            selfFeedMask = (byte) (tag.getBooleanOr("SendBack", false) ? selfFeedMask | bit : selfFeedMask & ~bit);
         }
         PipeKind kind = kind();
         for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
@@ -815,22 +827,22 @@ public final class PipeDataBlockEntity extends BlockEntity {
             PipeKind units = PipeKind.ofResource(resource);
             int r = slot(side, resource);
             ItemFilter filter = new ItemFilter();
-            filter.load(part.getList("Filter", Tag.TAG_COMPOUND), registries);
+            filter.load(part.getListOrEmpty("Filter"), registries);
             ItemFilter pasted = filter.isActive() && units.hasFilter() ? filter : null;
-            boolean deny = part.getBoolean("Deny");
-            boolean off = part.getBoolean("Off") || (!insert && copiedBeforeChemicals(tag, resource, kind));
+            boolean deny = part.getBooleanOr("Deny", false);
+            boolean off = part.getBooleanOr("Off", false) || (!insert && copiedBeforeChemicals(tag, resource, kind));
             if (insert) {
                 insertOffBits = off ? insertOffBits | (1 << r) : insertOffBits & ~(1 << r);
-                maxStock[r] = inRange(part.getInt("MaxStock"), units.maxStock());
+                maxStock[r] = inRange(part.getIntOr("MaxStock", 0), units.maxStock());
                 insertDenyBits = deny ? insertDenyBits | (1 << r) : insertDenyBits & ~(1 << r);
                 insertFilters[r] = pasted;
             } else {
                 pullOffBits = off ? pullOffBits | (1 << r) : pullOffBits & ~(1 << r);
                 filterDenyBits = deny ? filterDenyBits | (1 << r) : filterDenyBits & ~(1 << r);
-                batch[r] = inRange(part.getInt("Batch"), units.maxBatch());
-                keep[r] = inRange(part.getInt("Keep"), units.maxStock());
-                fill[r] = inRange(part.getInt("Fill"), units.maxStock());
-                interval[r] = inRange(part.getInt("Interval"), MAX_SEND_INTERVAL); // copies before step 123: 0
+                batch[r] = inRange(part.getIntOr("Batch", 0), units.maxBatch());
+                keep[r] = inRange(part.getIntOr("Keep", 0), units.maxStock());
+                fill[r] = inRange(part.getIntOr("Fill", 0), units.maxStock());
+                interval[r] = inRange(part.getIntOr("Interval", 0), MAX_SEND_INTERVAL); // copies before step 123: 0
                 filters[r] = pasted;
             }
         }
@@ -1014,9 +1026,21 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * registered again at once (onLoad may already have run with no settings). Server only.
      */
     void takeOver(CompoundTag saved, HolderLookup.Provider registries) {
-        loadWithComponents(saved, registries);
+        loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, saved));
         setChanged();
         syncExtractor();
+    }
+
+    /**
+     * 26.1 port: the pipe is being replaced by another block (server; vanilla skips this for /setblock and /fill, as for
+     * chests). Drops upgrades and the cover, as 1.21.1's BasePipeBlock.onRemove did.
+     */
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        super.preRemoveSideEffects(pos, state);
+        if (level != null) {
+            BasePipeBlock.dropContentsOnRemoval(level, pos, this);
+        }
     }
 
     /** Tells the network manager which sides of this pipe pull. Server only. */
@@ -1030,12 +1054,17 @@ public final class PipeDataBlockEntity extends BlockEntity {
 
     /** Disk save: the settings plus the filters. */
     @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
+    protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        // 26.1 port: the same tag as on 1.21.1, written at the top level with the same keys, so worlds carry over.
+        // Registries as BlockEntity.saveAdditional gets them (a pipe is only saved while it is in a level).
+        HolderLookup.Provider registries = level != null ? level.registryAccess() : RegistryAccess.EMPTY;
+        CompoundTag tag = new CompoundTag();
         saveSettings(tag);
         saveFilters(tag, "Filters", filters, registries);
         saveFilters(tag, "InsertFilters", insertFilters, registries);
         tag.putByte("PullFromInsert", pullFromInsertMask);
+        output.store(tag);
     }
 
     private static void saveFilters(CompoundTag tag, String key, ItemFilter[] array, HolderLookup.Provider registries) {
@@ -1122,22 +1151,27 @@ public final class PipeDataBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);
-        extractMask = (byte) (tag.getByte("Extract") & 0b111111);
-        disconnectMask = (byte) (tag.getByte("Disconnect") & 0b111111);
-        outputMask = (byte) (tag.getByte("Output") & 0b111111); // step 163; none before
-        copyValidated(tag.getByteArray("Redstone"), redstone, RedstoneMode.values().length);
-        copyValidated(tag.getByteArray("InsertRedstone"), insertRedstone, INSERT_REDSTONE_MODES); // none before step 40
-        int view = tag.getByte("View");
+    protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        // 26.1 port: read the whole saved tag back (the way NeoForge's ValueInput.keySet does) and load it as on 1.21.1.
+        // Used for disk loads and for the settings the server sends to clients (getUpdateTag).
+        @SuppressWarnings("deprecation")
+        CompoundTag tag = input.read(MapCodec.assumeMapUnsafe(CompoundTag.CODEC)).orElseGet(CompoundTag::new);
+        HolderLookup.Provider registries = input.lookup();
+        extractMask = (byte) (tag.getByteOr("Extract", (byte) 0) & 0b111111);
+        disconnectMask = (byte) (tag.getByteOr("Disconnect", (byte) 0) & 0b111111);
+        outputMask = (byte) (tag.getByteOr("Output", (byte) 0) & 0b111111); // step 163; none before
+        copyValidated(tag.getByteArray("Redstone").orElse(new byte[0]), redstone, RedstoneMode.values().length);
+        copyValidated(tag.getByteArray("InsertRedstone").orElse(new byte[0]), insertRedstone, INSERT_REDSTONE_MODES); // none before step 40
+        int view = tag.getByteOr("View", (byte) 0);
         viewMode = (byte) (view >= VIEW_DEFAULT && view <= VIEW_ADVANCED ? view : VIEW_DEFAULT);
         if (tag.contains("PullFromInsert")) { // disk only: block updates to clients don't carry it
-            pullFromInsertMask = (byte) (tag.getByte("PullFromInsert") & 0b111111);
+            pullFromInsertMask = (byte) (tag.getByteOr("PullFromInsert", (byte) 0) & 0b111111);
         }
-        copyValidated(tag.getByteArray("Distribution"), distribution, Distribution.values().length);
-        selfFeedMask = (byte) (tag.getByte("SelfFeed") & 0b111111);
-        copyValidated(tag.getByteArray("Upgrades"), upgrades, 6);
-        int[] savedPriority = tag.getIntArray("Priority");
+        copyValidated(tag.getByteArray("Distribution").orElse(new byte[0]), distribution, Distribution.values().length);
+        selfFeedMask = (byte) (tag.getByteOr("SelfFeed", (byte) 0) & 0b111111);
+        copyValidated(tag.getByteArray("Upgrades").orElse(new byte[0]), upgrades, 6);
+        int[] savedPriority = tag.getIntArray("Priority").orElse(new int[0]);
         for (int i = 0; i < 6; i++) {
             int value = i < savedPriority.length ? savedPriority[i] : 0;
             priority[i] = value >= MIN_PRIORITY && value <= MAX_PRIORITY ? value : 0;
@@ -1149,24 +1183,24 @@ public final class PipeDataBlockEntity extends BlockEntity {
         insertDenyBits = loadBits(tag, "InsertDeny", legacyResource, kind);
         pullOffBits = loadBits(tag, "PullOff", legacyResource, kind);
         insertOffBits = loadBits(tag, "InsertOff", legacyResource, kind);
-        if (kind == PipeKind.UNIVERSAL && !tag.getBoolean(CHEMICALS_KNOWN)) {
+        if (kind == PipeKind.UNIVERSAL && !tag.getBooleanOr(CHEMICALS_KNOWN, false)) {
             // Step 176: a universal pipe saved before it carried chemicals. Its sides start with chemicals switched off,
             // so an update never changes what a working setup pulls; the player turns them on per side.
             pullOffBits |= 0b111111 << (PipeKind.CHEMICALS * 6);
         }
-        loadNumbers(tag.getIntArray("Batch"), batch, legacyResource, kind, true);
-        loadNumbers(tag.getIntArray("Keep"), keep, legacyResource, kind, false);
-        loadNumbers(tag.getIntArray("Fill"), fill, legacyResource, kind, false);
-        loadNumbers(tag.getIntArray("MaxStock"), maxStock, legacyResource, kind, false);
-        loadIntervals(tag.getIntArray("Interval"), interval, kind); // none before step 123
+        loadNumbers(tag.getIntArray("Batch").orElse(new int[0]), batch, legacyResource, kind, true);
+        loadNumbers(tag.getIntArray("Keep").orElse(new int[0]), keep, legacyResource, kind, false);
+        loadNumbers(tag.getIntArray("Fill").orElse(new int[0]), fill, legacyResource, kind, false);
+        loadNumbers(tag.getIntArray("MaxStock").orElse(new int[0]), maxStock, legacyResource, kind, false);
+        loadIntervals(tag.getIntArray("Interval").orElse(new int[0]), interval, kind); // none before step 123
         loadFilters(tag, "InsertFilters", insertFilters, legacyResource, kind, registries);
         // Block updates to clients don't include filters, so a missing list just means "none here".
         boolean hadFilters = loadFilters(tag, "Filters", filters, legacyResource, kind, registries);
         // Disk saves have the filters themselves; client updates only carry the mask.
-        filterMask = hadFilters ? computeFilterMask() : (byte) (tag.getByte("FilterMask") & 0b111111);
+        filterMask = hadFilters ? computeFilterMask() : (byte) (tag.getByteOr("FilterMask", (byte) 0) & 0b111111);
         // Step 125: disk saves and client updates both carry the cover when there is one; missing = none.
         BlockState coverBefore = cover;
-        cover = tag.contains("Cover", Tag.TAG_COMPOUND) ? readCover(tag.getCompound("Cover"), registries) : null;
+        cover = tag.getCompound("Cover").isPresent() ? readCover(tag.getCompoundOrEmpty("Cover"), registries) : null;
         if (cover != coverBefore && level != null && level.isClientSide()) {
             requestModelDataUpdate(); // step 126: the model reads the cover from getModelData
             clientCoverChanges++; // step 129c
@@ -1192,8 +1226,8 @@ public final class PipeDataBlockEntity extends BlockEntity {
 
     /** Reads per-resource bits; an old byte value (6 side bits) belongs to the pipe's own resource. */
     private static int loadBits(CompoundTag tag, String key, int legacyResource, PipeKind kind) {
-        int bits = tag.getTagType(key) == Tag.TAG_BYTE ? (tag.getByte(key) & 0b111111) << (legacyResource * 6)
-                : tag.getInt(key);
+        int bits = tag.get(key) instanceof net.minecraft.nbt.ByteTag ? (tag.getByteOr(key, (byte) 0) & 0b111111) << (legacyResource * 6)
+                : tag.getIntOr(key, 0);
         int allowed = 0;
         for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
             if (kind.carries(resource)) {
@@ -1226,14 +1260,14 @@ public final class PipeDataBlockEntity extends BlockEntity {
     private static boolean loadFilters(CompoundTag tag, String key, ItemFilter[] array, int legacyResource,
                                        PipeKind kind, HolderLookup.Provider registries) {
         java.util.Arrays.fill(array, null);
-        ListTag list = tag.getList(key, Tag.TAG_COMPOUND);
+        ListTag list = tag.getListOrEmpty(key);
         for (int k = 0; k < list.size(); k++) {
-            CompoundTag entry = list.getCompound(k);
-            int side = entry.getByte("Side");
-            int resource = entry.contains("Resource") ? entry.getByte("Resource") : legacyResource;
+            CompoundTag entry = list.getCompoundOrEmpty(k);
+            int side = entry.getByteOr("Side", (byte) 0);
+            int resource = entry.contains("Resource") ? entry.getByteOr("Resource", (byte) 0) : legacyResource;
             if (side >= 0 && side < 6 && kind.carries(resource) && PipeKind.ofResource(resource).hasFilter()) {
                 ItemFilter filter = new ItemFilter();
-                filter.load(entry.getList("Entries", Tag.TAG_COMPOUND), registries);
+                filter.load(entry.getListOrEmpty("Entries"), registries);
                 array[resource * 6 + side] = filter.isActive() ? filter : null;
             }
         }
@@ -1266,10 +1300,10 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * Other setting changes don't redraw anything.
      */
     @Override
-    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
+    public void onDataPacket(Connection net, ValueInput input) {
         int before = packedUpgrades();
         BlockState coverBefore = cover;
-        super.onDataPacket(net, packet, registries);
+        super.onDataPacket(net, input);
         if (level != null && level.isClientSide() && (packedUpgrades() != before || cover != coverBefore)) {
             BlockState state = getBlockState();
             level.sendBlockUpdated(worldPosition, state, state, Block.UPDATE_IMMEDIATE);

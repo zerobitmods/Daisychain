@@ -14,6 +14,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.capabilities.BlockCapabilityCache;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -629,9 +633,9 @@ public final class PipeNetwork {
             }
             TargetCaps c = caps;
             if (c.item == null) {
-                c.item = BlockCapabilityCache.create(Capabilities.ItemHandler.BLOCK, level, targetPos, side.getOpposite());
+                c.item = BlockCapabilityCache.create(Capabilities.Item.BLOCK, level, targetPos, side.getOpposite());
             }
-            return c.item.getCapability();
+            return c.itemWrap.of(c.item.getCapability(), IItemHandler::of);
         }
 
         /** The target's energy storage (energy pipes), cached. Null if it has none or its chunk isn't loaded. */
@@ -642,10 +646,10 @@ public final class PipeNetwork {
             }
             TargetCaps c = caps;
             if (c.energy == null) {
-                c.energy = BlockCapabilityCache.create(Capabilities.EnergyStorage.BLOCK, level, targetPos,
+                c.energy = BlockCapabilityCache.create(Capabilities.Energy.BLOCK, level, targetPos,
                         side.getOpposite());
             }
-            return c.energy.getCapability();
+            return c.energyWrap.of(c.energy.getCapability(), IEnergyStorage::of);
         }
 
         /**
@@ -672,10 +676,10 @@ public final class PipeNetwork {
             }
             TargetCaps c = caps;
             if (c.fluid == null) {
-                c.fluid = BlockCapabilityCache.create(Capabilities.FluidHandler.BLOCK, level, targetPos,
+                c.fluid = BlockCapabilityCache.create(Capabilities.Fluid.BLOCK, level, targetPos,
                         side.getOpposite());
             }
-            return c.fluid.getCapability();
+            return c.fluidWrap.of(c.fluid.getCapability(), IFluidHandler::of);
         }
     }
 
@@ -687,11 +691,15 @@ public final class PipeNetwork {
      */
     static final class TargetCaps {
         @Nullable
-        BlockCapabilityCache<IItemHandler, Direction> item;
+        BlockCapabilityCache<ResourceHandler<ItemResource>, Direction> item;
         @Nullable
-        BlockCapabilityCache<IFluidHandler, Direction> fluid;
+        BlockCapabilityCache<ResourceHandler<FluidResource>, Direction> fluid;
         @Nullable
-        BlockCapabilityCache<IEnergyStorage, Direction> energy;
+        BlockCapabilityCache<EnergyHandler, Direction> energy;
+        // 26.1 port, interim: the legacy views the transfer code uses (LegacyWrap).
+        final LegacyWrap<ResourceHandler<ItemResource>, IItemHandler> itemWrap = new LegacyWrap<>();
+        final LegacyWrap<ResourceHandler<FluidResource>, IFluidHandler> fluidWrap = new LegacyWrap<>();
+        final LegacyWrap<EnergyHandler, IEnergyStorage> energyWrap = new LegacyWrap<>();
         /** Step 172: chemical handler cache (opaque, from compat.Chemicals.newCache). */
         @Nullable
         Object chemical;

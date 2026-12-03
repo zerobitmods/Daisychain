@@ -67,12 +67,14 @@ public final class DaisychainNetwork {
 
     /** Client, step 116c: /daisychain lag outlines. Only runs on the client (see handlePasteHighlight). */
     private static void handleLagHighlight(LagHighlightPayload payload, IPayloadContext context) {
-        com.daisychain.client.ClientAccess.showLagHighlight(payload.dimension(), payload.positions(), payload.sides());
+        // PORT-CLIENT (26.1): back when client/ is ported.
+        // com.daisychain.client.ClientAccess.showLagHighlight(payload.dimension(), payload.positions(), payload.sides());
     }
 
     /** Client: Settings Copier outlines. Only runs on the client, so the client class is never loaded on a server. */
     private static void handlePasteHighlight(PasteHighlightPayload payload, IPayloadContext context) {
-        com.daisychain.client.ClientAccess.showPasteHighlight(payload.kind(), payload.positions(), payload.sides());
+        // PORT-CLIENT (26.1): back when client/ is ported.
+        // com.daisychain.client.ClientAccess.showPasteHighlight(payload.kind(), payload.positions(), payload.sides());
     }
 
     /**
@@ -121,7 +123,7 @@ public final class DaisychainNetwork {
         if (payload.side() < 0 || payload.side() >= 6) {
             return;
         }
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         BlockPos pos = payload.pos();
         if (!level.isLoaded(pos) || player.distanceToSqr(Vec3.atCenterOf(pos)) > MAX_DISTANCE_SQR) {
             return;
@@ -140,7 +142,7 @@ public final class DaisychainNetwork {
         if (payload.side() < 0 || payload.side() >= 6 || payload.mode() < 0 || payload.mode() > BasePipeBlock.MODE_DISCONNECTED) {
             return;
         }
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         BlockPos pos = payload.pos();
         if (!level.isLoaded(pos) || player.distanceToSqr(Vec3.atCenterOf(pos)) > MAX_DISTANCE_SQR) {
             return;
@@ -162,7 +164,7 @@ public final class DaisychainNetwork {
         if (payload.side() < 0 || payload.side() >= 6) {
             return;
         }
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         BlockPos pos = payload.pos();
         if (!level.isLoaded(pos) || player.distanceToSqr(Vec3.atCenterOf(pos)) > MAX_DISTANCE_SQR) {
             return;

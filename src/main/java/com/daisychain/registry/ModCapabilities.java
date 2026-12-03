@@ -13,7 +13,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.energy.IEnergyStorage;
+import com.daisychain.network.EnergyInput;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
 
 import javax.annotation.Nullable;
 
@@ -39,17 +40,17 @@ public final class ModCapabilities {
         Block[] blocks = new Block[energyPipes.length + 1];
         System.arraycopy(energyPipes, 0, blocks, 0, energyPipes.length);
         blocks[energyPipes.length] = ModBlocks.UNIVERSAL_PIPE.get();
-        event.registerBlock(Capabilities.EnergyStorage.BLOCK, ModCapabilities::pipeEnergy, blocks);
+        event.registerBlock(Capabilities.Energy.BLOCK, ModCapabilities::pipeEnergy, blocks);
     }
 
     @Nullable
-    private static IEnergyStorage pipeEnergy(Level level, BlockPos pos, BlockState state,
+    private static EnergyHandler pipeEnergy(Level level, BlockPos pos, BlockState state,
                                              @Nullable BlockEntity blockEntity, @Nullable Direction side) {
         if (side == null) {
             return null;
         }
         if (blockEntity instanceof PipeDataBlockEntity data) {
-            IEnergyStorage input = data.energyInput(state, side); // pull sides only; the level's state, not the BE's
+            EnergyInput input = data.energyInput(state, side); // pull sides only; the level's state, not the BE's
             if (input != null) {
                 return input;
             }

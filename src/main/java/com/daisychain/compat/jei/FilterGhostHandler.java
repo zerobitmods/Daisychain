@@ -11,7 +11,7 @@ import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.neoforge.NeoForgeTypes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Rect2i;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -73,7 +73,7 @@ final class FilterGhostHandler implements IGhostIngredientHandler<PullSideScreen
         }
         if (menu.isChemical()) {
             // Step 178: a chemical from Mekanism's JEI list, or the chemical a tank item holds. The server checks it again.
-            ResourceLocation id = Chemicals.idOfIngredient(ingredient.getIngredient());
+            Identifier id = Chemicals.idOfIngredient(ingredient.getIngredient());
             if (id == null) {
                 id = ChemicalGhost.fromClicked(ingredient.getItemStack().orElse(ItemStack.EMPTY));
             }

@@ -3,7 +3,7 @@ package com.daisychain.item;
 import com.daisychain.compat.Chemicals;
 import com.daisychain.filter.ChemicalGhost;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
@@ -19,7 +19,7 @@ public final class ChemicalGhostItem extends Item {
 
     @Override
     public Component getName(ItemStack stack) {
-        ResourceLocation id = ChemicalGhost.idOf(stack);
+        Identifier id = ChemicalGhost.idOf(stack);
         if (id == null) {
             return super.getName(stack);
         }

@@ -110,7 +110,7 @@ public final class EnergyStartTests {
         BlockPos pipe = new BlockPos(3, 1, 2);
         BlockPos generator = pipe.south(); // its north (output) face touches the pipe
         helper.setBlock(generator, net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
-                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("mekanismgenerators", "heat_generator"))
+                net.minecraft.resources.Identifier.fromNamespaceAndPath("mekanismgenerators", "heat_generator"))
                 .defaultBlockState());
         helper.assertTrue(MekanismTestKit.fillEnergy(helper.getLevel(), helper.absolutePos(generator)),
                 "Setup: couldn't fill the generator");

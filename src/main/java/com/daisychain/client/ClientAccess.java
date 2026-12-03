@@ -20,7 +20,7 @@ public final class ClientAccess {
     }
 
     /** Step 116c: the red /daisychain lag outlines. */
-    public static void showLagHighlight(net.minecraft.resources.ResourceLocation dimension, long[] positions,
+    public static void showLagHighlight(net.minecraft.resources.Identifier dimension, long[] positions,
                                         byte[] sides) {
         PasteHighlights.showLag(dimension, positions, sides);
     }
