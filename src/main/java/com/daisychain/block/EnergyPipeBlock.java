@@ -165,8 +165,11 @@ public final class EnergyPipeBlock extends BasePipeBlock {
             return true;
         }
         try {
-            // 26.1 port: asked once when a side is set up (not per tick), through NeoForge's legacy view, which answers
-            // canExtract / canReceive with a simulated move as before.
+            // 26.1 port: asked once when a side is set up (not per tick), through NeoForge's legacy view.
+            // PORT-TRANSFER (26.1, known wrong): that view answers canExtract and canReceive with "capacity > 0"
+            // (EnergyHandlerAdapter), not with a simulated move, so most blocks look like both-way batteries here and
+            // only the "has room but refuses 1,000 FE" check below can find a generator. Found by the P4 game tests
+            // (EnergyStartTests); the fix needs a decision on empty generators (see the P4 step log).
             net.neoforged.neoforge.transfer.energy.EnergyHandler handler =
                     level.getCapability(Capabilities.Energy.BLOCK, pos.relative(side), side.getOpposite());
             net.neoforged.neoforge.energy.IEnergyStorage storage =

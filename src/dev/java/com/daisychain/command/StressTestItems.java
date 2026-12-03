@@ -3,7 +3,7 @@ package com.daisychain.command;
 import com.daisychain.Daisychain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -12,7 +12,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.items.ItemStackHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 
 import java.util.Collections;
 import java.util.Map;
@@ -34,15 +35,15 @@ import java.util.WeakHashMap;
 @EventBusSubscriber(modid = Daisychain.MOD_ID)
 public final class StressTestItems {
     /** True in the development game (./gradlew runClient), where the test crates exist. */
-    public static final boolean AVAILABLE = !FMLEnvironment.production;
+    public static final boolean AVAILABLE = !FMLEnvironment.isProduction();
     /** Slots per test crate. */
     static final int SLOTS = 1024;
     /** Full stacks put into each crate (step 113: both ends, so pull sides rarely scan empty stretches). */
     static final int FILLED_STACKS = 400;
-    private static final ItemStack[] FILL = {
-            new ItemStack(Items.COBBLESTONE, 64), new ItemStack(Items.DIRT, 64), new ItemStack(Items.SAND, 64)};
+    // 26.1: items, not stacks: an ItemStack can't be made while classes load (item components aren't bound yet).
+    private static final Item[] FILL = {Items.COBBLESTONE, Items.DIRT, Items.SAND};
 
-    private static final Map<BlockEntity, ItemStackHandler> CRATES = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<BlockEntity, ItemStacksResourceHandler> CRATES = Collections.synchronizedMap(new WeakHashMap<>());
 
     private StressTestItems() {
     }
@@ -53,29 +54,29 @@ public final class StressTestItems {
         if (table == null) {
             return;
         }
-        CRATES.computeIfAbsent(table, unused -> new ItemStackHandler(SLOTS));
+        CRATES.computeIfAbsent(table, unused -> new ItemStacksResourceHandler(SLOTS));
         level.invalidateCapabilities(pos); // anything that already asked this table sees the crate now
     }
 
     /** Fills the crate at pos (made with make) with {@link #FILLED_STACKS} full stacks (cobblestone, dirt, sand). */
     static void fill(ServerLevel level, BlockPos pos) {
         BlockEntity table = level.getBlockEntity(pos);
-        ItemStackHandler crate = table == null ? null : CRATES.get(table);
+        ItemStacksResourceHandler crate = table == null ? null : CRATES.get(table);
         if (crate == null) {
             return;
         }
         for (int slot = 0; slot < FILLED_STACKS; slot++) {
-            crate.setStackInSlot(slot, FILL[slot % FILL.length].copy());
+            crate.set(slot, ItemResource.of(FILL[slot % FILL.length]), 64);
         }
     }
 
-    // Capability registration is a mod-bus event; FML 1.21.1 sends it to the mod bus automatically.
+    // Capability registration is a mod-bus event; FML sends it to the mod bus automatically.
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
         if (!AVAILABLE) {
             return;
         }
-        event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, BlockEntityType.ENCHANTING_TABLE,
+        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.ENCHANTING_TABLE,
                 (blockEntity, side) -> CRATES.get(blockEntity)); // null for every table that isn't a crate
     }
 }

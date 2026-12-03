@@ -1,13 +1,9 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.FacadeOutline;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -16,8 +12,6 @@ import java.util.Set;
  * Step 131: the merged outline of the mass facade preview keeps only the outer edges of each group, each edge once.
  * Counts are in edges of length 1 (a 2-long box edge counts 2).
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class FacadeOutlineTests {
     private static final String EMPTY = "empty";
 

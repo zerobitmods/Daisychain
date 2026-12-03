@@ -8,8 +8,9 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.items.IItemHandler;
-import net.neoforged.neoforge.items.ItemStackHandler;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID)
 public final class SwitchableInventory {
-    private static final Map<BlockPos, IItemHandler> OPEN = new ConcurrentHashMap<>();
+    private static final Map<BlockPos, ResourceHandler<ItemResource>> OPEN = new ConcurrentHashMap<>();
 
     private SwitchableInventory() {
     }
@@ -29,24 +30,24 @@ public final class SwitchableInventory {
     /** Switches the table at pos (absolute) on or off. The caller then calls level.invalidateCapabilities(pos). */
     public static void set(BlockPos pos, boolean open) {
         if (open) {
-            OPEN.computeIfAbsent(pos.immutable(), p -> new ItemStackHandler(1));
+            OPEN.computeIfAbsent(pos.immutable(), p -> new ItemStacksResourceHandler(1));
         } else {
             OPEN.remove(pos);
         }
     }
 
     /** Review R1/R7: the table at pos (absolute) offers exactly this inventory (see TestInventories). */
-    public static void setHandler(BlockPos pos, IItemHandler handler) {
+    public static void setHandler(BlockPos pos, ResourceHandler<ItemResource> handler) {
         OPEN.put(pos.immutable(), handler);
     }
 
-    // Capability registration is a mod-bus event; FML 1.21.1 sends it to the mod bus automatically.
+    // Capability registration is a mod-bus event; FML sends it to the mod bus automatically.
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
-        if (FMLEnvironment.production) {
+        if (FMLEnvironment.isProduction()) {
             return;
         }
-        event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, BlockEntityType.ENCHANTING_TABLE,
+        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.ENCHANTING_TABLE,
                 (table, side) -> OPEN.get(table.getBlockPos()));
     }
 }

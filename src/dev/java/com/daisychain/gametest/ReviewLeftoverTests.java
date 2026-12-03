@@ -11,7 +11,6 @@ import com.daisychain.network.PipeNetwork;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -29,10 +28,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.energy.IEnergyStorage;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.items.IItemHandler;
 import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
@@ -43,8 +40,6 @@ import javax.annotation.Nullable;
  * Steps 117+ (zerobit, 2026-11-13): tests for the review leftovers (R13 second half, R12, R10) and the energy split.
  * Same rules as DaisychainGameTests: each test builds its own setup in the empty 9x4x5 space; y 1 is the floor row.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class ReviewLeftoverTests {
     private static final String EMPTY = "empty";
     private static final BlockPos A = new BlockPos(1, 1, 2);
@@ -159,11 +154,16 @@ public final class ReviewLeftoverTests {
         });
     }
 
-    /** What /setblock does: set with flag 2 (clients only), then a neighbor update. */
+    /**
+     * What /setblock does: set with flag 2 (clients only), then a neighbor update. 26.1: also flag 256 (no block entity
+     * side effects), then ServerLevel.updateNeighboursOnBlockSet, as SetBlockCommand does.
+     */
     private static void setBlockLikeCommand(GameTestHelper helper, BlockPos relative) {
         BlockPos at = helper.absolutePos(relative);
-        helper.getLevel().setBlock(at, ModBlocks.ITEM_PIPE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
-        helper.getLevel().blockUpdated(at, ModBlocks.ITEM_PIPE.get());
+        net.minecraft.world.level.block.state.BlockState old = helper.getLevel().getBlockState(at);
+        helper.getLevel().setBlock(at, ModBlocks.ITEM_PIPE.get().defaultBlockState(),
+                Block.UPDATE_CLIENTS | Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS);
+        helper.getLevel().updateNeighboursOnBlockSet(at, old);
     }
 
     @Nullable
@@ -423,12 +423,12 @@ public final class ReviewLeftoverTests {
         for (int t = 1; t <= warmUp + measured; t++) {
             int tick = t;
             helper.runAfterDelay(t, () -> {
-                IEnergyStorage input = helper.getLevel().getCapability(Capabilities.EnergyStorage.BLOCK, pipePos,
+                EnergyHandler input = helper.getLevel().getCapability(Capabilities.Energy.BLOCK, pipePos,
                         Direction.WEST);
                 if (input != null) {
-                    int amount = simulateFirst ? input.receiveEnergy(pushPerTick, true) : pushPerTick;
+                    int amount = simulateFirst ? TestEnergy.insert(input, pushPerTick, true) : pushPerTick;
                     if (amount > 0) {
-                        input.receiveEnergy(amount, false);
+                        TestEnergy.insert(input, amount, false);
                     }
                 }
                 if (tick == warmUp) {
@@ -541,7 +541,7 @@ public final class ReviewLeftoverTests {
         var tag = data(helper, one).copySide(Direction.WEST, false, registries);
         data(helper, two).pasteSide(Direction.WEST, false, tag, registries);
         helper.assertTrue(data(helper, two).sendInterval(Direction.WEST, PipeKind.ITEMS) == 1234, "Not pasted");
-        tag.getCompound("Items").putInt("Interval", -5);
+        tag.getCompound("Items").orElseThrow().putInt("Interval", -5);
         data(helper, two).pasteSide(Direction.WEST, false, tag, registries);
         helper.assertTrue(data(helper, two).sendInterval(Direction.WEST, PipeKind.ITEMS) == 0, "Bad value kept");
         data(helper, two).applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_INTERVAL,

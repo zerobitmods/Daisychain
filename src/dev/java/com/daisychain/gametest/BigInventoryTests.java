@@ -1,83 +1,99 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 /**
  * Step 188: a destination with thousands of slots (a big modded storage) must stop at the per-transfer call limit
  * (max_handler_calls_per_transfer, 2,048 by default) like everything else, and still reach its last slots over the
  * next transfers. Before, the slot scan inside one destination never looked at the limit.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class BigInventoryTests {
     private static final String EMPTY = "empty";
 
     private BigInventoryTests() {
     }
 
-    /** 4,096 slots full of dirt except the last, which is empty. Counts insert calls until reset. */
-    private static final class AlmostFull implements IItemHandler {
+    /**
+     * 4,096 slots full of dirt except the last, which is empty. Counts insert calls until reset. 26.1 port (step P4): a
+     * ResourceHandler; the last slot follows the transaction it changed in.
+     */
+    private static final class AlmostFull extends SnapshotJournal<ItemStack> implements ResourceHandler<ItemResource> {
         static final int SLOTS = 4_096;
+        private static final ItemResource DIRT = ItemResource.of(Items.DIRT);
         ItemStack last = ItemStack.EMPTY;
         int calls;
         int totalCalls;
         boolean full; // the last slot is taken too
 
         @Override
-        public int getSlots() {
+        public int size() {
             return SLOTS;
         }
 
         @Override
-        public ItemStack getStackInSlot(int slot) {
-            return slot == SLOTS - 1 ? last : new ItemStack(Items.DIRT, 64);
+        public ItemResource getResource(int index) {
+            return index == SLOTS - 1 ? ItemResource.of(last) : DIRT;
         }
 
         @Override
-        public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-            calls++;
-            totalCalls++;
-            if (full || slot != SLOTS - 1 || stack.isEmpty()) {
-                return stack;
-            }
-            if (!last.isEmpty() && !ItemStack.isSameItemSameComponents(last, stack)) {
-                return stack;
-            }
-            int room = 64 - last.getCount();
-            int take = Math.min(room, stack.getCount());
-            if (!simulate && take > 0) {
-                last = stack.copyWithCount(last.getCount() + take);
-            }
-            return stack.copyWithCount(stack.getCount() - take);
+        public long getAmountAsLong(int index) {
+            return index == SLOTS - 1 ? last.getCount() : 64;
         }
 
         @Override
-        public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            return ItemStack.EMPTY;
-        }
-
-        @Override
-        public int getSlotLimit(int slot) {
+        public long getCapacityAsLong(int index, ItemResource resource) {
             return 64;
         }
 
         @Override
-        public boolean isItemValid(int slot, ItemStack stack) {
+        public boolean isValid(int index, ItemResource resource) {
             return true;
+        }
+
+        @Override
+        public int insert(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            calls++;
+            totalCalls++;
+            if (full || index != SLOTS - 1 || resource.isEmpty() || amount <= 0) {
+                return 0;
+            }
+            if (!last.isEmpty() && !resource.matches(last)) {
+                return 0;
+            }
+            int take = Math.min(64 - last.getCount(), amount);
+            if (take > 0) {
+                updateSnapshots(transaction);
+                last = resource.toStack(last.getCount() + take);
+            }
+            return Math.max(take, 0);
+        }
+
+        @Override
+        public int extract(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            return 0;
+        }
+
+        @Override
+        protected ItemStack createSnapshot() {
+            return last.copy();
+        }
+
+        @Override
+        protected void revertToSnapshot(ItemStack snapshot) {
+            last = snapshot;
         }
     }
 

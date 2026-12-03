@@ -1,27 +1,21 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.SideState;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Step 197: the daisychain:never_connect block tag. The dev copy of the tag lists the dropper (the shipped tag is
  * empty). A pipe next to a dropper puts no arm into it, so nothing is sent there; the chest at the end gets it all.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class NeverConnectTests {
     private static final String EMPTY = "empty";
 

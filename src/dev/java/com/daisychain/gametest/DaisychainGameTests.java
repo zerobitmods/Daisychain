@@ -11,19 +11,17 @@ import com.daisychain.network.NetworkManager;
 import com.daisychain.network.SideStatus;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.AfterBatch;
-import net.minecraft.gametest.framework.BeforeBatch;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -33,9 +31,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
 
 /**
  * Step 97 (zerobit): automatic tests. Each one builds its own setup in an empty 9x4x5 space (structure
@@ -46,8 +43,6 @@ import net.neoforged.neoforge.items.IItemHandler;
  * They check rules and counts (nothing lost or doubled, settings kept); looks are checked by hand with
  * /daisychain testbench.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class DaisychainGameTests {
     private static final String EMPTY = "empty";
     private static final BlockPos A = new BlockPos(1, 1, 2);
@@ -211,10 +206,10 @@ public final class DaisychainGameTests {
         player.setItemInHand(InteractionHand.MAIN_HAND, pipes);
 
         helper.assertTrue(click(helper, pipe, capHit(helper, pipe, Direction.SOUTH), player, pipes)
-                == ItemInteractionResult.SUCCESS, "Plain click on the pull cap didn't open the settings");
+                == InteractionResult.SUCCESS, "Plain click on the pull cap didn't open the settings");
         player.setShiftKeyDown(true);
         helper.assertTrue(click(helper, pipe, capHit(helper, pipe, Direction.SOUTH), player, pipes)
-                == ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION, "Sneak click on the pull cap didn't place");
+                == InteractionResult.TRY_WITH_EMPTY_HAND, "Sneak click on the pull cap didn't place");
         helper.assertTrue(pipes.getCount() == 8, "The pipe click used up items");
         helper.succeed();
     }
@@ -325,15 +320,15 @@ public final class DaisychainGameTests {
         long[] start = new long[1];
         helper.runAfterDelay(10, () -> {
             var input = helper.getLevel().getCapability(
-                    net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK, pipePos, Direction.WEST);
-            helper.assertTrue(input != null && input.canReceive(), "Pull side has no energy input");
+                    net.neoforged.neoforge.capabilities.Capabilities.Energy.BLOCK, pipePos, Direction.WEST);
+            helper.assertTrue(input != null && TestEnergy.insert(input, 1, true) == 1, "Pull side has no energy input");
             // Step 141: the linked side shows a storage too (NoEnergy, so blocks can sit on pipes), but takes nothing.
             var linked = helper.getLevel().getCapability(
-                    net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK, pipePos, Direction.EAST);
-            helper.assertTrue(linked != null && !linked.canReceive() && linked.receiveEnergy(1000, true) == 0,
+                    net.neoforged.neoforge.capabilities.Capabilities.Energy.BLOCK, pipePos, Direction.EAST);
+            helper.assertTrue(linked != null && TestEnergy.insert(linked, 1000, true) == 0,
                     "Linked side must not take energy");
             start[0] = received(helper, sink);
-            int promised = input.receiveEnergy(1000, true);
+            int promised = TestEnergy.insert(input, 1000, true);
             helper.assertTrue(promised == 1000, "Simulated push took " + promised + ", expected 1000");
             helper.assertTrue(received(helper, sink) == start[0], "A simulated push moved energy");
         });
@@ -341,10 +336,10 @@ public final class DaisychainGameTests {
         for (int t = 0; t < ticks; t++) {
             helper.runAfterDelay(20 + t, () -> {
                 var input = helper.getLevel().getCapability(
-                        net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK, pipePos, Direction.WEST);
+                        net.neoforged.neoforge.capabilities.Capabilities.Energy.BLOCK, pipePos, Direction.WEST);
                 if (input != null) {
-                    pushed[0] += input.receiveEnergy(Integer.MAX_VALUE, false);
-                    pushed[0] += input.receiveEnergy(Integer.MAX_VALUE, false);
+                    pushed[0] += TestEnergy.insert(input, Integer.MAX_VALUE, false);
+                    pushed[0] += TestEnergy.insert(input, Integer.MAX_VALUE, false);
                 }
             });
         }
@@ -452,7 +447,7 @@ public final class DaisychainGameTests {
                 + " daisychain:item_pipe[west=extract,east=connected,has_data=true]{Extract:16b}";
         var server = helper.getLevel().getServer();
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput()
-                .withPermission(4), command);
+                .withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER), command);
         helper.assertTrue(helper.getLevel().getBlockState(at).is(ModBlocks.ITEM_PIPE.get()), "Setup: /setblock placed "
                 + helper.getLevel().getBlockState(at));
         for (int i = 2; i <= 3; i++) {
@@ -527,7 +522,7 @@ public final class DaisychainGameTests {
         badFilter.putString("Entries", "not a list");
         filters.add(badFilter);
         junk.put("Filters", filters);
-        data.loadWithComponents(junk, helper.getLevel().registryAccess());
+        data.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, helper.getLevel().registryAccess(), junk));
         for (Direction side : Direction.values()) {
             int level = data.upgradeLevel(side);
             helper.assertTrue(level >= 0 && level <= 5, "Upgrade level " + level + " on " + side);
@@ -653,10 +648,13 @@ public final class DaisychainGameTests {
 
     /**
      * Review R2: with the doTileDrops game rule off, a removed pipe still drops its upgrade, the way a chest still drops
-     * its contents. Runs in its own batch because the game rule is for the whole world.
+     * its contents. Runs in its own batch because the game rule is for the whole world (26.1: the batch sets
+     * block_drops to false, see DevGameTests).
      */
     @GameTest(template = EMPTY, batch = "noTileDrops", timeoutTicks = 40)
     public static void upgradeDropsWithoutTileDrops(GameTestHelper helper) {
+        helper.assertFalse(helper.getLevel().getGameRules().get(net.minecraft.world.level.gamerules.GameRules.BLOCK_DROPS),
+                "Setup: block drops are still on (the noTileDrops batch didn't set the game rule)");
         chest(helper, A);
         helper.setBlock(A.east(), ModBlocks.ITEM_PIPE.get().defaultBlockState());
         BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(A.east()));
@@ -668,16 +666,6 @@ public final class DaisychainGameTests {
         });
     }
 
-    @BeforeBatch(batch = "noTileDrops")
-    public static void tileDropsOff(ServerLevel level) {
-        level.getGameRules().getRule(GameRules.RULE_DOBLOCKDROPS).set(false, level.getServer());
-    }
-
-    @AfterBatch(batch = "noTileDrops")
-    public static void tileDropsOn(ServerLevel level) {
-        level.getGameRules().getRule(GameRules.RULE_DOBLOCKDROPS).set(true, level.getServer());
-    }
-
     // ---------------------------------------------------------------- optional GuideME (decision 5, 2026-11-09)
 
     /**
@@ -687,8 +675,9 @@ public final class DaisychainGameTests {
     @GameTest(template = EMPTY)
     public static void guideRecipeNeedsGuideMe(GameTestHelper helper) {
         boolean guideMe = net.neoforged.fml.ModList.get().isLoaded("guideme");
-        boolean recipe = helper.getLevel().getRecipeManager()
-                .byKey(net.minecraft.resources.Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "guide")).isPresent();
+        boolean recipe = helper.getLevel().recipeAccess()
+                .byKey(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.RECIPE,
+                        net.minecraft.resources.Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "guide"))).isPresent();
         helper.assertTrue(recipe == guideMe, guideMe ? "GuideME is installed but the guide book recipe is missing"
                 : "The guide book recipe was loaded without GuideME");
         helper.succeed();
@@ -697,7 +686,7 @@ public final class DaisychainGameTests {
     // ---------------------------------------------------------------- helpers
 
     /** An enchanting table at pos that offers this inventory (dev-only, see SwitchableInventory). */
-    private static void table(GameTestHelper helper, BlockPos pos, IItemHandler inventory) {
+    private static void table(GameTestHelper helper, BlockPos pos, ResourceHandler<ItemResource> inventory) {
         SwitchableInventory.setHandler(helper.absolutePos(pos), inventory);
         helper.setBlock(pos, Blocks.ENCHANTING_TABLE.defaultBlockState());
     }
@@ -767,7 +756,7 @@ public final class DaisychainGameTests {
         return new BlockHitResult(location, side, at, false);
     }
 
-    private static ItemInteractionResult click(GameTestHelper helper, BlockPos pipe, BlockHitResult hit, Player player,
+    private static InteractionResult click(GameTestHelper helper, BlockPos pipe, BlockHitResult hit, Player player,
                                                ItemStack stack) {
         BlockPos at = helper.absolutePos(pipe);
         return helper.getLevel().getBlockState(at)

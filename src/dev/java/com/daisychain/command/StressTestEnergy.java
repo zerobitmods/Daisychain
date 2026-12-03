@@ -8,7 +8,9 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.energy.IEnergyStorage;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 import java.util.Collections;
 import java.util.Map;
@@ -23,37 +25,27 @@ import java.util.WeakHashMap;
 @EventBusSubscriber(modid = Daisychain.MOD_ID)
 public final class StressTestEnergy {
     /** True in the development game (./gradlew runClient), where the test blocks exist. */
-    public static final boolean AVAILABLE = !FMLEnvironment.production;
+    public static final boolean AVAILABLE = !FMLEnvironment.isProduction();
 
-    static final IEnergyStorage SOURCE = new IEnergyStorage() {
+    static final EnergyHandler SOURCE = new EnergyHandler() {
         @Override
-        public int receiveEnergy(int maxReceive, boolean simulate) {
+        public int insert(int amount, TransactionContext transaction) {
             return 0;
         }
 
         @Override
-        public int extractEnergy(int maxExtract, boolean simulate) {
-            return Math.max(0, maxExtract);
+        public int extract(int amount, TransactionContext transaction) {
+            return Math.max(0, amount);
         }
 
         @Override
-        public int getEnergyStored() {
+        public long getAmountAsLong() {
             return Integer.MAX_VALUE;
         }
 
         @Override
-        public int getMaxEnergyStored() {
+        public long getCapacityAsLong() {
             return Integer.MAX_VALUE;
-        }
-
-        @Override
-        public boolean canExtract() {
-            return true;
-        }
-
-        @Override
-        public boolean canReceive() {
-            return false;
         }
     };
 
@@ -74,7 +66,8 @@ public final class StressTestEnergy {
         return SINKS.computeIfAbsent(lectern, CountingSink::new);
     }
 
-    static final class CountingSink implements IEnergyStorage {
+    /** 26.1 port (step P4): an EnergyHandler; what it counts follows the transaction it arrived in. */
+    static final class CountingSink extends SnapshotJournal<long[]> implements EnergyHandler {
         private final BlockEntity owner;
         private long total;
         /** Game time the counter below belongs to, the FE received in that tick, and in the tick before it. */
@@ -96,56 +89,62 @@ public final class StressTestEnergy {
         }
 
         @Override
-        public int receiveEnergy(int maxReceive, boolean simulate) {
-            int amount = Math.max(0, maxReceive);
-            if (!simulate && amount > 0) {
+        public int insert(int amount, TransactionContext transaction) {
+            int n = Math.max(0, amount);
+            if (n > 0) {
+                updateSnapshots(transaction);
                 roll();
-                thisTick += amount;
-                total += amount;
+                thisTick += n;
+                total += n;
             }
-            return amount;
+            return n;
         }
 
         @Override
-        public int extractEnergy(int maxExtract, boolean simulate) {
+        public int extract(int amount, TransactionContext transaction) {
             return 0;
         }
 
         /** The FE received during the last full tick (the flow rate), so Jade's number moves while power flows. */
         @Override
-        public int getEnergyStored() {
-            roll();
-            return (int) Math.min(Integer.MAX_VALUE, lastTick);
+        public long getAmountAsLong() {
+            if (!isInTransaction()) {
+                roll();
+            }
+            return lastTick;
         }
 
         @Override
-        public int getMaxEnergyStored() {
+        public long getCapacityAsLong() {
             return Integer.MAX_VALUE;
         }
 
         @Override
-        public boolean canExtract() {
-            return false;
+        protected long[] createSnapshot() {
+            return new long[]{total, tick, thisTick, lastTick};
         }
 
         @Override
-        public boolean canReceive() {
-            return true;
+        protected void revertToSnapshot(long[] snapshot) {
+            total = snapshot[0];
+            tick = snapshot[1];
+            thisTick = snapshot[2];
+            lastTick = snapshot[3];
         }
     }
 
     private StressTestEnergy() {
     }
 
-    // Capability registration is a mod-bus event; FML 1.21.1 sends it to the mod bus automatically.
+    // Capability registration is a mod-bus event; FML sends it to the mod bus automatically.
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
         if (!AVAILABLE) {
             return;
         }
-        event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, BlockEntityType.DAYLIGHT_DETECTOR,
+        event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.DAYLIGHT_DETECTOR,
                 (blockEntity, side) -> SOURCE);
-        event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, BlockEntityType.LECTERN,
+        event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.LECTERN,
                 (blockEntity, side) -> sinkFor(blockEntity));
     }
 }

@@ -1,6 +1,5 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.RedstonePipeBlock;
 import com.daisychain.network.RedstoneLines;
@@ -11,22 +10,17 @@ import com.daisychain.network.NetworkManager;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Step 161: the redstone pipe's block. What it connects to (redstone parts, the connects tag, other redstone pipes,
  * an output arm toward the other pipe types; not plain blocks), and that it stays out of item / fluid / energy
  * networks (a pull side registers no extractor, no network is built). The signal itself comes in step 162.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class RedstonePipeTests {
     private static final String EMPTY = "empty";
 
@@ -226,7 +220,7 @@ public final class RedstonePipeTests {
                     }
                     level.setBlock(helper.absolutePos(lamp),
                             Blocks.REDSTONE_LAMP.defaultBlockState().setValue(RedstoneLampBlock.LIT, true), Block.UPDATE_CLIENTS);
-                    RedstoneLines.onChunkEvent(level, ChunkPos.asLong(helper.absolutePos(pipe)), true);
+                    RedstoneLines.onChunkEvent(level, ChunkPos.pack(helper.absolutePos(pipe)), true);
                 })
                 .thenWaitUntil(() -> helper.assertFalse(helper.getBlockState(pipe).getValue(RedstonePipeBlock.POWERED),
                         "The pipe stayed on after its chunk loaded"))

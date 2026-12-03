@@ -1,6 +1,5 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.CoverShape;
 import com.daisychain.block.EnergyPipeBlock;
 import com.daisychain.block.FacadeMassApply;
@@ -12,14 +11,15 @@ import com.daisychain.item.FacadeItem;
 import com.daisychain.registry.ModBlocks;
 import com.daisychain.registry.ModItems;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -43,8 +43,6 @@ import com.daisychain.item.CopiedSettings;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.level.pathfinder.PathComputationType;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.List;
 
@@ -53,8 +51,6 @@ import java.util.List;
  * saved and synced; the recipe takes only full blocks. Same rules as the other tests: the empty 9x4x5 space, y 1 is
  * the floor row.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class FacadeTests {
     private static final String EMPTY = "empty";
     private static final BlockPos PIPE = new BlockPos(4, 1, 2);
@@ -71,7 +67,7 @@ public final class FacadeTests {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         ItemStack facades = FacadeItem.of(OAK, 2);
         player.setItemInHand(InteractionHand.MAIN_HAND, facades);
-        helper.assertTrue(click(helper, player, facades) == ItemInteractionResult.SUCCESS, "Click wasn't handled");
+        helper.assertTrue(click(helper, player, facades) == InteractionResult.SUCCESS, "Click wasn't handled");
         helper.assertTrue(cover(helper, PIPE) == OAK, "Cover is " + cover(helper, PIPE) + " (should be oak)");
         helper.assertTrue(facades.getCount() == 1, "Facades left: " + facades.getCount() + " (should be 1)");
 
@@ -290,14 +286,14 @@ public final class FacadeTests {
         BlockPos at = helper.absolutePos(PIPE);
         for (CompoundTag tag : List.of(disk, update)) {
             PipeDataBlockEntity copy = new PipeDataBlockEntity(at, helper.getBlockState(PIPE));
-            copy.loadWithComponents(tag, registries);
+            copy.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, tag));
             helper.assertTrue(copy.cover() == expected, "Read back " + copy.cover() + " (should be " + expected + ")");
         }
         // And no cover reads back as none (a client update after removal must clear it).
         data.setCover(null);
         PipeDataBlockEntity copy = new PipeDataBlockEntity(at, helper.getBlockState(PIPE));
-        copy.loadWithComponents(disk, registries);
-        copy.loadWithComponents(data.getUpdateTag(registries), registries);
+        copy.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, disk));
+        copy.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, data.getUpdateTag(registries)));
         helper.assertTrue(copy.cover() == null, "A removed cover came back from an update");
         helper.succeed();
     }
@@ -357,8 +353,8 @@ public final class FacadeTests {
         helper.assertTrue(state.getValue(BasePipeBlock.COVER) == CoverShape.SOLID, "Cover state: " + state);
         helper.assertTrue(state.isCollisionShapeFullBlock(level, at), "Covered pipe can be walked into");
         helper.assertTrue(Block.isShapeFullBlock(state.getShape(level, at)), "Outline isn't a full block");
-        helper.assertTrue(state.getLightBlock(level, at) == 15, "Light through stone cover: " + state.getLightBlock(level, at));
-        helper.assertFalse(state.propagatesSkylightDown(level, at), "Sky light goes through a stone cover");
+        helper.assertTrue(state.getLightDampening() == 15, "Light through stone cover: " + state.getLightDampening());
+        helper.assertFalse(state.propagatesSkylightDown(), "Sky light goes through a stone cover");
         helper.assertTrue(state.isRedstoneConductor(level, at), "Stone cover doesn't conduct redstone");
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         player.setShiftKeyDown(true);
@@ -367,7 +363,7 @@ public final class FacadeTests {
         helper.assertTrue(cover(helper, PIPE) == null, "Cover didn't come off");
         helper.assertTrue(state.getValue(BasePipeBlock.COVER) == CoverShape.NONE, "Cover state after removal: " + state);
         helper.assertFalse(state.isCollisionShapeFullBlock(level, at), "Still a full block after removal");
-        helper.assertTrue(state.getLightBlock(level, at) == 0, "Bare pipe blocks light: " + state.getLightBlock(level, at));
+        helper.assertTrue(state.getLightDampening() == 0, "Bare pipe blocks light: " + state.getLightDampening());
         helper.succeed();
     }
 
@@ -381,8 +377,8 @@ public final class FacadeTests {
         BlockState state = level.getBlockState(at);
         helper.assertTrue(state.getValue(BasePipeBlock.COVER) == CoverShape.CLEAR, "Cover state: " + state);
         helper.assertTrue(state.isCollisionShapeFullBlock(level, at), "Glass-covered pipe can be walked into");
-        helper.assertTrue(state.getLightBlock(level, at) == 0, "Glass cover blocks light: " + state.getLightBlock(level, at));
-        helper.assertTrue(state.propagatesSkylightDown(level, at), "Sky light stops at a glass cover");
+        helper.assertTrue(state.getLightDampening() == 0, "Glass cover blocks light: " + state.getLightDampening());
+        helper.assertTrue(state.propagatesSkylightDown(), "Sky light stops at a glass cover");
         helper.assertFalse(state.isRedstoneConductor(level, at), "Glass cover conducts redstone");
         helper.assertFalse(state.isSuffocating(level, at), "Glass cover suffocates");
         helper.succeed();
@@ -474,8 +470,8 @@ public final class FacadeTests {
         helper.assertFalse(state.isCollisionShapeFullBlock(level, at), "Transparent-covered pipe is a full block to walk on");
         helper.assertTrue(state.isPathfindable(PathComputationType.LAND), "Mobs see a wall");
         helper.assertFalse(state.isFaceSturdy(level, at, Direction.UP), "The top face holds things up");
-        helper.assertTrue(state.propagatesSkylightDown(level, at), "Sky light stops at a transparent cover");
-        helper.assertTrue(state.getLightBlock(level, at) == 0, "Transparent cover blocks light: " + state.getLightBlock(level, at));
+        helper.assertTrue(state.propagatesSkylightDown(), "Sky light stops at a transparent cover");
+        helper.assertTrue(state.getLightDampening() == 0, "Transparent cover blocks light: " + state.getLightDampening());
         helper.assertFalse(state.isRedstoneConductor(level, at), "Transparent cover conducts redstone");
         helper.assertFalse(state.isSuffocating(level, at), "Transparent cover suffocates");
         helper.assertTrue(data(helper, PIPE).getModelData().get(PipeDataBlockEntity.COVER_MODEL) == clear,
@@ -810,7 +806,7 @@ public final class FacadeTests {
     private static ItemStack picked(GameTestHelper helper, Player player) {
         BlockPos at = helper.absolutePos(PIPE);
         BlockState state = helper.getLevel().getBlockState(at);
-        return state.getCloneItemStack(centerHit(helper, PIPE), helper.getLevel(), at, player);
+        return state.getCloneItemStack(at, helper.getLevel(), true, player);
     }
 
     private static SoundType sound(GameTestHelper helper) {
@@ -821,8 +817,8 @@ public final class FacadeTests {
     private static ItemStack craft(GameTestHelper helper, ItemStack a, ItemStack b) {
         CraftingInput input = CraftingInput.of(2, 1, List.of(a.copy(), b.copy()));
         ServerLevel level = helper.getLevel();
-        return level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, level)
-                .map(recipe -> recipe.value().assemble(input, level.registryAccess()))
+        return level.recipeAccess().getRecipeFor(RecipeType.CRAFTING, input, level)
+                .map(recipe -> recipe.value().assemble(input))
                 .orElse(ItemStack.EMPTY);
     }
 
@@ -839,11 +835,11 @@ public final class FacadeTests {
         helper.assertTrue(cover(helper, pos) == block, "Setup: the cover didn't go on");
     }
 
-    private static ItemInteractionResult click(GameTestHelper helper, Player player, ItemStack stack) {
+    private static InteractionResult click(GameTestHelper helper, Player player, ItemStack stack) {
         return clickAt(helper, player, stack, centerHit(helper, PIPE));
     }
 
-    private static ItemInteractionResult clickAt(GameTestHelper helper, Player player, ItemStack stack, BlockHitResult hit) {
+    private static InteractionResult clickAt(GameTestHelper helper, Player player, ItemStack stack, BlockHitResult hit) {
         BlockPos at = hit.getBlockPos();
         return helper.getLevel().getBlockState(at)
                 .useItemOn(stack, helper.getLevel(), player, InteractionHand.MAIN_HAND, hit);
@@ -865,7 +861,7 @@ public final class FacadeTests {
         BlockPos at = helper.absolutePos(pos);
         PipeDataBlockEntity data = BasePipeBlock.getData(helper.getLevel(), at, helper.getLevel().getBlockState(at));
         if (data == null) {
-            throw new net.minecraft.gametest.framework.GameTestAssertException("No settings storage at " + pos);
+            throw new IllegalStateException("No settings storage at " + pos);
         }
         return data;
     }

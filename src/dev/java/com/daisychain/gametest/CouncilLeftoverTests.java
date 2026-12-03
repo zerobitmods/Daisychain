@@ -1,24 +1,18 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Steps 192+: leftovers from the 2026-11-30 council review. Each test failed on the code before its step.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class CouncilLeftoverTests {
     private static final String EMPTY = "empty";
 
@@ -67,17 +61,17 @@ public final class CouncilLeftoverTests {
         int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
         BlockPos sink = new BlockPos(near.getMaxBlockX(), y, near.getMinBlockZ() + 8); // next chunk east: not loaded
         BlockPos pipe = sink.west();
-        chunks.addRegionTicket(TICKET, near, 0, near);
-        level.getChunk(near.x, near.z);
+        chunks.addTicketWithRadius(TICKET, near, 0);
+        level.getChunk(near.x(), near.z());
         int[] ticks = {0};
         boolean[] done = {false};
-        Runnable close = () -> chunks.removeRegionTicket(TICKET, near, 0, near);
+        Runnable close = () -> chunks.removeTicketWithRadius(TICKET, near, 0);
         helper.onEachTick(() -> {
             if (done[0]) {
                 return;
             }
             ticks[0]++;
-            if (com.daisychain.network.Loaded.chunk(level, near.x, near.z) == null) {
+            if (com.daisychain.network.Loaded.chunk(level, near.x(), near.z()) == null) {
                 if (ticks[0] > 150) {
                     done[0] = true;
                     close.run();
@@ -99,9 +93,9 @@ public final class CouncilLeftoverTests {
             }
             data.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_REDSTONE,
                     com.daisychain.block.RedstoneMode.OFF_WITH_SIGNAL.ordinal(), com.daisychain.block.PipeKind.ENERGY_RES);
-            net.neoforged.neoforge.energy.IEnergyStorage input = level.getCapability(
-                    net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK, pipe, Direction.WEST);
-            int accepted = input == null ? -1 : input.receiveEnergy(1_000, false);
+            net.neoforged.neoforge.transfer.energy.EnergyHandler input = level.getCapability(
+                    net.neoforged.neoforge.capabilities.Capabilities.Energy.BLOCK, pipe, Direction.WEST);
+            int accepted = input == null ? -1 : TestEnergy.insert(input, 1_000, false);
             close.run();
             helper.assertTrue(input instanceof com.daisychain.network.EnergyInput, "Setup: the side isn't a pull side taking pushes");
             helper.assertTrue(accepted == 0, "The push went through with the signal unknown (" + accepted + " FE)");
@@ -154,16 +148,13 @@ public final class CouncilLeftoverTests {
     public static void sourceGivingAnotherItemIsRefused(GameTestHelper helper) {
         BlockPos table = new BlockPos(1, 1, 2);
         BlockPos chest = new BlockPos(3, 1, 2);
-        net.neoforged.neoforge.items.ItemStackHandler lying = new net.neoforged.neoforge.items.ItemStackHandler(2) {
+        // 26.1 port (step P4): parked (DevGameTests.PARKED). A 26.1 handler is told which item to give
+        // (extract(slot, resource, amount)) and only answers how many, so it can't hand over dirt for cobblestone; this
+        // source is honest. The test comes back if the transfer rewrite finds a way a 26.1 source can still do this.
+        net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler lying =
+                new net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler(2) {
             {
-                setStackInSlot(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COBBLESTONE, 64));
-            }
-
-            @Override
-            public net.minecraft.world.item.ItemStack extractItem(int slot, int amount, boolean simulate) {
-                net.minecraft.world.item.ItemStack out = super.extractItem(slot, amount, simulate);
-                return simulate || out.isEmpty() ? out
-                        : new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIRT, out.getCount());
+                set(0, net.neoforged.neoforge.transfer.item.ItemResource.of(net.minecraft.world.item.Items.COBBLESTONE), 64);
             }
         };
         SwitchableInventory.setHandler(helper.absolutePos(table), lying);
@@ -190,7 +181,7 @@ public final class CouncilLeftoverTests {
                     }
                 }
             }
-            int inSource = lying.getStackInSlot(0).getCount() + lying.getStackInSlot(1).getCount();
+            int inSource = lying.getAmountAsInt(0) + lying.getAmountAsInt(1);
             SwitchableInventory.set(helper.absolutePos(table), false);
             helper.assertTrue(dirtInChest == 0, dirtInChest + " dirt got past a cobblestone-only filter");
             helper.assertTrue(inSource + inChest == 64, "Items lost or made: " + (inSource + inChest) + " (should be 64)");
@@ -212,7 +203,5 @@ public final class CouncilLeftoverTests {
         helper.succeed();
     }
 
-    private static final net.minecraft.server.level.TicketType<net.minecraft.world.level.ChunkPos> TICKET =
-            net.minecraft.server.level.TicketType.create("daisychain_council_test",
-                    java.util.Comparator.comparingLong(net.minecraft.world.level.ChunkPos::toLong));
+    private static final net.minecraft.server.level.TicketType TICKET = TestTickets.TICKET;
 }

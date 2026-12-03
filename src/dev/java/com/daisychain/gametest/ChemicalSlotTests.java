@@ -7,20 +7,15 @@ import com.daisychain.block.PipeKind;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Step 170: per-side settings have a fourth resource slot (chemicals). Pipes saved with three resources (1.5.1 and
  * older: 18 values per array) must load with every setting where it was.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class ChemicalSlotTests {
     private static final String EMPTY = "empty";
     private static final BlockPos PIPE = new BlockPos(1, 1, 1);

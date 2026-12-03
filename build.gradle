@@ -94,6 +94,18 @@ sourceSets {
         }
     }
     dev {
+        // 26.1 port, temporary (step P4 on): the gas and chemical tests stay out until Mekanism ships for 26.1 (with
+        // the gas pipes), and the dev client tools and the pipe colour tests until the client drawing is ported.
+        java {
+            exclude 'com/daisychain/gametest/GasPipeTests.java'
+            exclude 'com/daisychain/gametest/ChemicalFilterTests.java'
+            exclude 'com/daisychain/gametest/ChemicalSlotTests.java'
+            exclude 'com/daisychain/gametest/GasTestCapabilities.java'
+            exclude 'com/daisychain/gametest/MekanismTestKit.java'
+            exclude 'com/daisychain/gametest/MekanismEnergyTests.java'
+            exclude 'com/daisychain/devclient/**'
+            exclude 'com/daisychain/gametest/PipeColourTests.java' // reads client colour code (PORT-CLIENT)
+        }
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
@@ -120,8 +132,6 @@ neoForge {
             client()
             // Open the dev game window at 1920x1080 (zerobit, step 32b).
             programArguments.addAll '--width', '1920', '--height', '1080'
-            // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
             // Step 140: -Pquick_play=<world folder in run/saves> opens that world straight away; -Pdev_shot=<name>
             // turns on the dev-only screenshot run (src/dev devclient/DevShot).
             if (project.hasProperty('quick_play')) {
@@ -138,7 +148,6 @@ neoForge {
         server {
             server()
             programArgument '--nogui'
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         // This run config launches GameTestServer and runs all registered gametests, then exits.
@@ -146,7 +155,6 @@ neoForge {
         // The gametest system is also enabled by default for other run configs under the /test command.
         gameTestServer {
             type = "gameTestServer"
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         data {
@@ -161,9 +169,7 @@ neoForge {
         // applies to all the run configs above
         configureEach {
             // Step 120: runs use the dev source set's classpath, so src/dev (tests, stress tools) is in the game too.
-            // 26.1 port (step P3), until the game-test harness is ported: src/dev doesn't compile yet, so runs use the
-            // shipped code only. Back to sourceSets.dev in the harness step.
-            sourceSet = sourceSets.main
+            sourceSet = sourceSets.dev
             // Recommended logging data for a userdev environment
             // The markers can be added/remove as needed separated by commas.
             // "SCAN": For mods scan.
@@ -184,7 +190,7 @@ neoForge {
         // multi mod projects should define one per mod
         "${mod_id}" {
             sourceSet(sourceSets.main)
-            // sourceSet(sourceSets.dev) // step 120 (26.1 port: off until src/dev compiles again, see configureEach)
+            sourceSet(sourceSets.dev) // step 120
         }
     }
 }

@@ -17,23 +17,18 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Step 178: chemical filters. Entries are daisychain:chemical ghosts holding only the chemical's name. The tests that
  * move chemicals need Mekanism (they pass at once without it); the ones about storing entries run either way, since a
  * world must keep its chemical filters when opened without Mekanism.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class ChemicalFilterTests {
     private static final String EMPTY = "empty";
     private static final Identifier HYDROGEN = Identifier.fromNamespaceAndPath("mekanism", "hydrogen");

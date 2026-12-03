@@ -21,8 +21,8 @@ public final class DevCommands {
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("daisychain")
-                .then(StressTest.command().requires(source -> source.hasPermission(2)))
-                .then(TestBench.command().requires(source -> source.hasPermission(2)))); // step 96
+                .then(StressTest.command().requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.Commands.LEVEL_GAMEMASTERS)))
+                .then(TestBench.command().requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.Commands.LEVEL_GAMEMASTERS)))); // step 96
     }
 
     @SubscribeEvent

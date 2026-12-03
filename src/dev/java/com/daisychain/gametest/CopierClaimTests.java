@@ -1,6 +1,5 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.registry.ModBlocks;
@@ -8,8 +7,6 @@ import com.daisychain.registry.ModDataComponents;
 import com.daisychain.registry.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -22,15 +19,11 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Step 133: the Settings Copier's network paste leaves alone the pipes a claim mod refuses (like FTB Chunks in someone
  * else's claim). Three item pipes along x at y 1, z 2 (x 1 to 3), each pulling from a chest to its north.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class CopierClaimTests {
     private static final String EMPTY = "empty";
 
@@ -103,7 +96,7 @@ public final class CopierClaimTests {
         ServerLevel level = helper.getLevel();
         PipeDataBlockEntity data = BasePipeBlock.getData(level, abs, level.getBlockState(abs));
         if (data == null) {
-            throw new GameTestAssertException("No settings storage at pipe " + x);
+            throw new IllegalStateException("No settings storage at pipe " + x);
         }
         return data;
     }

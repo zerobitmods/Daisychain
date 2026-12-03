@@ -1,6 +1,5 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.Distribution;
 import com.daisychain.block.PipeDataBlockEntity;
@@ -8,7 +7,6 @@ import com.daisychain.block.PipeKind;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
@@ -17,18 +15,16 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import net.neoforged.neoforge.items.IItemHandler;
-import net.neoforged.neoforge.items.ItemStackHandler;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 /**
  * Step 139: within one item transfer, destination slots already filled with another item (or seen full) aren't asked
  * again. Big transfers (Nether Star) into chests used to ask the first slot once per stack, the second once per stack
  * but one, and so on. Items must still land in exactly the same slots as before, and still find any room there is.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class SlotMemoryTests {
     private static final String EMPTY = "empty";
     private static final BlockPos A = new BlockPos(1, 1, 2);
@@ -186,28 +182,74 @@ public final class SlotMemoryTests {
         });
     }
 
-    /** One slot that takes anything and keeps nothing. */
-    private static final class VoidSlot extends ItemStackHandler {
+    /**
+     * One slot that takes anything and keeps nothing. 26.1 port (step P4): a ResourceHandler; what it counts follows
+     * the transaction the items arrived in, so a rolled-back one (a simulation) counts nothing.
+     */
+    private static final class VoidSlot extends SnapshotJournal<long[]> implements ResourceHandler<ItemResource> {
         private final GameTestHelper helper;
         int taken;
         long firstTick = -1;
         long lastTick = -1;
 
         VoidSlot(GameTestHelper helper) {
-            super(1);
             this.helper = helper;
         }
 
         @Override
-        public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-            if (!simulate && !stack.isEmpty()) {
-                taken += stack.getCount();
-                lastTick = helper.getLevel().getGameTime();
-                if (firstTick < 0) {
-                    firstTick = lastTick;
-                }
+        public int size() {
+            return 1;
+        }
+
+        @Override
+        public ItemResource getResource(int index) {
+            return ItemResource.EMPTY;
+        }
+
+        @Override
+        public long getAmountAsLong(int index) {
+            return 0;
+        }
+
+        @Override
+        public long getCapacityAsLong(int index, ItemResource resource) {
+            return resource.isEmpty() ? 64 : resource.getMaxStackSize();
+        }
+
+        @Override
+        public boolean isValid(int index, ItemResource resource) {
+            return true;
+        }
+
+        @Override
+        public int insert(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            if (index != 0 || resource.isEmpty() || amount <= 0) {
+                return 0;
             }
-            return ItemStack.EMPTY;
+            updateSnapshots(transaction);
+            taken += amount;
+            lastTick = helper.getLevel().getGameTime();
+            if (firstTick < 0) {
+                firstTick = lastTick;
+            }
+            return amount;
+        }
+
+        @Override
+        public int extract(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            return 0;
+        }
+
+        @Override
+        protected long[] createSnapshot() {
+            return new long[]{taken, firstTick, lastTick};
+        }
+
+        @Override
+        protected void revertToSnapshot(long[] snapshot) {
+            taken = (int) snapshot[0];
+            firstTick = snapshot[1];
+            lastTick = snapshot[2];
         }
     }
 
@@ -219,7 +261,7 @@ public final class SlotMemoryTests {
                 + " " + stack.getItem() + " (should be " + count + " " + item + ")");
     }
 
-    private static void table(GameTestHelper helper, BlockPos pos, IItemHandler inventory) {
+    private static void table(GameTestHelper helper, BlockPos pos, ResourceHandler<ItemResource> inventory) {
         SwitchableInventory.setHandler(helper.absolutePos(pos), inventory);
         helper.setBlock(pos, Blocks.ENCHANTING_TABLE.defaultBlockState());
     }

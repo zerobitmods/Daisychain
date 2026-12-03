@@ -1,6 +1,5 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.FacadeMassApply;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
@@ -8,8 +7,6 @@ import com.daisychain.item.FacadeItem;
 import com.daisychain.registry.ModBlocks;
 import com.daisychain.registry.ModItems;
 import net.minecraft.core.BlockPos;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -22,8 +19,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import javax.annotation.Nullable;
 
@@ -31,8 +26,6 @@ import javax.annotation.Nullable;
  * Step 130: sneak + right-click with facades covers the linked pipes of the same type. Nothing is duplicated or lost:
  * facades used = pipes changed, replaced covers come back, nothing drops. Pipes run along x at y 1, z 2 (x 1 to 7).
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class FacadeMassTests {
     private static final String EMPTY = "empty";
     private static final BlockState OAK = Blocks.OAK_PLANKS.defaultBlockState();
@@ -274,7 +267,7 @@ public final class FacadeMassTests {
         ServerLevel level = helper.getLevel();
         PipeDataBlockEntity data = BasePipeBlock.getData(level, abs, level.getBlockState(abs));
         if (data == null) {
-            throw new GameTestAssertException("No settings storage at " + pos);
+            throw new IllegalStateException("No settings storage at " + pos);
         }
         return data;
     }

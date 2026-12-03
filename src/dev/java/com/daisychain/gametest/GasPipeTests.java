@@ -11,9 +11,6 @@ import com.daisychain.registry.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.gametest.framework.AfterBatch;
-import net.minecraft.gametest.framework.BeforeBatch;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
@@ -26,8 +23,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Step 171: the gas pipe block and the Mekanism hookup. With Mekanism a gas pipe connects to a chemical tank (found by
@@ -35,8 +30,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * without Mekanism. With the hookup switched off (as if a Mekanism update broke it), gas pipes don't connect to the
  * tank and item pipes still move items.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class GasPipeTests {
     private static final String EMPTY = "empty";
     private static final Identifier TANK = Identifier.fromNamespaceAndPath("mekanism", "basic_chemical_tank");

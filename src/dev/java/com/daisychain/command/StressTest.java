@@ -12,6 +12,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -52,8 +53,8 @@ final class StressTest {
     private static final int MAX_HUGE_PIPES = 20000;
     /** In the huge network, one chest station every this many pipes along each row. */
     private static final int STATION_SPACING = 8;
-    private static final ItemStack[] FILL = {
-            new ItemStack(Items.COBBLESTONE, 64), new ItemStack(Items.DIRT, 64), new ItemStack(Items.SAND, 64)};
+    // 26.1: items, not stacks: an ItemStack can't be made while classes load (item components aren't bound yet).
+    private static final Item[] FILL = {Items.COBBLESTONE, Items.DIRT, Items.SAND};
 
     private StressTest() {
     }
@@ -165,8 +166,8 @@ final class StressTest {
             } else {
                 buildOne(level, a, length, pipe, fluids, empty, big, upgrade);
             }
-            if (!level.shouldTickBlocksAt(ChunkPos.asLong(a.east(1)))
-                    || !level.shouldTickBlocksAt(ChunkPos.asLong(a.east(length)))) {
+            if (!level.shouldTickBlocksAt(ChunkPos.pack(a.east(1)))
+                    || !level.shouldTickBlocksAt(ChunkPos.pack(a.east(length)))) {
                 notTicking++;
             }
         }
@@ -330,7 +331,7 @@ final class StressTest {
     private static void fillChest(ServerLevel level, BlockPos pos) {
         if (level.getBlockEntity(pos) instanceof ChestBlockEntity chest) {
             for (int slot = 0; slot < 13; slot++) {
-                chest.setItem(slot, FILL[slot % FILL.length].copy());
+                chest.setItem(slot, new ItemStack(FILL[slot % FILL.length], 64));
             }
         }
     }

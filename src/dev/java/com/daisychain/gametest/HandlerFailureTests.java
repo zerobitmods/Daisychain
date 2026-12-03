@@ -1,6 +1,5 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
@@ -8,7 +7,6 @@ import com.daisychain.command.StressTestEnergy;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -19,8 +17,6 @@ import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Step 185: a destination whose handler accepts in simulation and throws on the real insert (ThrowingHandlers), next
@@ -29,8 +25,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * Layout along row 2: source (1,1,2), pipes x 2..4 pulling west, normal destination (5,1,2); the throwing block sits
  * south of the middle pipe (3,1,3), so it is the nearest destination and is tried first.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class HandlerFailureTests {
     private static final String EMPTY = "empty";
     private static final BlockPos SOURCE = new BlockPos(1, 1, 2);
@@ -145,10 +139,8 @@ public final class HandlerFailureTests {
         FluidTestHandlers.GiveOnly giver =
                 new FluidTestHandlers.GiveOnly(new FluidStack(net.minecraft.world.level.material.Fluids.WATER, 1_000));
         FluidTestHandlers.TakesHalf taker = new FluidTestHandlers.TakesHalf();
-        net.neoforged.neoforge.fluids.capability.templates.FluidTank offTank =
-                new net.neoforged.neoforge.fluids.capability.templates.FluidTank(1_000_000);
-        net.neoforged.neoforge.fluids.capability.templates.FluidTank goodTank =
-                new net.neoforged.neoforge.fluids.capability.templates.FluidTank(1_000_000);
+        FluidTestHandlers.Tank offTank = new FluidTestHandlers.Tank();
+        FluidTestHandlers.Tank goodTank = new FluidTestHandlers.Tank();
         FluidTestHandlers.put(source, giver);
         FluidTestHandlers.put(half, taker);
         FluidTestHandlers.put(off, offTank);
@@ -180,6 +172,7 @@ public final class HandlerFailureTests {
                 1 << Direction.WEST.get3DDataValue());
         helper.succeedWhen(() -> {
             helper.assertTrue(taker.getFluidAmount() > 0, "Setup: the half-taker never got anything");
+            helper.assertTrue(taker.halved > 0, "Setup: the half-taker never took less than it promised");
             helper.assertTrue(giver.getFluidAmount() == 0, "Setup: the source still has " + giver.getFluidAmount());
             int total = taker.getFluidAmount() + offTank.getFluidAmount() + goodTank.getFluidAmount();
             helper.assertTrue(total == 1_000, "Water lost or made: " + total + " mB (should be 1000)");
@@ -201,13 +194,15 @@ public final class HandlerFailureTests {
     @GameTest(template = EMPTY, timeoutTicks = 160)
     public static void throwingSourceBacksOff(GameTestHelper helper) {
         int[] throwsSeen = {0};
-        net.neoforged.neoforge.items.IItemHandler throwing = new net.neoforged.neoforge.items.ItemStackHandler(1) {
+        net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler throwing =
+                new net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler(1) {
             {
-                setStackInSlot(0, new ItemStack(Items.COBBLESTONE, 64));
+                set(0, net.neoforged.neoforge.transfer.item.ItemResource.of(Items.COBBLESTONE), 64);
             }
 
             @Override
-            public ItemStack extractItem(int slot, int amount, boolean simulate) {
+            public int extract(int index, net.neoforged.neoforge.transfer.item.ItemResource resource, int amount,
+                               net.neoforged.neoforge.transfer.transaction.TransactionContext transaction) {
                 throwsSeen[0]++;
                 throw new IllegalStateException("test handler: throws on extract");
             }

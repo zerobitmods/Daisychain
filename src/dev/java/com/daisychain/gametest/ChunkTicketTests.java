@@ -1,6 +1,5 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.network.Loaded;
@@ -8,7 +7,6 @@ import com.daisychain.network.NetworkManager;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
@@ -19,10 +17,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-import java.util.Comparator;
 
 /**
  * Review R17 (2026-11-10): chunks that lose their ticket, or get it back, while they stay in memory. The game sends no
@@ -35,12 +30,9 @@ import java.util.Comparator;
  * Nothing here reads the far chunk through the level while it has no ticket (that would load it again): the chest and
  * the chunk are held as objects from when they were loaded.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class ChunkTicketTests {
     private static final String EMPTY = "empty";
-    private static final TicketType<ChunkPos> TICKET =
-            TicketType.create("daisychain_test", Comparator.comparingLong(ChunkPos::toLong));
+    private static final TicketType TICKET = TestTickets.TICKET;
 
     private ChunkTicketTests() {
     }
@@ -56,7 +48,7 @@ public final class ChunkTicketTests {
             line.takeFarTicket();
             line.later(5, () -> {
                 line.check(!line.farHasTicket(), "Test setup: the far chunk still has its ticket");
-                line.farChunk.setUnsaved(false); // as if the game had just saved the chunk (it does every few seconds)
+                line.farChunk.tryMarkSaved(); // as if the game had just saved the chunk (it does every few seconds)
                 int before = line.delivered();
                 line.later(40, () -> {
                     int extra = line.delivered() - before;
@@ -110,9 +102,9 @@ public final class ChunkTicketTests {
             NetworkManager manager = NetworkManager.get(line.level);
             Object network = manager.getOrBuild(line.firstPipe);
             long[] before = NetworkManager.ticketCounters();
-            line.chunks.addRegionTicket(TICKET, line.far, 2, line.far); // a second, stronger ticket: level 33 -> 31
+            line.chunks.addTicketWithRadius(TICKET, line.far, 2); // a second, stronger ticket: level 33 -> 31
             line.later(5, () -> {
-                line.chunks.removeRegionTicket(TICKET, line.far, 2, line.far); // back up to 33, by way of "unloaded"
+                line.chunks.removeTicketWithRadius(TICKET, line.far, 2); // back up to 33, by way of "unloaded"
                 line.later(5, () -> {
                     long[] after = NetworkManager.ticketCounters();
                     int count = line.delivered();
@@ -166,17 +158,17 @@ public final class ChunkTicketTests {
 
         /** Loads the chunks, builds the line, and runs next once the first items have arrived at the far chest. */
         void whenFlowing(Runnable next) {
-            chunks.addRegionTicket(TICKET, near, 1, near); // near: ticking; the chunk east of it: loaded
+            chunks.addTicketWithRadius(TICKET, near, 1); // near: ticking; the chunk east of it: loaded
             nearTicket = true;
             giveFarTicket();
             // Wait right here until the three chunks are there (they are made on other threads, and the test server
             // doesn't wait for them between ticks), so the test never depends on how fast that goes.
-            level.getChunk(near.x, near.z);
-            level.getChunk(near.x + 1, near.z);
-            level.getChunk(far.x, far.z);
+            level.getChunk(near.x(), near.z());
+            level.getChunk(near.x() + 1, near.z());
+            level.getChunk(far.x(), far.z());
             helper.onEachTick(() -> {
                 ticks++;
-                if (stage == 0 && loaded(near.x) && loaded(near.x + 1) && loaded(far.x)) {
+                if (stage == 0 && loaded(near.x()) && loaded(near.x() + 1) && loaded(far.x())) {
                     build();
                     stage = 1;
                 } else if (stage == 1 && delivered() > 0) {
@@ -206,7 +198,7 @@ public final class ChunkTicketTests {
         }
 
         private boolean loaded(int chunkX) {
-            return Loaded.chunk(level, chunkX, near.z) != null;
+            return Loaded.chunk(level, chunkX, near.z()) != null;
         }
 
         private void build() {
@@ -224,7 +216,7 @@ public final class ChunkTicketTests {
                 throw new IllegalStateException("No chest at the far end");
             }
             destinationChest = chest;
-            farChunk = level.getChunk(far.x, far.z);
+            farChunk = level.getChunk(far.x(), far.z());
             for (int i = 0; i < PIPES; i++) {
                 level.setBlock(firstPipe.east(i), ModBlocks.ITEM_PIPE.get().defaultBlockState(), 3);
             }
@@ -247,16 +239,16 @@ public final class ChunkTicketTests {
         }
 
         boolean farHasTicket() {
-            return chunks.hasChunk(far.x, far.z);
+            return chunks.hasChunk(far.x(), far.z());
         }
 
         void giveFarTicket() {
-            chunks.addRegionTicket(TICKET, far, 0, far);
+            chunks.addTicketWithRadius(TICKET, far, 0);
             farTicket = true;
         }
 
         void takeFarTicket() {
-            chunks.removeRegionTicket(TICKET, far, 0, far);
+            chunks.removeTicketWithRadius(TICKET, far, 0);
             farTicket = false;
         }
 
@@ -266,7 +258,7 @@ public final class ChunkTicketTests {
                 takeFarTicket();
             }
             if (nearTicket) {
-                chunks.removeRegionTicket(TICKET, near, 1, near);
+                chunks.removeTicketWithRadius(TICKET, near, 1);
                 nearTicket = false;
             }
         }

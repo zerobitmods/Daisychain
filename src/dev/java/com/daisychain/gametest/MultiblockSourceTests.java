@@ -1,6 +1,5 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeKind;
 import com.daisychain.compat.Chemicals;
@@ -10,14 +9,11 @@ import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Step 182 (test only, mirrors Forge F106): a pull side next to a Mekanism multiblock that is still forming. The
@@ -26,8 +22,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * tells its neighbors only once). Here Mekanism invalidates the valve's capabilities when the tower forms, which wakes
  * the side through BlockCapabilityCache; this test makes sure it stays that way. Skips without Mekanism.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class MultiblockSourceTests {
     private static final String EMPTY = "empty";
     /** The valve, on the tower's east wall (middle layer), and the pulling pipe east of it. */
@@ -82,7 +76,7 @@ public final class MultiblockSourceTests {
     }
 
     private static boolean formed(GameTestHelper helper) {
-        return helper.getLevel().getCapability(Capabilities.FluidHandler.BLOCK, helper.absolutePos(VALVE),
+        return helper.getLevel().getCapability(Capabilities.Fluid.BLOCK, helper.absolutePos(VALVE),
                 Direction.EAST) != null;
     }
 
@@ -93,6 +87,6 @@ public final class MultiblockSourceTests {
     }
 
     private static Block block(String name) {
-        return BuiltInRegistries.BLOCK.get(Identifier.fromNamespaceAndPath("mekanism", name));
+        return BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("mekanism", name));
     }
 }

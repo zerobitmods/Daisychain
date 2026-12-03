@@ -1,6 +1,5 @@
 package com.daisychain.gametest;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.client.PipeColors;
 import com.daisychain.client.PipeTints;
@@ -10,18 +9,13 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import com.daisychain.config.DaisychainClientConfig;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Step 147: the pipe colour maths. Picking a pipe's default colour by hand draws exactly the default look, the
  * brightest pickable colour is still one a tint can draw, and the config only takes "#rrggbb" or "".
  * Plain maths, no client needed.
  */
-@GameTestHolder(Daisychain.MOD_ID)
-@PrefixGameTestTemplate(false)
 public final class PipeColourTests {
     private static final String EMPTY = "empty";
 
