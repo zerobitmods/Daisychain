@@ -649,7 +649,7 @@ public final class PipeNetwork {
                 c.energy = BlockCapabilityCache.create(Capabilities.Energy.BLOCK, level, targetPos,
                         side.getOpposite());
             }
-            return c.energyWrap.of(c.energy.getCapability(), IEnergyStorage::of);
+            return c.energyWrap.of(c.energy.getCapability(), JoinedEnergy::new); // step P5: joins an open transaction
         }
 
         /**

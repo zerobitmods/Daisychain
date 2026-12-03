@@ -75,8 +75,6 @@ public final class DevGameTests {
             "councilleftovertests.sourcegivinganotheritemisrefused",
             "a 26.1 handler is told which item to give, so a source can't hand over another one");
 
-    private static final String ENERGY_PUSH = "known 26.1 bug (P2a): energy pushed into a pull side checks the network"
-            + " through NeoForge's legacy wrapper, which opens a second root transaction inside the caller's";
     private static final String ENERGY_START = "known 26.1 bug: the start-side check reads canExtract / canReceive"
             + " through NeoForge's legacy wrapper, which answers capacity > 0 for both";
 
@@ -85,15 +83,6 @@ public final class DevGameTests {
      * optional tests (a failure is reported without failing the run). Each comes off this list with its fix.
      */
     private static final Map<String, String> KNOWN_FAILING = Map.ofEntries(
-            Map.entry("daisychaingametests.pushedenergyenergypipe", ENERGY_PUSH),
-            Map.entry("daisychaingametests.pushedenergyuniversalpipe", ENERGY_PUSH),
-            Map.entry("energyseattests.seatonenergypipe", ENERGY_PUSH),
-            Map.entry("energyseattests.seatonuniversalpipe", ENERGY_PUSH),
-            Map.entry("reviewleftovertests.pushedenergyshortsplitsevenly", ENERGY_PUSH),
-            Map.entry("reviewleftovertests.pushedenergyshortsimulatefirst", ENERGY_PUSH),
-            Map.entry("reviewleftovertests.pushedenergyplentyfeedsall", ENERGY_PUSH),
-            Map.entry("reviewleftovertests.energyignoresnearest", ENERGY_PUSH),
-            Map.entry("reviewleftovertests.energyignoresfarthest", ENERGY_PUSH),
             Map.entry("energystarttests.generatorsidestartsaspull", ENERGY_START),
             Map.entry("energystarttests.fluxpointstartsaspullplugdoesnt", ENERGY_START),
             Map.entry("energystarttests.generatorplacedlaterpulls", ENERGY_START),
