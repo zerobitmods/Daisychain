@@ -58,9 +58,16 @@ public final class HandlerFailureTests {
         return total;
     }
 
+    /**
+     * Step 185, 26.1 (step P8): a destination that throws on its real insert. On 26.1 that is a commit callback that
+     * throws after the move is applied (the conduit keeps what it took, as a real block would): every item is still in
+     * a chest or in the conduit, none on the ground, and the pipe leaves the conduit alone and fills the normal chest.
+     * (1.21.1 put the items back into the source instead; a committed 26.1 move can't be undone.)
+     */
     @GameTest(template = EMPTY, timeoutTicks = 200)
     public static void throwingItemDestinationLosesNothing(GameTestHelper helper) {
         int before = ThrowingHandlers.ITEMS_THROWN.get();
+        int heldBefore = ThrowingHandlers.itemsHeld();
         helper.setBlock(SOURCE, Blocks.CHEST.defaultBlockState());
         if (helper.getLevel().getBlockEntity(helper.absolutePos(SOURCE)) instanceof ChestBlockEntity chest) {
             chest.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
@@ -69,14 +76,18 @@ public final class HandlerFailureTests {
         line(helper, ModBlocks.ITEM_PIPE.get(), Blocks.CONDUIT);
         AABB area = new AABB(helper.absolutePos(BlockPos.ZERO).getCenter(), helper.absolutePos(new BlockPos(7, 4, 5)).getCenter());
         helper.onEachTick(() -> {
-            int total = count(helper, SOURCE) + count(helper, NORMAL);
+            int held = ThrowingHandlers.itemsHeld() - heldBefore;
+            int total = count(helper, SOURCE) + count(helper, NORMAL) + held;
             if (total != 64 || !helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).isEmpty()) {
-                helper.fail("Cobblestone in the chests: " + total + " (should be 64), none on the ground");
+                helper.fail("Cobblestone in the chests and the conduit: " + total + " (should be 64), none on the ground");
             }
         });
         helper.succeedWhen(() -> {
+            int held = ThrowingHandlers.itemsHeld() - heldBefore;
             helper.assertTrue(ThrowingHandlers.ITEMS_THROWN.get() > before, "The throwing destination was never tried");
-            helper.assertTrue(count(helper, NORMAL) == 64, "The normal chest has " + count(helper, NORMAL));
+            helper.assertTrue(count(helper, SOURCE) == 0, "The source still has " + count(helper, SOURCE));
+            helper.assertTrue(count(helper, NORMAL) == 64 - held, "The normal chest has " + count(helper, NORMAL)
+                    + ", the conduit kept " + held);
             ThrowingHandlers.off(helper.absolutePos(THROWING));
         });
     }

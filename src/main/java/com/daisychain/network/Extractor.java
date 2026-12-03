@@ -21,7 +21,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
 
 import javax.annotation.Nullable;
 
@@ -107,7 +106,8 @@ final class Extractor {
      * (destination handler, item). Reused every transfer; fillSize = 0 empties it. Handlers are cleared after each
      * transfer so nothing is kept alive.
      */
-    final IItemHandler[] fillTargets = new IItemHandler[16];
+    @SuppressWarnings("unchecked")
+    final ResourceHandler<ItemResource>[] fillTargets = new ResourceHandler[16];
     final Item[] fillItems = new Item[16];
     final int[] fillTotals = new int[16];
     int fillSize;
@@ -157,7 +157,8 @@ final class Extractor {
      * every transfer; refusedSize = 0 empties it, and the references are cleared after each transfer. (The step 36
      * scratch arrays that used to be here went with review R1: items are now committed one destination slot at a time.)
      */
-    final IItemHandler[] refusedTargets = new IItemHandler[8];
+    @SuppressWarnings("unchecked")
+    final ResourceHandler<ItemResource>[] refusedTargets = new ResourceHandler[8];
     final ItemStack[] refusedItems = new ItemStack[8];
     int refusedSize;
     /**
@@ -237,8 +238,6 @@ final class Extractor {
 
     @SuppressWarnings("unchecked")
     private final BlockCapabilityCache<ResourceHandler<ItemResource>, Direction>[] sourceCaches = new BlockCapabilityCache[6];
-    @SuppressWarnings("unchecked")
-    private final LegacyWrap<ResourceHandler<ItemResource>, IItemHandler>[] sourceWraps = newWraps();
     final int[] slotCursor = new int[6];
     @SuppressWarnings("unchecked")
     private final BlockCapabilityCache<ResourceHandler<FluidResource>, Direction>[] fluidSourceCaches = new BlockCapabilityCache[6];
@@ -291,8 +290,9 @@ final class Extractor {
                 || Loaded.chunk(level, (pos.getX() + side.getStepX()) >> 4, (pos.getZ() + side.getStepZ()) >> 4) != null;
     }
 
+    /** The item handler of the block on this side (26.1 step P8: used directly, no legacy view), cached. */
     @Nullable
-    IItemHandler source(ServerLevel level, Direction side) {
+    ResourceHandler<ItemResource> source(ServerLevel level, Direction side) {
         if (!neighborLoaded(level, side)) {
             return null;
         }
@@ -303,7 +303,7 @@ final class Extractor {
                     this::isRegistered, this::wakeIdleSides);
             sourceCaches[i] = cache;
         }
-        return sourceWraps[i].of(cache.getCapability(), IItemHandler::of);
+        return cache.getCapability();
     }
 
     /** The fluid handler of the block on this side (fluid pipes), cached. Null if it has none or isn't loaded. */

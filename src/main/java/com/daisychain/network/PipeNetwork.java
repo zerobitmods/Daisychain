@@ -22,7 +22,6 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -625,9 +624,9 @@ public final class PipeNetwork {
             return side.getOpposite();
         }
 
-        /** The target's item handler, cached. Null if it has none or its chunk isn't loaded. */
+        /** The target's item handler, cached (26.1 step P8: used directly). Null if it has none or isn't loaded. */
         @Nullable
-        public IItemHandler itemHandler(ServerLevel level) {
+        public ResourceHandler<ItemResource> itemHandler(ServerLevel level) {
             if (!targetLoaded(level) || failedUntil > level.getGameTime()) {
                 return null;
             }
@@ -635,7 +634,7 @@ public final class PipeNetwork {
             if (c.item == null) {
                 c.item = BlockCapabilityCache.create(Capabilities.Item.BLOCK, level, targetPos, side.getOpposite());
             }
-            return c.itemWrap.of(c.item.getCapability(), IItemHandler::of);
+            return c.item.getCapability();
         }
 
         /** The target's energy storage (energy pipes), cached. Null if it has none or its chunk isn't loaded. */
@@ -697,7 +696,6 @@ public final class PipeNetwork {
         @Nullable
         BlockCapabilityCache<EnergyHandler, Direction> energy;
         // 26.1 port, interim: the legacy views the transfer code uses (LegacyWrap).
-        final LegacyWrap<ResourceHandler<ItemResource>, IItemHandler> itemWrap = new LegacyWrap<>();
         final LegacyWrap<ResourceHandler<FluidResource>, IFluidHandler> fluidWrap = new LegacyWrap<>();
         final LegacyWrap<EnergyHandler, IEnergyStorage> energyWrap = new LegacyWrap<>();
         /** Step 172: chemical handler cache (opaque, from compat.Chemicals.newCache). */

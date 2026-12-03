@@ -74,8 +74,8 @@ public final class DevGameTests {
      */
     private static final Map<String, String> PARKED = Map.of(
             "councilleftovertests.sourcegivinganotheritemisrefused",
-            "not ported yet: its source showed one item and gave another, which needs a different fixture on 26.1;"
-                    + " the step 195 guard is untested on 26.1 until then");
+            "can't be written on 26.1: since P8 the pipe tells the source which item to take (extract(slot, item,"
+                    + " amount)) and gets only a count back, so it never holds another item; see the test's comment");
 
     /**
      * Tests that fail on 26.1 because of a known bug in the shipped code, with the reason. They still run, but as

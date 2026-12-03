@@ -14,6 +14,7 @@ import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.resource.Resource;
 import net.neoforged.neoforge.transfer.transaction.RootCommitJournal;
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 import java.util.Set;
@@ -27,6 +28,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>
  * 26.1 port (step P4): a simulation is a transaction that is rolled back, so these accept everything and throw when
  * the transaction is committed (NeoForge passes the exception on once the transaction has closed).
+ * Step P8: the item and fluid ones keep what they took (journaled, so a rolled-back insert takes nothing), like a real
+ * block whose save or sync code throws after storing: NeoForge applies a committed change before any commit callback
+ * runs, so what a committed move put in stays there.
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID)
 public final class ThrowingHandlers {
@@ -68,11 +72,25 @@ public final class ThrowingHandlers {
                 (be, side) -> ON.contains(be.getBlockPos()) ? ENERGY : null);
     }
 
-    /** One empty slot or tank that takes anything (capacity given) and throws when that is committed. */
-    private static final class Throwing<T extends Resource> implements ResourceHandler<T> {
+    /** Items (in total) the throwing conduits kept: they took them in a committed move, then threw. */
+    static int itemsHeld() {
+        return ITEMS.held;
+    }
+
+    /** Millibuckets the throwing beacons kept, as itemsHeld. */
+    static int fluidsHeld() {
+        return FLUIDS.held;
+    }
+
+    /**
+     * One slot or tank that takes anything (capacity given each time; shows as empty), keeps the amount it took, and
+     * throws when that is committed.
+     */
+    private static final class Throwing<T extends Resource> extends SnapshotJournal<Integer> implements ResourceHandler<T> {
         private final T empty;
         private final int capacity;
         private final AtomicInteger counter;
+        private int held;
 
         Throwing(T empty, int capacity, AtomicInteger counter) {
             this.empty = empty;
@@ -111,8 +129,20 @@ public final class ThrowingHandlers {
                 return 0;
             }
             int taken = Math.min(amount, capacity);
+            updateSnapshots(transaction);
+            held += taken;
             throwOnCommit(transaction, counter);
             return taken;
+        }
+
+        @Override
+        protected Integer createSnapshot() {
+            return held;
+        }
+
+        @Override
+        protected void revertToSnapshot(Integer snapshot) {
+            held = snapshot;
         }
 
         @Override
@@ -121,9 +151,9 @@ public final class ThrowingHandlers {
         }
     }
 
-    private static final ResourceHandler<ItemResource> ITEMS = new Throwing<>(ItemResource.EMPTY, 64, ITEMS_THROWN);
+    private static final Throwing<ItemResource> ITEMS = new Throwing<>(ItemResource.EMPTY, 64, ITEMS_THROWN);
 
-    private static final ResourceHandler<FluidResource> FLUIDS =
+    private static final Throwing<FluidResource> FLUIDS =
             new Throwing<>(FluidResource.EMPTY, 1_000_000, FLUIDS_THROWN);
 
     private static final EnergyHandler ENERGY = new EnergyHandler() {

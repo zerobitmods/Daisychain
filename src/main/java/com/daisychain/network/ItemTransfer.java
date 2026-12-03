@@ -1,8 +1,6 @@
 package com.daisychain.network;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.Distribution;
-import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
 import net.minecraft.core.BlockPos;
@@ -10,8 +8,10 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.items.IItemHandler;
-import net.neoforged.neoforge.items.ItemHandlerHelper;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemUtil;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -19,9 +19,10 @@ import java.util.List;
 
 /**
  * Moves items from one pulling side to the network's destinations.
- * Every move is: simulate extract, simulate insert, real extract, real insert of exactly what was
- * extracted. Anything a destination refuses after promising to take it goes back to the source.
- * Items are never created or deleted here.
+ * 26.1 port (step P8): on NeoForge 26.1's ResourceHandler directly. Every move is one transaction: insert into a
+ * destination slot, take exactly that many of the same item out of the source, commit only if both match; anything
+ * else is rolled back, so nothing is ever "in hand". (1.21.1: simulate, real extract, real insert, and a put-back if
+ * the destination took less than it promised.) Items are never created or deleted here.
  */
 final class ItemTransfer {
     /** Which resource this class moves (per-resource settings and status bits, step 31). */
@@ -40,7 +41,6 @@ final class ItemTransfer {
      */
     private static final int HINT_MIN_SLOTS = 54;
 
-    private static boolean warnedAboutDrop;
     /** Step 139: the last Extractor.itemTransferId handed out (server thread only). 0 is never used. */
     private static int lastTransferId;
 
@@ -74,11 +74,11 @@ final class ItemTransfer {
         if (destinationCount == 0) {
             return 0;
         }
-        IItemHandler source = extractor.source(level, side);
+        ResourceHandler<ItemResource> source = extractor.source(level, side);
         if (source == null) {
             return 0;
         }
-        int slots = source.getSlots();
+        int slots = source.size();
         if (slots <= 0) {
             return 0;
         }
@@ -111,14 +111,14 @@ final class ItemTransfer {
             slot = (start + scanned) % slots;
             if (filter != null) {
                 // Look first (one cheap call), so slots the filter rejects never get a simulated extract.
-                ItemStack present = source.getStackInSlot(slot);
+                ItemStack present = ItemUtil.getStack(source, slot);
                 extractor.calls++;
                 if (present.isEmpty() || !filter.test(present, deny)) {
                     scanned++;
                     continue;
                 }
             }
-            ItemStack offer = source.extractItem(slot, overrides ? tierLeft : Math.min(tierLeft, sideLeft), true);
+            ItemStack offer = offerFrom(source, slot, overrides ? tierLeft : Math.min(tierLeft, sideLeft));
             extractor.calls++;
             if (offer.isEmpty() || (filter != null && !filter.test(offer, deny))) {
                 scanned++;
@@ -217,25 +217,20 @@ final class ItemTransfer {
      * Counts the destination once per (destination, item) per transfer; each slot looked at is one inventory call.
      * Returns CANT_COUNT if the destination has more slots than maxCounted.
      */
-    private static int roomBelowFill(Extractor extractor, IItemHandler target, Item item, int fill, int maxCounted) {
+    private static int roomBelowFill(Extractor extractor, ResourceHandler<ItemResource> target, Item item, int fill,
+                                     int maxCounted) {
         extractor.fillChecked = true;
         for (int i = 0; i < extractor.fillSize; i++) {
             if (extractor.fillTargets[i] == target && extractor.fillItems[i] == item) {
                 return fill - extractor.fillTotals[i];
             }
         }
-        int slots = target.getSlots();
+        int slots = target.size();
         if (slots > maxCounted) {
             extractor.fillSkipped = true;
             return CANT_COUNT;
         }
-        int total = 0;
-        for (int i = 0; i < slots; i++) {
-            ItemStack stack = target.getStackInSlot(i);
-            if (stack.is(item)) {
-                total += stack.getCount();
-            }
-        }
+        int total = countOf(target, slots, item);
         extractor.calls += slots;
         if (extractor.fillSize < extractor.fillTargets.length) {
             extractor.fillTargets[extractor.fillSize] = target;
@@ -252,7 +247,7 @@ final class ItemTransfer {
      * can be 0 or less (full) or CANT_COUNT (the destination is too big to count, so it gets nothing).
      * Remembers on the destination whether its Max stock had to skip it, for its screen's notice.
      */
-    private static int roomFor(Extractor extractor, PipeNetwork.Endpoint destination, IItemHandler target,
+    private static int roomFor(Extractor extractor, PipeNetwork.Endpoint destination, ResourceHandler<ItemResource> target,
                                ItemStack offer, int fill, int maxCounted) {
         int stock = destination.maxStockFor(offer);
         int limit;
@@ -273,7 +268,7 @@ final class ItemTransfer {
     }
 
     /** Keeps the counted destination total right after items really went in. */
-    private static void addedToTarget(Extractor extractor, IItemHandler target, Item item, int amount) {
+    private static void addedToTarget(Extractor extractor, ResourceHandler<ItemResource> target, Item item, int amount) {
         for (int i = 0; i < extractor.fillSize; i++) {
             if (extractor.fillTargets[i] == target && extractor.fillItems[i] == item) {
                 extractor.fillTotals[i] += amount;
@@ -287,8 +282,8 @@ final class ItemTransfer {
      * kind of item per transfer (each slot looked at is one inventory call). If the source has more slots than
      * maxCounted it can't be counted, so nothing is spared: the item is left alone rather than over-pulled.
      */
-    private static int spareAboveKeep(Extractor extractor, IItemHandler source, int slots, Item item, int keep,
-                                      int maxCounted) {
+    private static int spareAboveKeep(Extractor extractor, ResourceHandler<ItemResource> source, int slots, Item item,
+                                      int keep, int maxCounted) {
         for (int i = 0; i < extractor.countSize; i++) {
             if (extractor.countItems[i] == item) {
                 return extractor.countTotals[i] - keep;
@@ -297,13 +292,7 @@ final class ItemTransfer {
         if (slots > maxCounted) {
             return 0;
         }
-        int total = 0;
-        for (int i = 0; i < slots; i++) {
-            ItemStack stack = source.getStackInSlot(i);
-            if (stack.is(item)) {
-                total += stack.getCount();
-            }
-        }
+        int total = countOf(source, slots, item);
         extractor.calls += slots;
         if (extractor.countSize < extractor.countItems.length) {
             extractor.countItems[extractor.countSize] = item;
@@ -311,6 +300,38 @@ final class ItemTransfer {
             extractor.countSize++;
         }
         return total - keep;
+    }
+
+    /** How many of this item (any data) the handler holds: one look per slot, counted by the callers. */
+    private static int countOf(ResourceHandler<ItemResource> handler, int slots, Item item) {
+        int total = 0;
+        for (int i = 0; i < slots; i++) {
+            if (handler.getResource(i).is(item)) {
+                total += handler.getAmountAsInt(i);
+            }
+        }
+        return total;
+    }
+
+    /**
+     * 26.1 (step P8): what 1.21.1's extractItem(slot, amount, simulate = true) answered: up to amount (at most one
+     * stack, as before) of the item in the slot that the source would really give, asked in a transaction that is
+     * rolled back. Empty if it gives none. One inventory call.
+     */
+    private static ItemStack offerFrom(ResourceHandler<ItemResource> source, int slot, int amount) {
+        if (amount <= 0) {
+            return ItemStack.EMPTY;
+        }
+        ItemResource resource = source.getResource(slot);
+        if (resource.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        int want = Math.min(amount, resource.getMaxStackSize());
+        int given;
+        try (Transaction trial = Transaction.openRoot()) {
+            given = source.extract(slot, resource, want, trial);
+        }
+        return given > 0 ? resource.toStack(Math.min(given, want)) : ItemStack.EMPTY;
     }
 
     /** Keeps the counted total right after items really left the source. */
@@ -327,7 +348,8 @@ final class ItemTransfer {
      * Nearest/farthest first: fill destinations in order (highest priority first, then by distance).
      * Destinations whose insert filter refuses the item are skipped. Returns items moved, or -1 if the source changed.
      */
-    private static int sendInOrder(ServerLevel level, Extractor extractor, IItemHandler source, int slot, ItemStack offer,
+    private static int sendInOrder(ServerLevel level, Extractor extractor, ResourceHandler<ItemResource> source, int slot,
+                                   ItemStack offer,
                                    List<PipeNetwork.Endpoint> destinations, BlockPos sourcePos, boolean allowSelfFeed,
                                    boolean farthestFirst, int remaining, int fill, int maxCounted, int maxCalls) {
         // Both lists are highest priority first; they differ only in the order within one priority.
@@ -336,7 +358,7 @@ final class ItemTransfer {
         int moved = 0;
         for (int step = 0; step < count && remaining > 0 && extractor.calls < maxCalls; step++) {
             PipeNetwork.Endpoint destination = ordered.get(step);
-            IItemHandler target = usableTarget(level, destination, sourcePos, allowSelfFeed, offer);
+            ResourceHandler<ItemResource> target = usableTarget(level, destination, sourcePos, allowSelfFeed, offer);
             if (target == null) {
                 continue;
             }
@@ -350,7 +372,7 @@ final class ItemTransfer {
                     toSend = offer.copyWithCount(room);
                 }
             }
-            int result = tryMove(level, extractor, source, slot, toSend, target, destination, extractor.pos, maxCalls);
+            int result = tryMove(level, extractor, source, slot, toSend, target, destination, maxCalls);
             if (result == SOURCE_CHANGED) {
                 return moved > 0 ? moved : -1;
             }
@@ -365,7 +387,7 @@ final class ItemTransfer {
             if (remaining <= 0) {
                 break;
             }
-            ItemStack next = source.extractItem(slot, remaining, true);
+            ItemStack next = offerFrom(source, slot, remaining);
             extractor.calls++;
             if (next.isEmpty() || !ItemStack.isSameItemSameComponents(next, offer)) {
                 // Empty, or (review R7) the slot shows a different item now: some inventories put "the next thing"
@@ -386,7 +408,8 @@ final class ItemTransfer {
      * accepts everything this gives exactly the same result as sending one item at a time.
      * Returns items moved, or -1 if the source changed.
      */
-    private static int splitRoundRobin(ServerLevel level, Extractor extractor, int sideIndex, IItemHandler source,
+    private static int splitRoundRobin(ServerLevel level, Extractor extractor, int sideIndex,
+                                       ResourceHandler<ItemResource> source,
                                        int slot, ItemStack offer, List<PipeNetwork.Endpoint> destinations,
                                        BlockPos sourcePos, boolean allowSelfFeed, int remaining, int fill,
                                        int maxCounted, int maxCalls) {
@@ -409,7 +432,7 @@ final class ItemTransfer {
             groupStart = groupEnd;
             if (remaining > 0 && groupStart < count) {
                 // Whatever this priority couldn't take: see what the slot still has for the next priority.
-                ItemStack next = source.extractItem(slot, remaining, true);
+                ItemStack next = offerFrom(source, slot, remaining);
                 extractor.calls++;
                 if (!next.isEmpty() && !ItemStack.isSameItemSameComponents(next, offer)) {
                     break; // review R7: the slot shows a different item now; its rules weren't checked
@@ -421,7 +444,8 @@ final class ItemTransfer {
     }
 
     /** Round robin within destinations [from, to) (all the same priority). Returns items moved, or -1. */
-    private static int splitGroup(ServerLevel level, Extractor extractor, int sideIndex, IItemHandler source,
+    private static int splitGroup(ServerLevel level, Extractor extractor, int sideIndex,
+                                  ResourceHandler<ItemResource> source,
                                   int slot, ItemStack offer, List<PipeNetwork.Endpoint> destinations, int from, int to,
                                   BlockPos sourcePos, boolean allowSelfFeed, int remaining, int fill, int maxCounted,
                                   int maxCalls) {
@@ -461,7 +485,7 @@ final class ItemTransfer {
                 if (share <= 0) {
                     continue;
                 }
-                IItemHandler target = destination.itemHandler(level);
+                ResourceHandler<ItemResource> target = destination.itemHandler(level);
                 if (target == null) {
                     continue;
                 }
@@ -473,7 +497,7 @@ final class ItemTransfer {
                     share = Math.min(share, room);
                 }
                 int result = tryMove(level, extractor, source, slot, offer.copyWithCount(share), target,
-                        destination, extractor.pos, maxCalls);
+                        destination, maxCalls);
                 if (result == SOURCE_CHANGED) {
                     extractor.roundRobin[RESOURCE * 6 + sideIndex] = nextPosition;
                     return moved > 0 ? moved : -1;
@@ -490,7 +514,7 @@ final class ItemTransfer {
                 break; // done, or nobody accepted anything more
             }
             // Someone took less than their share: spread what's left over another pass.
-            ItemStack next = source.extractItem(slot, remaining, true);
+            ItemStack next = offerFrom(source, slot, remaining);
             extractor.calls++;
             if (!next.isEmpty() && !ItemStack.isSameItemSameComponents(next, offer)) {
                 break; // review R7: the slot shows a different item now; its rules weren't checked
@@ -506,7 +530,7 @@ final class ItemTransfer {
      * refuses this item.
      */
     @Nullable
-    private static IItemHandler usableTarget(ServerLevel level, PipeNetwork.Endpoint destination, BlockPos sourcePos,
+    private static ResourceHandler<ItemResource> usableTarget(ServerLevel level, PipeNetwork.Endpoint destination, BlockPos sourcePos,
                                              boolean allowSelfFeed, ItemStack item) {
         if (!allowSelfFeed && destination.targetPos().equals(sourcePos)) {
             return null;
@@ -521,32 +545,32 @@ final class ItemTransfer {
      * One safe move of up to offer.getCount() items from source slot to target. Returns items inserted, 0 if the target
      * won't take any, or SOURCE_CHANGED.
      * <p>
-     * Review R1 (2026-11-09): the target is filled one slot at a time. Simulate a slot, take exactly what that slot
-     * accepted out of the source, put it into that slot, then ask the next slot against what is really there now.
-     * Before, every slot's simulated answer was added up first and the total extracted in one go. That promised the
-     * same space twice on inventories whose slots share it (Storage Drawers shows each drawer through its own slot and
-     * through an "anywhere" slot), and the surplus bounced back to the source, or was dropped at the pipe when the
-     * source would not take it back (a machine's output).
-     * If a slot takes less than it just promised, the rest goes through a normal insert into any slot, then back to
-     * the source; never lost.
+     * Review R1 (2026-11-09): the target is filled one slot at a time, each slot against what is really there now, so
+     * inventories whose slots share space (Storage Drawers shows each drawer through its own slot and through an
+     * "anywhere" slot) are never promised the same space twice.
      * <p>
-     * extractor.calls counts every slot asked (step 113; before, the whole simulated sweep counted as 1, so walking a big
-     * storage past hundreds of full slots was invisible to the tick budget), plus 2 for each real move.
+     * 26.1 port (step P8): each slot is one transaction: insert into the slot, take exactly that many of the same item
+     * out of the source, commit only if the two match. Anything else rolls back (nothing moved), so there is no put-back
+     * and nothing to drop. A 26.1 source is told which item to give, so it can't hand over another one (step 195). A
+     * destination that throws while inserting is rolled back and left alone a while (step 185). One whose commit
+     * callback throws has already taken the items (NeoForge applies every change of a committed transaction first and
+     * runs every callback; the exception comes after): counted as moved, the destination is left alone a while.
+     * <p>
+     * extractor.calls counts every handler call: each slot asked (step 113) and each take from the source (1.21.1
+     * counted 3 per real move: simulated insert, real extract, real insert; now 2).
      * Step 113: destinations bigger than HINT_MIN_SLOTS are asked starting at the slot where the last stack fitted,
      * wrapping round, so every slot can still be asked before the destination counts as full.
      * Step 139: smaller destinations are still asked from slot 0 up, but within one transfer the slots it filled with
      * another item, and the slots it saw full, are skipped without asking (Endpoint slot memory); they are asked after
-     * all if part of the stack finds no room elsewhere. Items land in exactly the slots they did before. Before, a
-     * transfer of 13 stacks into a chest asked its first slot 13 times, its second 12 times, and so on: a Nether Star
-     * pull side spent more calls per item than a diamond one and moved fewer items under the per-tick call limit.
+     * all if part of the stack finds no room elsewhere. Items land in exactly the slots they did before.
      */
-    private static int tryMove(ServerLevel level, Extractor extractor, IItemHandler source, int slot, ItemStack offer,
-                               IItemHandler target, PipeNetwork.Endpoint destination, BlockPos pipePos,
+    private static int tryMove(ServerLevel level, Extractor extractor, ResourceHandler<ItemResource> source, int slot,
+                               ItemStack offer, ResourceHandler<ItemResource> target, PipeNetwork.Endpoint destination,
                                int maxCalls) {
         if (refusedBefore(extractor, target, offer)) {
             return 0; // review R6: it took none of this item a moment ago; don't walk all its slots again
         }
-        int targetSlots = target.getSlots();
+        int targetSlots = target.size();
         boolean hinted = targetSlots > HINT_MIN_SLOTS;
         int start = hinted ? Math.floorMod(destination.itemSlotHint, targetSlots) : 0;
         if (!hinted && destination.slotMemoryId != extractor.itemTransferId) {
@@ -558,14 +582,15 @@ final class ItemTransfer {
                 destination.slotTookItems = new ItemStack[HINT_MIN_SLOTS]; // once per destination, not per transfer
             }
         }
+        ItemResource resource = ItemResource.of(offer);
         // Small destinations get two rounds: the first skips the slots the memory rules out, the second (only if part
         // of the stack is still left) asks exactly those skipped slots, so every slot is asked before "full".
         int rounds = hinted ? targetSlots : targetSlots * 2;
         long skipped = 0L;
         int moved = 0;
-        ItemStack rest = offer;
+        int left = offer.getCount();
         boolean outOfCalls = false;
-        for (int asked = 0; asked < rounds && !rest.isEmpty(); asked++) {
+        for (int asked = 0; asked < rounds && left > 0; asked++) {
             int s;
             long bit = 0L;
             if (hinted) {
@@ -586,7 +611,7 @@ final class ItemTransfer {
                 bit = 1L << s;
                 if (firstRound) {
                     if ((destination.slotFullMask & bit) != 0 || ((destination.slotTookMask & bit) != 0
-                            && !ItemStack.isSameItemSameComponents(destination.slotTookItems[s], rest))) {
+                            && !ItemStack.isSameItemSameComponents(destination.slotTookItems[s], offer))) {
                         skipped |= bit; // full, or holds another item this transfer put there
                         continue;
                     }
@@ -594,93 +619,53 @@ final class ItemTransfer {
                     continue; // second round: only the slots the first round skipped
                 }
             }
-            ItemStack after;
-            try {
-                after = target.insertItem(s, rest, true);
-            } catch (RuntimeException e) {
-                HandlerFailures.destination(level, destination, "items", e); // step 185: nothing taken out yet
-                return moved;
-            }
-            extractor.calls++;
-            if (after == null) {
-                HandlerFailures.destination(level, destination, "items", new NullPointerException("insertItem gave null"));
-                return moved;
-            }
-            int took = rest.getCount() - after.getCount();
-            if (took <= 0) {
-                if ((destination.slotTookMask & bit) != 0
-                        && ItemStack.isSameItemSameComponents(destination.slotTookItems[s], rest)) {
-                    destination.slotFullMask |= bit; // it holds this item (it took some earlier) and takes no more
-                }
-                continue;
-            }
-            if (!after.isEmpty() && !ItemStack.isSameItemSameComponents(after, rest)) {
-                continue; // the slot answered with a different item; don't trust it
-            }
-            ItemStack extracted = source.extractItem(slot, took, false);
-            extractor.calls += 2;
-            if (extracted.isEmpty()) {
-                return moved > 0 ? moved : SOURCE_CHANGED;
-            }
-            if (!ItemStack.isSameItemSameComponents(extracted, rest)) {
-                // Step 195: the slot gave another item than it offered: it goes back (the filters never checked it).
-                returnToSource(level, source, slot, extracted, pipePos);
-                return moved > 0 ? moved : SOURCE_CHANGED;
-            }
-            int got = extracted.getCount();
-            ItemStack notTaken;
-            try {
-                notTaken = target.insertItem(s, extracted.copy(), false);
-            } catch (RuntimeException e) {
-                notTaken = null;
-                HandlerFailures.destination(level, destination, "items", e);
-            }
-            if (notTaken == null) {
-                // Step 185: the destination threw (or answered nothing): give the items back, leave it alone a while.
-                extractor.calls++;
-                if (destination.failedUntil <= level.getGameTime()) {
-                    HandlerFailures.destination(level, destination, "items",
-                            new NullPointerException("insertItem gave null"));
-                }
-                returnToSource(level, source, slot, extracted, pipePos);
-                return moved;
-            }
-            // Clamped, so a handler that answers nonsense can never make us count more than we extracted.
-            int in = Math.max(0, Math.min(got, got - notTaken.getCount()));
-            if (in > 0) {
-                if (hinted) {
-                    destination.itemSlotHint = s; // the next stack starts here
-                } else {
-                    destination.slotTookMask |= bit; // step 139: this slot now holds this item
-                    destination.slotTookItems[s] = extracted; // what really went in
-                    if (!after.isEmpty() && in == took) {
-                        destination.slotFullMask |= bit; // it took what it could and turned the rest away: full
-                    }
-                }
-            }
-            if (in < got) {
-                // The slot took less than it said it would: try the whole target once, then give the rest back.
-                ItemStack leftover;
+            int in;
+            boolean commitThrew = false;
+            try (Transaction move = Transaction.openRoot()) {
                 try {
-                    leftover = ItemHandlerHelper.insertItem(target, extracted.copyWithCount(got - in), false);
+                    in = Math.min(left, target.insert(s, resource, left, move));
                 } catch (RuntimeException e) {
-                    HandlerFailures.destination(level, destination, "items", e); // step 185: give the rest back
-                    leftover = extracted.copyWithCount(got - in);
+                    HandlerFailures.destination(level, destination, "items", e); // step 185: rolled back
+                    return moved;
                 }
                 extractor.calls++;
-                if (!leftover.isEmpty()) {
-                    int back = Math.min(got, leftover.getCount());
-                    returnToSource(level, source, slot, leftover, pipePos);
-                    return moved + (got - back);
+                if (in <= 0) {
+                    if ((destination.slotTookMask & bit) != 0
+                            && ItemStack.isSameItemSameComponents(destination.slotTookItems[s], offer)) {
+                        destination.slotFullMask |= bit; // it holds this item (it took some earlier) and takes no more
+                    }
+                    continue; // rolled back (nothing changed)
+                }
+                int out = source.extract(slot, resource, in, move);
+                extractor.calls++;
+                if (out != in) {
+                    // The source no longer has what it offered (another block took some): roll back, nothing moved.
+                    return moved > 0 ? moved : SOURCE_CHANGED;
+                }
+                try {
+                    move.commit();
+                } catch (RuntimeException e) {
+                    // The change is already applied: the items are in the destination. Leave it alone a while.
+                    HandlerFailures.destination(level, destination, "items", e);
+                    commitThrew = true;
                 }
             }
-            moved += got;
-            if (got != took) {
-                return moved; // the source gave something else than it offered: stop here, nothing is in doubt
+            if (hinted) {
+                destination.itemSlotHint = s; // the next stack starts here
+            } else {
+                destination.slotTookMask |= bit; // step 139: this slot now holds this item
+                destination.slotTookItems[s] = offer; // what really went in (offer is never changed)
+                if (in < left) {
+                    destination.slotFullMask |= bit; // it took what it could and turned the rest away: full
+                }
             }
-            rest = after;
+            moved += in;
+            left -= in;
+            if (commitThrew) {
+                return moved;
+            }
         }
-        if (!rest.isEmpty() && !outOfCalls) {
+        if (left > 0 && !outOfCalls) {
             // Every slot was asked and part of the offer is left: this destination has no more room for this item.
             noteRefused(extractor, target, offer);
         }
@@ -691,7 +676,7 @@ final class ItemTransfer {
      * Review R6: true if this destination already took none (or no more) of this item during this transfer. A full
      * destination is asked slot by slot only once per item per transfer, however many source slots hold that item.
      */
-    private static boolean refusedBefore(Extractor extractor, IItemHandler target, ItemStack offer) {
+    private static boolean refusedBefore(Extractor extractor, ResourceHandler<ItemResource> target, ItemStack offer) {
         for (int i = 0; i < extractor.refusedSize; i++) {
             if (extractor.refusedTargets[i] == target && ItemStack.isSameItemSameComponents(extractor.refusedItems[i], offer)) {
                 return true;
@@ -700,27 +685,11 @@ final class ItemTransfer {
         return false;
     }
 
-    private static void noteRefused(Extractor extractor, IItemHandler target, ItemStack offer) {
+    private static void noteRefused(Extractor extractor, ResourceHandler<ItemResource> target, ItemStack offer) {
         if (extractor.refusedSize < extractor.refusedTargets.length) {
             extractor.refusedTargets[extractor.refusedSize] = target;
             extractor.refusedItems[extractor.refusedSize] = offer;
             extractor.refusedSize++;
-        }
-    }
-
-    /** Puts items back into the source. Only if that also fails are they dropped at the pipe, never deleted. */
-    private static void returnToSource(ServerLevel level, IItemHandler source, int slot, ItemStack stack, BlockPos pipePos) {
-        ItemStack rest = source.insertItem(slot, stack, false);
-        if (!rest.isEmpty()) {
-            rest = ItemHandlerHelper.insertItem(source, rest, false);
-        }
-        if (!rest.isEmpty()) {
-            BasePipeBlock.dropAt(level, pipePos, rest); // review R2: not popResource (doTileDrops)
-            if (!warnedAboutDrop) {
-                warnedAboutDrop = true;
-                Daisychain.LOGGER.warn("An inventory near {} refused items it had accepted in simulation; "
-                        + "the items were dropped at the pipe instead of being lost.", pipePos);
-            }
         }
     }
 }

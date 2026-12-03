@@ -148,10 +148,12 @@ public final class CouncilLeftoverTests {
     public static void sourceGivingAnotherItemIsRefused(GameTestHelper helper) {
         BlockPos table = new BlockPos(1, 1, 2);
         BlockPos chest = new BlockPos(3, 1, 2);
-        // 26.1 port (step P4): parked (DevGameTests.PARKED), not yet ported. The pipes still read sources through
-        // NeoForge's legacy item wrapper, which looks at the slot again on the real take, so a source that shows a
-        // different item on that second look can still hand over dirt; this placeholder source is honest and proves
-        // nothing. Porting it needs a source that changes what it shows after its first look in a tick.
+        // 26.1 port: parked (DevGameTests.PARKED). Since step P8 the pipe takes from a source with
+        // extract(slot, cobblestone, amount) and gets back only how many it took, so the item that moves is always
+        // the one the filters checked; there is no "other item" to send back. What 26.1 can't catch: a broken source
+        // that reports taking cobblestone while removing something else (the destination then gets cobblestone that
+        // never left the source). Checking that would mean re-reading the slot after every take; not done. This
+        // placeholder source is honest and proves nothing.
         net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler lying =
                 new net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler(2) {
             {

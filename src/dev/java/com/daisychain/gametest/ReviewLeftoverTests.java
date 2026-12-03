@@ -30,7 +30,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.transfer.energy.EnergyHandler;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
 import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
@@ -259,7 +260,8 @@ public final class ReviewLeftoverTests {
             NetworkManager manager = NetworkManager.get(helper.getLevel());
             PipeNetwork network = network(helper, first);
             helper.assertTrue(network.endpoints().size() == 21, "Expected 21 destinations, found " + network.endpoints().size());
-            IItemHandler[] before = new IItemHandler[21];
+            @SuppressWarnings("unchecked")
+            ResourceHandler<ItemResource>[] before = new ResourceHandler[21];
             for (int i = 0; i < 21; i++) {
                 before[i] = network.endpoints().get(i).itemHandler(helper.getLevel());
                 helper.assertTrue(before[i] != null, "Destination " + i + " has no inventory");
@@ -270,8 +272,8 @@ public final class ReviewLeftoverTests {
             int reused = 0;
             for (int i = 0; i < 21; i++) {
                 PipeNetwork.Endpoint endpoint = rebuilt.endpoints().get(i);
-                IItemHandler now = endpoint.itemHandler(helper.getLevel());
-                for (IItemHandler old : before) {
+                ResourceHandler<ItemResource> now = endpoint.itemHandler(helper.getLevel());
+                for (ResourceHandler<ItemResource> old : before) {
                     if (old == now) {
                         reused++;
                         break;
