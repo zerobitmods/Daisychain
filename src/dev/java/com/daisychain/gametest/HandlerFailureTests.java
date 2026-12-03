@@ -92,18 +92,42 @@ public final class HandlerFailureTests {
         });
     }
 
+    /**
+     * Step 185, 26.1 (step P9): as throwingItemDestinationLosesNothing, for fluid. The beacon throws when its fill is
+     * committed and keeps what it took (as a real block would). The bucket of water is in exactly one place on every
+     * tick: the source cauldron, the normal cauldron or the beacon (1.21.1 put it back into the source; a committed 26.1
+     * move can't be undone, and putting it back as well would double it).
+     */
     @GameTest(template = EMPTY, timeoutTicks = 200)
     public static void throwingFluidDestinationLosesNothing(GameTestHelper helper) {
         int before = ThrowingHandlers.FLUIDS_THROWN.get();
+        int heldBefore = ThrowingHandlers.fluidsHeld();
         helper.setBlock(SOURCE, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3));
         helper.setBlock(NORMAL, Blocks.CAULDRON.defaultBlockState());
         line(helper, ModBlocks.FLUID_PIPE.get(), Blocks.BEACON);
+        helper.onEachTick(() -> {
+            int total = water(helper, SOURCE) + water(helper, NORMAL) + ThrowingHandlers.fluidsHeld() - heldBefore;
+            if (total != 1000) {
+                helper.fail("Water in the cauldrons and the beacon: " + total + " mB (should be 1000)");
+            }
+        });
         helper.succeedWhen(() -> {
             helper.assertTrue(ThrowingHandlers.FLUIDS_THROWN.get() > before, "The throwing destination was never tried");
             helper.assertBlockPresent(Blocks.CAULDRON, SOURCE);
-            helper.assertBlockPresent(Blocks.WATER_CAULDRON, NORMAL);
             ThrowingHandlers.off(helper.absolutePos(THROWING));
         });
+    }
+
+    /** mB of water in a cauldron: 1000 if full (water cauldron level 3), 0 if empty; other levels fail the test. */
+    private static int water(GameTestHelper helper, BlockPos pos) {
+        net.minecraft.world.level.block.state.BlockState state = helper.getBlockState(pos);
+        if (state.is(Blocks.CAULDRON)) {
+            return 0;
+        }
+        if (state.is(Blocks.WATER_CAULDRON) && state.getValue(LayeredCauldronBlock.LEVEL) == 3) {
+            return 1000;
+        }
+        throw new IllegalStateException("Unexpected cauldron at " + pos + ": " + state);
     }
 
     @GameTest(template = EMPTY, timeoutTicks = 200)
@@ -125,8 +149,9 @@ public final class HandlerFailureTests {
     }
 
     /**
-     * Steps 186 / 190: a destination that takes half of what it promised, next to a source that won't take fluid back.
-     * The other half goes to a destination that takes fluids first; one switched off for fluids gets nothing then.
+     * Steps 186 / 190, redone for 26.1: a destination that takes half of what it is offered, next to a source that
+     * won't take fluid back. The rest goes to a destination that takes fluids; one switched off for fluids gets
+     * nothing.
      */
     @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void fluidPutBackPrefersAcceptingDestination(GameTestHelper helper) {
@@ -134,8 +159,9 @@ public final class HandlerFailureTests {
     }
 
     /**
-     * Step 190: the same with only a switched-off destination left: the other half goes in there rather than being
-     * lost (step 186 had dropped it; before 186 it went there too).
+     * Step 190, redone for 26.1: the same with only a switched-off destination left. On 1.21.1 the rest went in
+     * there so it wasn't lost; on 26.1 it stays in the source until the half-taker takes it, so the switched-off
+     * destination still gets nothing and no water is lost.
      */
     @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void fluidPutBackNeverDeletes(GameTestHelper helper) {
@@ -183,14 +209,12 @@ public final class HandlerFailureTests {
                 1 << Direction.WEST.get3DDataValue());
         helper.succeedWhen(() -> {
             helper.assertTrue(taker.getFluidAmount() > 0, "Setup: the half-taker never got anything");
-            helper.assertTrue(taker.halved > 0, "Setup: the half-taker never took less than it promised");
+            helper.assertTrue(taker.halved > 0, "Setup: the half-taker never took less than it was offered");
             helper.assertTrue(giver.getFluidAmount() == 0, "Setup: the source still has " + giver.getFluidAmount());
             int total = taker.getFluidAmount() + offTank.getFluidAmount() + goodTank.getFluidAmount();
             helper.assertTrue(total == 1_000, "Water lost or made: " + total + " mB (should be 1000)");
-            if (withAccepting) {
-                helper.assertTrue(offTank.getFluidAmount() == 0,
-                        "The switched-off destination got " + offTank.getFluidAmount() + " mB with another one free");
-            }
+            helper.assertTrue(offTank.getFluidAmount() == 0,
+                    "The switched-off destination got " + offTank.getFluidAmount() + " mB");
             FluidTestHandlers.remove(source);
             FluidTestHandlers.remove(half);
             FluidTestHandlers.remove(off);

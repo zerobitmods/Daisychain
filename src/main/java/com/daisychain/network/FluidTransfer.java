@@ -1,6 +1,5 @@
 package com.daisychain.network;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.Distribution;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
@@ -9,8 +8,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -18,9 +18,10 @@ import java.util.List;
 
 /**
  * Moves fluid from one pulling side to the network's destinations (step 26).
- * Every move is: simulate drain, simulate fill, real drain of what the destination accepted, real fill of exactly
- * what was drained. Anything a destination refuses after promising to take it goes back to the source, then to the
- * other destinations. Fluid is never created here.
+ * 26.1 port (step P9): on NeoForge 26.1's fluid handlers directly. Every move is one transaction: fill the
+ * destination, drain exactly that much of the same fluid from the source, commit only if both match; anything else
+ * is rolled back, so no fluid is ever "in hand" and nothing needs putting back. (1.21.1: simulate, real drain, real
+ * fill, put back what the destination didn't take.) Fluid is never created here.
  * Same order rules as items: highest priority first; Nearest / Farthest / Round robin within a priority.
  * Filters (step 27): the pull side's filter decides which fluids leave the source; a destination's insert filter
  * decides what it accepts.
@@ -37,8 +38,6 @@ final class FluidTransfer {
     private static final long NO_LIMIT = Long.MAX_VALUE;
     /** roomFor result: the destination has more tanks than may be counted, so it is skipped. */
     private static final long CANT_COUNT = Long.MIN_VALUE;
-
-    private static boolean warnedAboutLeftover;
 
     private FluidTransfer() {
     }
@@ -62,11 +61,11 @@ final class FluidTransfer {
         if (destinations.isEmpty() || tierAmount <= 0) {
             return 0;
         }
-        IFluidHandler source = extractor.fluidSource(level, side);
+        ResourceHandler<FluidResource> source = extractor.fluidSource(level, side);
         if (source == null) {
             return 0;
         }
-        int allTanks = source.getTanks();
+        int allTanks = source.size();
         int tanks = Math.min(allTanks, maxTanks);
         extractor.calls++;
         BlockPos sourcePos = extractor.pos.relative(side);
@@ -87,7 +86,7 @@ final class FluidTransfer {
         int sideLeft = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
         int moved = 0;
         for (int tank = 0; tank < tanks && tierLeft > 0 && extractor.calls < maxCalls; tank++) {
-            FluidStack inTank = source.getFluidInTank(tank);
+            FluidStack inTank = inTank(source, tank);
             extractor.calls++;
             if (inTank.isEmpty() || (filter != null && !filter.testFluid(inTank, deny))) {
                 continue;
@@ -123,14 +122,17 @@ final class FluidTransfer {
             if (limit <= 0) {
                 continue; // batch used up for this fluid, or nothing above "keep"
             }
-            FluidStack offer = source.drain(inTank.copyWithAmount(limit), FluidAction.SIMULATE);
+            // 26.1 (step P9): what 1.21.1's simulated drain answered: a take of this fluid that is rolled back.
+            FluidResource resource = FluidResource.of(inTank);
+            int given;
+            try (Transaction trial = Transaction.openRoot()) {
+                given = source.extract(resource, limit, trial);
+            }
             extractor.calls++;
-            if (offer.isEmpty() || !FluidStack.isSameFluidSameComponents(offer, inTank)) {
+            if (given <= 0) {
                 continue;
             }
-            if (offer.getAmount() > limit) {
-                offer = offer.copyWithAmount(limit); // step 195: a source offering more than asked can't pass the limit
-            }
+            FluidStack offer = inTank.copyWithAmount(Math.min(given, limit)); // step 195: never past the limit
             int sent = distribution == Distribution.ROUND_ROBIN
                     ? splitRoundRobin(level, extractor, sideIndex, source, offer, destinations, sourcePos,
                             allowSelfFeed, fluidFill, maxCounted, maxCalls)
@@ -171,8 +173,8 @@ final class FluidTransfer {
      * mB of this fluid (any data) the source may still give without going below "keep". Counts the source once per
      * fluid per transfer (each tank looked at is one call). Too many tanks to count: 0 (left alone, never over-pulled).
      */
-    private static long spareAboveKeep(Extractor extractor, IFluidHandler source, int tanks, Fluid fluid, int keep,
-                                       int maxCounted) {
+    private static long spareAboveKeep(Extractor extractor, ResourceHandler<FluidResource> source, int tanks, Fluid fluid,
+                                       int keep, int maxCounted) {
         for (int i = 0; i < extractor.countFluidSize; i++) {
             if (extractor.countFluids[i] == fluid) {
                 return extractor.countFluidTotals[i] - keep;
@@ -181,13 +183,7 @@ final class FluidTransfer {
         if (tanks > maxCounted) {
             return 0;
         }
-        long total = 0;
-        for (int i = 0; i < tanks; i++) {
-            FluidStack inTank = source.getFluidInTank(i);
-            if (!inTank.isEmpty() && inTank.getFluid() == fluid) {
-                total += inTank.getAmount();
-            }
-        }
+        long total = amountOf(source, tanks, fluid);
         extractor.calls += tanks;
         if (extractor.countFluidSize < extractor.countFluids.length) {
             extractor.countFluids[extractor.countFluidSize] = fluid;
@@ -195,6 +191,24 @@ final class FluidTransfer {
             extractor.countFluidSize++;
         }
         return total - keep;
+    }
+
+    /** mB of this fluid (any data) in the handler's first tanks: one look per tank, counted by the callers. */
+    private static long amountOf(ResourceHandler<FluidResource> handler, int tanks, Fluid fluid) {
+        long total = 0;
+        for (int i = 0; i < tanks; i++) {
+            FluidResource resource = handler.getResource(i);
+            if (!resource.isEmpty() && resource.getFluid() == fluid) {
+                total += handler.getAmountAsLong(i);
+            }
+        }
+        return total;
+    }
+
+    /** 26.1 (step P9): what 1.21.1's getFluidInTank answered (a copy). */
+    private static FluidStack inTank(ResourceHandler<FluidResource> handler, int tank) {
+        FluidResource resource = handler.getResource(tank);
+        return resource.isEmpty() ? FluidStack.EMPTY : resource.toStack(handler.getAmountAsInt(tank));
     }
 
     /** Keeps the counted source total right after fluid really left it. */
@@ -212,7 +226,7 @@ final class FluidTransfer {
      * 0 = off) and the destination's own Max stock (0 = off). NO_LIMIT if neither is set; 0 or less when full;
      * CANT_COUNT when it has too many tanks to count. Remembers on the destination whether its Max stock had to skip it.
      */
-    private static long roomFor(Extractor extractor, PipeNetwork.Endpoint destination, IFluidHandler target,
+    private static long roomFor(Extractor extractor, PipeNetwork.Endpoint destination, ResourceHandler<FluidResource> target,
                                 FluidStack offer, int fill, int maxCounted) {
         int stock = destination.maxStockForFluid(offer);
         int limit;
@@ -233,25 +247,20 @@ final class FluidTransfer {
     }
 
     /** limit minus what the destination already holds of this fluid (any data), counted once per transfer. */
-    private static long roomBelow(Extractor extractor, IFluidHandler target, Fluid fluid, int limit, int maxCounted) {
+    private static long roomBelow(Extractor extractor, ResourceHandler<FluidResource> target, Fluid fluid, int limit,
+                                  int maxCounted) {
         extractor.fillChecked = true;
         for (int i = 0; i < extractor.fluidFillSize; i++) {
             if (extractor.fluidFillTargets[i] == target && extractor.fluidFillFluids[i] == fluid) {
                 return limit - extractor.fluidFillTotals[i];
             }
         }
-        int tanks = target.getTanks();
+        int tanks = target.size();
         if (tanks > maxCounted) {
             extractor.fillSkipped = true;
             return CANT_COUNT;
         }
-        long total = 0;
-        for (int i = 0; i < tanks; i++) {
-            FluidStack inTank = target.getFluidInTank(i);
-            if (!inTank.isEmpty() && inTank.getFluid() == fluid) {
-                total += inTank.getAmount();
-            }
-        }
+        long total = amountOf(target, tanks, fluid);
         extractor.calls += tanks + 1;
         if (extractor.fluidFillSize < extractor.fluidFillTargets.length) {
             extractor.fluidFillTargets[extractor.fluidFillSize] = target;
@@ -263,7 +272,8 @@ final class FluidTransfer {
     }
 
     /** Keeps the counted destination total right after fluid really went in. */
-    private static void addedToTarget(Extractor extractor, IFluidHandler target, Fluid fluid, int amount) {
+    private static void addedToTarget(Extractor extractor, ResourceHandler<FluidResource> target, Fluid fluid,
+                                      int amount) {
         for (int i = 0; i < extractor.fluidFillSize; i++) {
             if (extractor.fluidFillTargets[i] == target && extractor.fluidFillFluids[i] == fluid) {
                 extractor.fluidFillTotals[i] += amount;
@@ -275,14 +285,15 @@ final class FluidTransfer {
     // ---------------------------------------------------------------- sending
 
     /** Nearest / farthest first: fill destinations in order until the offer is used up. Returns mB moved. */
-    private static int sendInOrder(ServerLevel level, Extractor extractor, IFluidHandler source, FluidStack offer,
+    private static int sendInOrder(ServerLevel level, Extractor extractor, ResourceHandler<FluidResource> source,
+                                   FluidStack offer,
                                    List<PipeNetwork.Endpoint> ordered, BlockPos sourcePos, boolean allowSelfFeed,
                                    int fill, int maxCounted, int maxCalls) {
         int remaining = offer.getAmount();
         int moved = 0;
         for (int i = 0; i < ordered.size() && remaining > 0 && extractor.calls < maxCalls; i++) {
             PipeNetwork.Endpoint destination = ordered.get(i);
-            IFluidHandler target = usableTarget(level, destination, sourcePos, allowSelfFeed, offer);
+            ResourceHandler<FluidResource> target = usableTarget(level, destination, sourcePos, allowSelfFeed, offer);
             if (target == null) {
                 continue;
             }
@@ -294,7 +305,7 @@ final class FluidTransfer {
                 }
                 want = (int) Math.min(want, room);
             }
-            int result = tryMove(level, extractor, source, offer.copyWithAmount(want), target, destination, ordered);
+            int result = tryMove(level, extractor, source, offer, want, target, destination);
             if (result < 0) {
                 break; // the source no longer has it
             }
@@ -312,7 +323,8 @@ final class FluidTransfer {
      * (starting at the remembered position, remainder +1 each in turn); what they can't take goes to the next pass and
      * then to the next priority. Fill / Max stock cap each share. Returns mB moved.
      */
-    private static int splitRoundRobin(ServerLevel level, Extractor extractor, int sideIndex, IFluidHandler source,
+    private static int splitRoundRobin(ServerLevel level, Extractor extractor, int sideIndex,
+                                       ResourceHandler<FluidResource> source,
                                        FluidStack offer, List<PipeNetwork.Endpoint> destinations, BlockPos sourcePos,
                                        boolean allowSelfFeed, int fill, int maxCounted, int maxCalls) {
         int count = destinations.size();
@@ -356,7 +368,7 @@ final class FluidTransfer {
                     if (share <= 0) {
                         continue;
                     }
-                    IFluidHandler target = destination.fluidHandler(level);
+                    ResourceHandler<FluidResource> target = destination.fluidHandler(level);
                     if (target == null) {
                         continue;
                     }
@@ -367,8 +379,7 @@ final class FluidTransfer {
                         }
                         share = (int) Math.min(share, room);
                     }
-                    int result = tryMove(level, extractor, source, offer.copyWithAmount(share), target, destination,
-                            destinations);
+                    int result = tryMove(level, extractor, source, offer, share, target, destination);
                     if (result < 0) {
                         sourceEmpty = true;
                         break;
@@ -392,7 +403,7 @@ final class FluidTransfer {
     }
 
     @Nullable
-    private static IFluidHandler usableTarget(ServerLevel level, PipeNetwork.Endpoint destination, BlockPos sourcePos,
+    private static ResourceHandler<FluidResource> usableTarget(ServerLevel level, PipeNetwork.Endpoint destination, BlockPos sourcePos,
                                               boolean allowSelfFeed, FluidStack offer) {
         if ((!allowSelfFeed && destination.targetPos().equals(sourcePos)) || !destination.acceptsFluid(offer)) {
             return null;
@@ -401,87 +412,52 @@ final class FluidTransfer {
     }
 
     /**
-     * One safe move of up to want.getAmount() mB into target. Returns mB that ended up in the target, 0 if it takes
-     * none, or -1 if the source no longer has the fluid. Step 185: if the target's handler throws, any fluid already
-     * drained is put back, the destination is left alone for a while (HandlerFailures) and this answers 0.
+     * One safe move of up to want mB of offer's fluid into target. Returns mB that ended up in the target, 0 if it takes
+     * none, or -1 if the source no longer has the fluid.
+     * <p>
+     * 26.1 port (step P9): one transaction: fill the target, drain exactly that much of the same fluid from the source,
+     * commit only if both match. If the source has less than the target took, the move is rolled back and tried once
+     * more with what the source has. Anything else rolls back: nothing moved, nothing to put back (1.21.1 put fluid
+     * back into the source, then into other destinations: steps 186 / 190). A 26.1 source is told which fluid to give
+     * (step 195). A target that throws while filling is rolled back and left alone a while (step 185); one whose commit
+     * callback throws has already taken the fluid (NeoForge applies a committed change first): counted as moved, left
+     * alone a while. Calls: one per fill and one per drain.
      */
-    private static int tryMove(ServerLevel level, Extractor extractor, IFluidHandler source, FluidStack want,
-                               IFluidHandler target, PipeNetwork.Endpoint destination,
-                               List<PipeNetwork.Endpoint> others) {
-        int accepted;
-        try {
-            accepted = target.fill(want, FluidAction.SIMULATE);
-        } catch (RuntimeException e) {
-            HandlerFailures.destination(level, destination, "fluid", e);
-            return 0;
-        }
-        extractor.calls++;
-        if (accepted <= 0) {
-            return 0;
-        }
-        FluidStack drained = source.drain(want.copyWithAmount(Math.min(accepted, want.getAmount())), FluidAction.EXECUTE);
-        extractor.calls++;
-        if (drained.isEmpty()) {
-            return -1;
-        }
-        if (!FluidStack.isSameFluidSameComponents(drained, want)) {
-            // Step 195: the source gave another fluid than it offered: it goes back, the filters never checked it.
-            putBack(extractor, source, drained, target, others);
-            return -1;
-        }
-        int filled;
-        try {
-            filled = target.fill(drained.copy(), FluidAction.EXECUTE);
-        } catch (RuntimeException e) {
-            extractor.calls++;
-            HandlerFailures.destination(level, destination, "fluid", e); // first, so putBack skips it
-            putBack(extractor, source, drained, target, others);
-            return 0;
-        }
-        extractor.calls++;
-        if (filled >= drained.getAmount()) {
-            return drained.getAmount();
-        }
-        // The destination took less than it promised: put the rest back where it came from (or somewhere else).
-        putBack(extractor, source, drained.copyWithAmount(drained.getAmount() - Math.max(0, filled)), target, others);
-        return Math.max(0, filled);
-    }
-
-    /**
-     * Returns fluid that was drained but not accepted: first into the source, then into any other destination.
-     * Only a source and every destination refusing fluid they just offered or promised could leave some over; that is
-     * logged (fluid can't be dropped as an item).
-     */
-    private static void putBack(Extractor extractor, IFluidHandler source, FluidStack rest, IFluidHandler failed,
-                                List<PipeNetwork.Endpoint> others) {
-        // Step 186: clamped (a handler answering more than it was given can't grow what is left). Step 190: first into
-        // destinations that take this fluid; only if some is still left, into the others (switched off, redstone-
-        // blocked or filtered against it) rather than lose it. Never back through the source or the failed one.
-        rest.shrink(Math.max(0, Math.min(rest.getAmount(), source.fill(rest.copy(), FluidAction.EXECUTE))));
-        extractor.calls++;
-        if (rest.isEmpty()) {
-            return;
-        }
-        if (extractor.data != null && extractor.data.getLevel() instanceof ServerLevel level) {
-            for (int pass = 0; pass < 2 && !rest.isEmpty(); pass++) {
-                for (int i = 0; i < others.size() && !rest.isEmpty(); i++) {
-                    if (others.get(i).acceptsFluid(rest) != (pass == 0)) {
-                        continue; // pass 0: the ones that take it; pass 1: the rest, as a last resort
-                    }
-                    IFluidHandler other = others.get(i).fluidHandler(level);
-                    if (other != null && other != failed && other != source) {
-                        rest.shrink(Math.max(0, Math.min(rest.getAmount(),
-                                other.fill(rest.copy(), FluidAction.EXECUTE))));
-                        extractor.calls++;
-                    }
+    private static int tryMove(ServerLevel level, Extractor extractor, ResourceHandler<FluidResource> source,
+                               FluidStack offer, int want, ResourceHandler<FluidResource> target,
+                               PipeNetwork.Endpoint destination) {
+        FluidResource resource = FluidResource.of(offer);
+        for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
+            try (Transaction move = Transaction.openRoot()) {
+                int filled;
+                try {
+                    filled = Math.min(want, target.insert(resource, want, move));
+                } catch (RuntimeException e) {
+                    HandlerFailures.destination(level, destination, "fluid", e); // step 185: rolled back
+                    return 0;
                 }
+                extractor.calls++;
+                if (filled <= 0) {
+                    return 0;
+                }
+                int drained = source.extract(resource, filled, move);
+                extractor.calls++;
+                if (drained != filled) {
+                    if (drained <= 0) {
+                        return -1; // the source no longer has it (rolled back)
+                    }
+                    want = Math.min(want, drained); // the source has less now: roll back, move only that much
+                    continue;
+                }
+                try {
+                    move.commit();
+                } catch (RuntimeException e) {
+                    // The change is already applied: the fluid is in the destination. Leave it alone a while.
+                    HandlerFailures.destination(level, destination, "fluid", e);
+                }
+                return filled;
             }
         }
-        if (!rest.isEmpty() && !warnedAboutLeftover) {
-            warnedAboutLeftover = true;
-            Daisychain.LOGGER.warn("Fluid handlers near {} refused {} mB of {} they had offered or accepted in "
-                    + "simulation; nothing would take it back.", extractor.pos, rest.getAmount(),
-                    rest.getHoverName().getString());
-        }
+        return -1;
     }
 }

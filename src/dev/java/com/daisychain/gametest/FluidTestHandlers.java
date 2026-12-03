@@ -9,7 +9,6 @@ import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler;
@@ -74,28 +73,20 @@ public final class FluidTestHandlers {
     }
 
     /**
-     * Promises to take everything (simulation) and really takes only half. 26.1: a simulation is a transaction that is
-     * rolled back, which a handler can't tell from a real move, so this takes everything the first time it is asked in
-     * a tick (the pipes' look before moving) and half every later time in that tick (the real fill, and any put-back).
-     * The 1.21.1 pipes still ask that way through NeoForge's legacy wrapper; the transfer rewrite asks once, in one
-     * transaction, and this tank must be rethought then.
+     * Takes half of every insert, rounded up. On 26.1 one insert is the whole move, so this is a destination that
+     * takes less than it is offered; the rest has to stay in the source or go somewhere that takes it.
      */
     static final class TakesHalf extends Tank {
-        private long askedTick = -1;
-        /** How often it took only half (the put-back case the tests are about). */
+        /** How often it took less than it was offered. */
         int halved;
 
         @Override
         public int insert(int index, FluidResource resource, int amount, TransactionContext transaction) {
-            long tick = ServerLifecycleHooks.getCurrentServer().getTickCount();
-            if (tick != askedTick) {
-                askedTick = tick;
-                return super.insert(index, resource, amount, transaction);
-            }
-            if (amount > 1) {
+            int half = (amount + 1) / 2;
+            if (half < amount) {
                 halved++;
             }
-            return super.insert(index, resource, amount / 2, transaction);
+            return super.insert(index, resource, half, transaction);
         }
     }
 }

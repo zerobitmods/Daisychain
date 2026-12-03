@@ -1,6 +1,5 @@
 package com.daisychain.network;
 
-import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.transfer.energy.EnergyHandler;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
@@ -10,43 +9,13 @@ import net.neoforged.neoforge.transfer.transaction.TransactionContext;
  * its base face) can sit on a pipe. The pipe then feeds that block through its normal insert side. One shared
  * instance, so other mods asking or pushing into it cost no work and no allocation.
  */
-public final class NoEnergy implements IEnergyStorage, EnergyHandler {
+public final class NoEnergy implements EnergyHandler {
     public static final NoEnergy INSTANCE = new NoEnergy();
 
     private NoEnergy() {
     }
 
-    @Override
-    public int receiveEnergy(int maxReceive, boolean simulate) {
-        return 0;
-    }
-
-    @Override
-    public int extractEnergy(int maxExtract, boolean simulate) {
-        return 0;
-    }
-
-    @Override
-    public int getEnergyStored() {
-        return 0;
-    }
-
-    @Override
-    public int getMaxEnergyStored() {
-        return 0;
-    }
-
-    @Override
-    public boolean canExtract() {
-        return false;
-    }
-
-    @Override
-    public boolean canReceive() {
-        return false;
-    }
-
-    // 26.1 port: the same nothing, as a NeoForge 26.1 EnergyHandler.
+    // 26.1 port: a NeoForge 26.1 EnergyHandler (step P9: the 1.21.1 IEnergyStorage view is gone).
     @Override
     public long getAmountAsLong() {
         return 0;

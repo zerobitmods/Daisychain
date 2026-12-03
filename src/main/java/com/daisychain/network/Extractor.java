@@ -19,8 +19,6 @@ import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
-import net.neoforged.neoforge.energy.IEnergyStorage;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 import javax.annotation.Nullable;
 
@@ -125,7 +123,8 @@ final class Extractor {
     final Fluid[] countFluids = new Fluid[16];
     final long[] countFluidTotals = new long[16];
     int countFluidSize;
-    final IFluidHandler[] fluidFillTargets = new IFluidHandler[16];
+    @SuppressWarnings("unchecked")
+    final ResourceHandler<FluidResource>[] fluidFillTargets = new ResourceHandler[16];
     final Fluid[] fluidFillFluids = new Fluid[16];
     final long[] fluidFillTotals = new long[16];
     int fluidFillSize;
@@ -241,10 +240,8 @@ final class Extractor {
     final int[] slotCursor = new int[6];
     @SuppressWarnings("unchecked")
     private final BlockCapabilityCache<ResourceHandler<FluidResource>, Direction>[] fluidSourceCaches = new BlockCapabilityCache[6];
-    private final LegacyWrap<ResourceHandler<FluidResource>, IFluidHandler>[] fluidSourceWraps = newWraps();
     @SuppressWarnings("unchecked")
     private final BlockCapabilityCache<EnergyHandler, Direction>[] energySourceCaches = new BlockCapabilityCache[6];
-    private final LegacyWrap<EnergyHandler, IEnergyStorage>[] energySourceWraps = newWraps();
     /** Step 172: chemical handler caches per side (opaque, from compat.Chemicals.newCache). */
     private final Object[] chemicalSourceCaches = new Object[6];
 
@@ -258,15 +255,6 @@ final class Extractor {
      * the pipe runs (NetworkManager.runExtractor).
      */
     final long chunkKey;
-
-    @SuppressWarnings("unchecked")
-    private static <R, W> LegacyWrap<R, W>[] newWraps() {
-        LegacyWrap<R, W>[] wraps = new LegacyWrap[6];
-        for (int i = 0; i < wraps.length; i++) {
-            wraps[i] = new LegacyWrap<>();
-        }
-        return wraps;
-    }
 
     Extractor(BlockPos pos) {
         this.pos = pos;
@@ -308,7 +296,7 @@ final class Extractor {
 
     /** The fluid handler of the block on this side (fluid pipes), cached. Null if it has none or isn't loaded. */
     @Nullable
-    IFluidHandler fluidSource(ServerLevel level, Direction side) {
+    ResourceHandler<FluidResource> fluidSource(ServerLevel level, Direction side) {
         if (!neighborLoaded(level, side)) {
             return null;
         }
@@ -319,7 +307,7 @@ final class Extractor {
                     side.getOpposite(), this::isRegistered, this::wakeIdleSides);
             fluidSourceCaches[i] = cache;
         }
-        return fluidSourceWraps[i].of(cache.getCapability(), IFluidHandler::of);
+        return cache.getCapability(); // 26.1 step P9: used directly, no legacy view
     }
 
     /**
@@ -346,7 +334,7 @@ final class Extractor {
 
     /** The energy storage of the block on this side (energy pipes), cached. Null if it has none or isn't loaded. */
     @Nullable
-    IEnergyStorage energySource(ServerLevel level, Direction side) {
+    EnergyHandler energySource(ServerLevel level, Direction side) {
         if (!neighborLoaded(level, side)) {
             return null;
         }
@@ -357,7 +345,7 @@ final class Extractor {
                     side.getOpposite(), this::isRegistered, this::wakeIdleSides);
             energySourceCaches[i] = cache;
         }
-        return energySourceWraps[i].of(cache.getCapability(), IEnergyStorage::of);
+        return cache.getCapability(); // 26.1 step P9: used directly, no legacy view
     }
 
     /** Caches stop reporting once this pipe no longer has pulling sides (removed from the manager). */

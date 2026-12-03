@@ -407,15 +407,9 @@ public final class NetworkManager {
      * by the side's own rules and speed, shared with what the side pulls; the pipe keeps none, so whatever isn't
      * taken stays in the pushing block. Called from other mods' code, outside our tick (not counted in the tick budget,
      * bounded by the side's speed and max_handler_calls_per_transfer). Returns the FE taken.
+     * 26.1 (step P9): moves inside transaction (see the public receivePushedEnergy).
      */
-    public int receivePushedEnergy(BlockPos pos, Direction side, int maxReceive, boolean simulate) {
-        if (maxReceive <= 0) {
-            return 0;
-        }
-        Extractor extractor = pushTarget(pos, side);
-        if (extractor == null) {
-            return 0;
-        }
+    private int pushInto(Extractor extractor, Direction side, int maxReceive, TransactionContext transaction) {
         PipeDataBlockEntity data = extractor.data;
         PipeNetwork network = pushNetwork(extractor);
         if (network == null || data == null || extractor.cachedState == null
@@ -441,26 +435,25 @@ public final class NetworkManager {
             moved = EnergyTransfer.push(level, extractor, side, extractor.destinations,
                     data.allowsSelfFeed(side), Math.min(maxReceive, allowance),
                     data.fillDestinationTo(side, PipeKind.ENERGY_RES),
-                    DaisychainConfig.MAX_HANDLER_CALLS_PER_TRANSFER.getAsInt(), simulate);
+                    DaisychainConfig.MAX_HANDLER_CALLS_PER_TRANSFER.getAsInt(), transaction);
         } catch (RuntimeException e) {
             HandlerFailures.side(extractor, side, e); // step 185: never into the pushing mod's code
             return 0;
         } finally {
             extractor.busy = false;
         }
-        if (!simulate && moved > 0) {
-            extractor.addEnergyUsed(s, moved);
+        if (moved > 0) {
+            extractor.addEnergyUsed(s, moved); // journaled (energyBudget): undone if the push is rolled back
             extractor.energyPushTick[s] = now;
         }
         return moved;
     }
 
     /**
-     * 26.1 port (step P6): a real push made inside another mod's transaction. The energy moves into the destinations in
-     * a transaction nested in that one (the network's targets join it through JoinedEnergy), so it counts only if the
-     * caller commits, and a rolled-back push leaves nothing behind: not in the destinations, not in the side's speed
-     * budget. Nothing waits for the commit, so nothing can be lost between the push and the commit (P5 sent the energy
-     * on at commit time, when the room could already be gone).
+     * 26.1 port (step P6, P9): a push made inside another mod's transaction. The energy moves into the destinations in
+     * transactions nested in that one, so it counts only if the caller commits, and a rolled-back push leaves nothing
+     * behind: not in the destinations, not in the side's speed budget. Nothing waits for the commit, so nothing can be
+     * lost between the push and the commit (P5 sent the energy on at commit time, when the room could already be gone).
      */
     public int receivePushedEnergy(BlockPos pos, Direction side, int maxReceive, TransactionContext transaction) {
         if (maxReceive <= 0) {
@@ -472,7 +465,7 @@ public final class NetworkManager {
         }
         extractor.energyBudget.updateSnapshots(transaction);
         try (Transaction nested = Transaction.open(transaction)) {
-            int moved = receivePushedEnergy(pos, side, maxReceive, false);
+            int moved = pushInto(extractor, side, maxReceive, nested);
             if (moved > 0) {
                 // 0 can mean a handler failed halfway; rolling back then keeps the destinations as they were.
                 nested.commit();

@@ -19,9 +19,7 @@ import net.neoforged.neoforge.transfer.energy.EnergyHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -639,7 +637,7 @@ public final class PipeNetwork {
 
         /** The target's energy storage (energy pipes), cached. Null if it has none or its chunk isn't loaded. */
         @Nullable
-        public IEnergyStorage energyHandler(ServerLevel level) {
+        public EnergyHandler energyHandler(ServerLevel level) {
             if (!targetLoaded(level) || failedUntil > level.getGameTime()) {
                 return null;
             }
@@ -648,7 +646,7 @@ public final class PipeNetwork {
                 c.energy = BlockCapabilityCache.create(Capabilities.Energy.BLOCK, level, targetPos,
                         side.getOpposite());
             }
-            return c.energyWrap.of(c.energy.getCapability(), JoinedEnergy::new); // step P5: joins an open transaction
+            return c.energy.getCapability(); // 26.1 step P9: used directly, no legacy view
         }
 
         /**
@@ -669,7 +667,7 @@ public final class PipeNetwork {
 
         /** The target's fluid handler (fluid pipes), cached. Null if it has none or its chunk isn't loaded. */
         @Nullable
-        public IFluidHandler fluidHandler(ServerLevel level) {
+        public ResourceHandler<FluidResource> fluidHandler(ServerLevel level) {
             if (!targetLoaded(level) || failedUntil > level.getGameTime()) {
                 return null;
             }
@@ -678,7 +676,7 @@ public final class PipeNetwork {
                 c.fluid = BlockCapabilityCache.create(Capabilities.Fluid.BLOCK, level, targetPos,
                         side.getOpposite());
             }
-            return c.fluidWrap.of(c.fluid.getCapability(), IFluidHandler::of);
+            return c.fluid.getCapability(); // 26.1 step P9: used directly, no legacy view
         }
     }
 
@@ -695,9 +693,6 @@ public final class PipeNetwork {
         BlockCapabilityCache<ResourceHandler<FluidResource>, Direction> fluid;
         @Nullable
         BlockCapabilityCache<EnergyHandler, Direction> energy;
-        // 26.1 port, interim: the legacy views the transfer code uses (LegacyWrap).
-        final LegacyWrap<ResourceHandler<FluidResource>, IFluidHandler> fluidWrap = new LegacyWrap<>();
-        final LegacyWrap<EnergyHandler, IEnergyStorage> energyWrap = new LegacyWrap<>();
         /** Step 172: chemical handler cache (opaque, from compat.Chemicals.newCache). */
         @Nullable
         Object chemical;

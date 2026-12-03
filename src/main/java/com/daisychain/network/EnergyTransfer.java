@@ -1,20 +1,26 @@
 package com.daisychain.network;
 
-import com.daisychain.Daisychain;
 import com.daisychain.block.PipeKind;
 import com.daisychain.config.UpgradeSpeeds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.neoforged.neoforge.energy.IEnergyStorage;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
+
+import javax.annotation.Nullable;
 
 import java.util.List;
 
 /**
  * Moves energy (FE) from one pulling side to the network's destinations (step 30). The pipe never stores energy.
- * Every move is: simulate receive, real extract of what the destination accepted, real receive of exactly what was
- * extracted. Anything a destination refuses after promising to take it goes back to the source, then to the other
- * destinations. Energy is never created here.
+ * 26.1 port (step P9): on NeoForge 26.1's EnergyHandler directly. Every move is one transaction: insert into the
+ * destination, take exactly that much out of the source, commit only if both match; anything else is rolled back, so
+ * nothing needs putting back (1.21.1: simulate, real extract, real receive, put back what wasn't taken). A push
+ * (energy another block pushes into a pull side) moves inside the pushing block's transaction. Energy is never
+ * created here.
  * Step 122: energy has one mode, an even split like Mekanism cables (Send to is ignored for energy): highest priority
  * first, and within a priority every destination gets an equal share; what one can't take is split again among the rest.
  * Amounts, in FE: Batch (max per transfer, capped by the upgrade), Keep in source (leave this much in the source),
@@ -26,8 +32,6 @@ final class EnergyTransfer {
     private static final int RESOURCE = PipeKind.ENERGY_RES;
     /** roomFor result: neither the pull side's Fill nor the destination's Max stock limits it. */
     private static final long NO_LIMIT = Long.MAX_VALUE;
-
-    private static boolean warnedAboutLeftover;
 
     private EnergyTransfer() {
     }
@@ -47,14 +51,14 @@ final class EnergyTransfer {
         if (destinations.isEmpty() || tierAmount <= 0) {
             return 0;
         }
-        IEnergyStorage source = extractor.energySource(level, side);
+        EnergyHandler source = extractor.energySource(level, side);
         if (source == null) {
             return 0;
         }
         setUpRoutes(extractor);
         int limit = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
         if (keep > 0) {
-            int stored = source.getEnergyStored();
+            int stored = source.getAmountAsInt();
             extractor.calls++;
             long spare = (long) stored - keep;
             if (spare <= 0) {
@@ -63,7 +67,10 @@ final class EnergyTransfer {
             }
             limit = (int) Math.min(limit, spare);
         }
-        int offer = Math.min(limit, source.extractEnergy(limit, true)); // step 195: never past the limit
+        int offer;
+        try (Transaction trial = Transaction.openRoot()) { // 26.1: 1.21.1's simulated extract, rolled back
+            offer = Math.min(limit, source.extract(limit, trial)); // step 195: never past the limit
+        }
         extractor.calls++;
         if (offer <= 0) {
             return 0; // empty, or the block doesn't let energy out
@@ -71,7 +78,7 @@ final class EnergyTransfer {
         extractor.sawItems = true; // the source has something to give
         BlockPos sourcePos = extractor.pos.relative(side);
         return splitEvenly(level, extractor, sideIndex, source, offer, destinations, sourcePos, allowSelfFeed, fill,
-                maxCalls);
+                maxCalls, null);
     }
 
     /** Step 84: each destination gets at most what the route to it carries in this transfer (energy pipes only). */
@@ -93,26 +100,25 @@ final class EnergyTransfer {
      * Step 109: energy a block pushes into this pull side (a Flux Point, a cable, a generator that pushes). The pipe
      * still stores nothing: the FE goes straight on to the destinations by the side's usual rules (priority, even split,
      * Fill destination to, Max stock, route speed) and whatever they don't take is refused, so it stays in the block
-     * that pushed it. amount is already capped by the side's speed. Returns the FE taken (simulate: the FE that would
-     * be taken). No allocation.
+     * that pushed it. amount is already capped by the side's speed. Returns the FE taken. No allocation.
+     * 26.1 (step P9): every move is a transaction nested in transaction (the pushing block's, or one opened for it), so
+     * it counts only if that one commits. A block that wants to know how much would be taken rolls its own back
+     * (1.21.1's simulate flag is gone).
      */
     static int push(ServerLevel level, Extractor extractor, Direction side, List<PipeNetwork.Endpoint> destinations,
-                    boolean allowSelfFeed, int amount, int fill, int maxCalls, boolean simulate) {
+                    boolean allowSelfFeed, int amount, int fill, int maxCalls, TransactionContext transaction) {
         extractor.calls = 0;
         if (destinations.isEmpty() || amount <= 0) {
             return 0;
         }
         setUpRoutes(extractor);
         BlockPos sourcePos = extractor.pos.relative(side);
-        if (simulate) {
-            return simulatePush(level, extractor, amount, destinations, sourcePos, allowSelfFeed, fill, maxCalls);
-        }
         PushSource source = extractor.pushSource;
         source.offer(amount);
         int taken;
         try {
             splitEvenly(level, extractor, side.get3DDataValue(), source, amount, destinations, sourcePos,
-                    allowSelfFeed, fill, maxCalls);
+                    allowSelfFeed, fill, maxCalls, transaction);
             taken = source.taken;
         } finally {
             source.offer(0);
@@ -120,48 +126,12 @@ final class EnergyTransfer {
         return taken;
     }
 
-    /** Step 109: how much a push of amount FE would be taken, asking each destination in simulation only. */
-    private static int simulatePush(ServerLevel level, Extractor extractor, int amount,
-                                    List<PipeNetwork.Endpoint> destinations, BlockPos sourcePos, boolean allowSelfFeed,
-                                    int fill, int maxCalls) {
-        int remaining = amount;
-        int total = 0;
-        for (int i = 0; i < destinations.size() && remaining > 0 && extractor.calls < maxCalls; i++) {
-            PipeNetwork.Endpoint destination = destinations.get(i);
-            if ((!allowSelfFeed && destination.targetPos().equals(sourcePos)) || !destination.acceptsEnergy()) {
-                continue;
-            }
-            IEnergyStorage target = destination.energyHandler(level);
-            if (target == null) {
-                continue;
-            }
-            int want = Math.min(remaining, extractor.routeCap(destination));
-            if (want <= 0) {
-                continue;
-            }
-            long room = roomFor(extractor, destination, target, fill);
-            if (room != NO_LIMIT) {
-                if (room <= 0) {
-                    continue;
-                }
-                want = (int) Math.min(want, room);
-            }
-            int accepted = Math.min(want, target.receiveEnergy(want, true));
-            extractor.calls++;
-            if (accepted > 0) {
-                total += accepted;
-                remaining -= accepted;
-            }
-        }
-        return total;
-    }
-
     /**
      * Step 109: stands in for the block that pushes energy, so a push runs through the same safe move code as a pull.
-     * "Extracting" takes from the pushed amount; "receiving" (energy a destination took back out of a promise) hands
-     * it back. taken = FE that left the pushing block.
+     * "Extracting" takes from the pushed amount. taken = FE that left the pushing block. 26.1 (step P9): journaled, so
+     * a move that is rolled back gives its amount back.
      */
-    static final class PushSource implements IEnergyStorage {
+    static final class PushSource extends SnapshotJournal<Long> implements EnergyHandler {
         private int available;
         private int taken;
 
@@ -171,19 +141,15 @@ final class EnergyTransfer {
         }
 
         @Override
-        public int receiveEnergy(int maxReceive, boolean simulate) {
-            int n = Math.max(0, Math.min(maxReceive, taken));
-            if (!simulate) {
-                taken -= n;
-                available += n;
-            }
-            return n;
+        public int insert(int amount, TransactionContext transaction) {
+            return 0;
         }
 
         @Override
-        public int extractEnergy(int maxExtract, boolean simulate) {
-            int n = Math.max(0, Math.min(maxExtract, available));
-            if (!simulate) {
+        public int extract(int amount, TransactionContext transaction) {
+            int n = Math.max(0, Math.min(amount, available));
+            if (n > 0) {
+                updateSnapshots(transaction);
                 available -= n;
                 taken += n;
             }
@@ -191,23 +157,24 @@ final class EnergyTransfer {
         }
 
         @Override
-        public int getEnergyStored() {
+        public long getAmountAsLong() {
             return available;
         }
 
         @Override
-        public int getMaxEnergyStored() {
-            return available + taken;
+        public long getCapacityAsLong() {
+            return (long) available + taken;
         }
 
         @Override
-        public boolean canExtract() {
-            return true;
+        protected Long createSnapshot() {
+            return ((long) available << 32) | (taken & 0xFFFFFFFFL);
         }
 
         @Override
-        public boolean canReceive() {
-            return false;
+        protected void revertToSnapshot(Long snapshot) {
+            available = (int) (snapshot >> 32);
+            taken = (int) (long) snapshot;
         }
     }
 
@@ -215,7 +182,7 @@ final class EnergyTransfer {
      * FE the destination may still receive: the lower of the pull side's Fill destination to (fill, 0 = off) and the
      * destination's own Max stock (0 = off), minus what it holds. NO_LIMIT if neither is set; 0 or less when full.
      */
-    private static long roomFor(Extractor extractor, PipeNetwork.Endpoint destination, IEnergyStorage target,
+    private static long roomFor(Extractor extractor, PipeNetwork.Endpoint destination, EnergyHandler target,
                                 int fill) {
         int stock = destination.maxStockForEnergy();
         int limit;
@@ -229,7 +196,7 @@ final class EnergyTransfer {
             return NO_LIMIT;
         }
         extractor.calls++;
-        return (long) limit - target.getEnergyStored();
+        return (long) limit - target.getAmountAsLong();
     }
 
     /**
@@ -237,9 +204,10 @@ final class EnergyTransfer {
      * (starting at the remembered position, remainder +1 each in turn); what they can't take goes to the next pass and
      * then to the next priority. Fill / Max stock cap each share. Returns FE moved.
      */
-    private static int splitEvenly(ServerLevel level, Extractor extractor, int sideIndex, IEnergyStorage source,
-                                       int offer, List<PipeNetwork.Endpoint> destinations, BlockPos sourcePos,
-                                       boolean allowSelfFeed, int fill, int maxCalls) {
+    private static int splitEvenly(ServerLevel level, Extractor extractor, int sideIndex, EnergyHandler source,
+                                   int offer, List<PipeNetwork.Endpoint> destinations, BlockPos sourcePos,
+                                   boolean allowSelfFeed, int fill, int maxCalls,
+                                   @Nullable TransactionContext outer) {
         int count = destinations.size();
         int remaining = offer;
         int moved = 0;
@@ -282,7 +250,7 @@ final class EnergyTransfer {
                     if (share <= 0) {
                         continue;
                     }
-                    IEnergyStorage target = destination.energyHandler(level);
+                    EnergyHandler target = destination.energyHandler(level);
                     if (target == null || target == source) {
                         continue;
                     }
@@ -293,7 +261,7 @@ final class EnergyTransfer {
                         }
                         share = (int) Math.min(share, room);
                     }
-                    int result = tryMove(level, extractor, source, share, target, destination, destinations);
+                    int result = tryMove(level, extractor, source, share, target, destination, outer);
                     if (result < 0) {
                         sourceEmpty = true;
                         break;
@@ -317,73 +285,49 @@ final class EnergyTransfer {
     /**
      * One safe move of up to want FE into target. Returns FE that ended up in the target, 0 if it takes none, or -1 if
      * the source has nothing more to give.
+     * <p>
+     * 26.1 port (step P9): one transaction (nested in outer if a push is running inside another block's transaction):
+     * insert into the target, take exactly that much from the source, commit only if both match. If the source has less
+     * than the target took, the move is rolled back and tried once more with what the source has. Nothing is ever put
+     * back (1.21.1: steps 186 / 190). A target that throws while inserting is rolled back and left alone a while (step
+     * 185); one whose commit callback throws has already taken the energy (NeoForge applies a committed change first):
+     * counted as moved, left alone a while. (Inside a push, a nested commit runs no callbacks; the pushing block's own
+     * commit runs them, outside this code: STEP-LOG-27, P6.)
      */
-    private static int tryMove(ServerLevel level, Extractor extractor, IEnergyStorage source, int want,
-                               IEnergyStorage target, PipeNetwork.Endpoint destination,
-                               List<PipeNetwork.Endpoint> others) {
-        int accepted;
-        try {
-            accepted = target.receiveEnergy(want, true);
-        } catch (RuntimeException e) {
-            HandlerFailures.destination(level, destination, "energy", e); // step 185
-            return 0;
-        }
-        extractor.calls++;
-        if (accepted <= 0) {
-            return 0;
-        }
-        int extracted = source.extractEnergy(Math.min(accepted, want), false);
-        extractor.calls++;
-        if (extracted <= 0) {
-            return -1;
-        }
-        int received;
-        try {
-            received = target.receiveEnergy(extracted, false);
-        } catch (RuntimeException e) {
-            // Step 185: give the energy back; the destination is left alone for a while.
-            extractor.calls++;
-            HandlerFailures.destination(level, destination, "energy", e);
-            putBack(level, extractor, source, extracted, target, others);
-            return 0;
-        }
-        extractor.calls++;
-        if (received >= extracted) {
-            return extracted;
-        }
-        // The destination took less than it promised: put the rest back where it came from (or somewhere else).
-        int kept = Math.max(0, received);
-        putBack(level, extractor, source, extracted - kept, target, others);
-        return kept;
-    }
-
-    /**
-     * Returns energy that was extracted but not accepted: first into the source, then into any other destination.
-     * Only a source and every destination refusing energy they just offered or promised could leave some over; that
-     * is logged once (energy can't be dropped).
-     */
-    private static void putBack(ServerLevel level, Extractor extractor, IEnergyStorage source, int rest,
-                                IEnergyStorage failed, List<PipeNetwork.Endpoint> others) {
-        rest -= Math.max(0, Math.min(rest, source.receiveEnergy(rest, false)));
-        extractor.calls++;
-        // Step 190: first into destinations that take energy; only if some is still left, into the ones switched off
-        // for energy rather than lose it.
-        for (int pass = 0; pass < 2 && rest > 0; pass++) {
-            for (int i = 0; i < others.size() && rest > 0; i++) {
-                if (others.get(i).acceptsEnergy() != (pass == 0)) {
+    private static int tryMove(ServerLevel level, Extractor extractor, EnergyHandler source, int want,
+                               EnergyHandler target, PipeNetwork.Endpoint destination,
+                               @Nullable TransactionContext outer) {
+        for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
+            try (Transaction move = Transaction.open(outer)) {
+                int accepted;
+                try {
+                    accepted = Math.min(want, target.insert(want, move));
+                } catch (RuntimeException e) {
+                    HandlerFailures.destination(level, destination, "energy", e); // step 185: rolled back
+                    return 0;
+                }
+                extractor.calls++;
+                if (accepted <= 0) {
+                    return 0;
+                }
+                int extracted = source.extract(accepted, move);
+                extractor.calls++;
+                if (extracted != accepted) {
+                    if (extracted <= 0) {
+                        return -1; // the source has nothing more to give (rolled back)
+                    }
+                    want = Math.min(want, extracted); // it has less now: roll back, move only that much
                     continue;
                 }
-                IEnergyStorage other = others.get(i).energyHandler(level);
-                if (other != null && other != failed && other != source) {
-                    rest -= Math.max(0, Math.min(rest, other.receiveEnergy(rest, false)));
-                    extractor.calls++;
+                try {
+                    move.commit();
+                } catch (RuntimeException e) {
+                    // The change is already applied: the energy is in the destination. Leave it alone a while.
+                    HandlerFailures.destination(level, destination, "energy", e);
                 }
+                return accepted;
             }
         }
-        if (rest > 0 && !warnedAboutLeftover) {
-            warnedAboutLeftover = true;
-            Daisychain.LOGGER.warn("Energy storages near {} refused {} FE they had offered or accepted in simulation; "
-                    + "nothing would take it back.", extractor.pos, rest);
-        }
+        return -1;
     }
 }
