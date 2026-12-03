@@ -85,6 +85,10 @@ public final class EnergyInput extends SnapshotJournal<Long> implements IEnergyS
         if (amount <= 0) {
             return 0;
         }
+        // PORT-TRANSFER (26.1, known broken until the energy transfer step): this simulate reaches the network's
+        // targets through NeoForge's legacy IEnergyStorage wrapper, which opens a root transaction; NeoForge refuses that
+        // while the caller's transaction is open, so pushed energy can't be accepted yet. The energy step must test a
+        // push into a pull side from inside an open transaction.
         // Ask for this amount on top of what this transaction already reserved, so two inserts can't both claim the
         // same room.
         long reserved = pending;
