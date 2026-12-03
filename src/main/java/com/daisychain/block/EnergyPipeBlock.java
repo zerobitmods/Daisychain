@@ -147,7 +147,7 @@ public final class EnergyPipeBlock extends BasePipeBlock {
 
     /**
      * Step 169: a side that just connected to a block that gives energy but won't take any (a generator, a solar panel)
-     * starts as a pull side. Blocks that take energy (machines, batteries, energy cubes, other mods' cables) stay insert
+     * starts as a pull side (26.1: see the step P7 note below for how that is asked). Blocks that take energy (machines, batteries, energy cubes, other mods' cables) stay insert
      * sides, so the pipe never drains a battery on its own. Some generators say they can take energy too (Mekanism's, on
      * their output face): such a block counts as a generator only if it has room and still refuses 1,000 FE (asked as a
      * simulation, nothing moves). A full battery can't be told apart that way, so it stays an insert side. Step 181:
@@ -165,23 +165,31 @@ public final class EnergyPipeBlock extends BasePipeBlock {
             return true;
         }
         try {
-            // 26.1 port: asked once when a side is set up (not per tick), through NeoForge's legacy view.
-            // PORT-TRANSFER (26.1, known wrong): that view answers canExtract and canReceive with "capacity > 0"
-            // (EnergyHandlerAdapter), not with a simulated move, so most blocks look like both-way batteries here and
-            // only the "has room but refuses 1,000 FE" check below can find a generator. Found by the P4 game tests
-            // (EnergyStartTests); the fix needs a decision on empty generators (see the P4 step log).
+            // 26.1 port (step P7, option A, decided 2026-12-03): 26.1 energy handlers have no "can give / can take"
+            // flags (NeoForge's legacy view answers both with "capacity > 0"), so the block is asked by trying, in
+            // transactions that are always rolled back (nothing moves): it starts as a pull side only if it has room,
+            // gives energy right now and refuses 1,000 FE. A generator that is still empty starts as an insert side
+            // (until it is wrenched); an unlinked flux plug (gives nothing) stays insert. A full block can't be told
+            // from a full battery, so it stays insert; Mekanism's generators and flux points are in the tag above.
             net.neoforged.neoforge.transfer.energy.EnergyHandler handler =
                     level.getCapability(Capabilities.Energy.BLOCK, pos.relative(side), side.getOpposite());
-            net.neoforged.neoforge.energy.IEnergyStorage storage =
-                    handler == null ? null : net.neoforged.neoforge.energy.IEnergyStorage.of(handler);
-            if (storage == null || !storage.canExtract()) {
+            if (handler == null) {
                 return false;
             }
-            if (!storage.canReceive()) {
-                return true;
+            long capacity = handler.getCapacityAsLong();
+            if (capacity <= 0 || handler.getAmountAsLong() >= capacity) {
+                return false;
             }
-            int max = storage.getMaxEnergyStored();
-            return max > 0 && storage.getEnergyStored() < max && storage.receiveEnergy(1_000, true) == 0;
+            try (net.neoforged.neoforge.transfer.transaction.Transaction trial =
+                         net.neoforged.neoforge.transfer.transaction.Transaction.openRoot()) {
+                if (handler.extract(1_000, trial) <= 0) {
+                    return false;
+                }
+            }
+            try (net.neoforged.neoforge.transfer.transaction.Transaction trial =
+                         net.neoforged.neoforge.transfer.transaction.Transaction.openRoot()) {
+                return handler.insert(1_000, trial) == 0;
+            }
         } catch (RuntimeException e) {
             return false; // another mod's handler misbehaved: leave the side as it is
         }

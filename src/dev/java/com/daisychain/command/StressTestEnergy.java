@@ -38,9 +38,13 @@ public final class StressTestEnergy {
             return Math.max(0, amount);
         }
 
+        /**
+         * 26.1 (step P7): half full, like a running generator. A full block can't be told from a full battery on 26.1,
+         * so it wouldn't start a pull side on its own; a generator with room that gives and refuses does.
+         */
         @Override
         public long getAmountAsLong() {
-            return Integer.MAX_VALUE;
+            return Integer.MAX_VALUE / 2;
         }
 
         @Override

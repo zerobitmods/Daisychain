@@ -77,18 +77,12 @@ public final class DevGameTests {
             "not ported yet: its source showed one item and gave another, which needs a different fixture on 26.1;"
                     + " the step 195 guard is untested on 26.1 until then");
 
-    private static final String ENERGY_START = "known 26.1 bug: the start-side check reads canExtract / canReceive"
-            + " through NeoForge's legacy wrapper, which answers capacity > 0 for both";
-
     /**
      * Tests that fail on 26.1 because of a known bug in the shipped code, with the reason. They still run, but as
-     * optional tests (a failure is reported without failing the run). Each comes off this list with its fix.
+     * optional tests (a failure is reported without failing the run). Each comes off this list with its fix. Empty
+     * since P7 (the energy start-side tests).
      */
-    private static final Map<String, String> KNOWN_FAILING = Map.ofEntries(
-            Map.entry("energystarttests.generatorsidestartsaspull", ENERGY_START),
-            Map.entry("energystarttests.fluxpointstartsaspullplugdoesnt", ENERGY_START),
-            Map.entry("energystarttests.generatorplacedlaterpulls", ENERGY_START),
-            Map.entry("energystarttests.wrenchedinsertstays", ENERGY_START));
+    private static final Map<String, String> KNOWN_FAILING = Map.of();
 
     private static final String DEFAULT_BATCH = "default";
 
