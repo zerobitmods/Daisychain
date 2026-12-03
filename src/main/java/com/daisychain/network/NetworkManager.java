@@ -1,5 +1,7 @@
 package com.daisychain.network;
 
+import net.neoforged.neoforge.transfer.transaction.Transaction;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 import com.daisychain.block.EnergyPipeBlock;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
@@ -451,6 +453,32 @@ public final class NetworkManager {
             extractor.energyPushTick[s] = now;
         }
         return moved;
+    }
+
+    /**
+     * 26.1 port (step P6): a real push made inside another mod's transaction. The energy moves into the destinations in
+     * a transaction nested in that one (the network's targets join it through JoinedEnergy), so it counts only if the
+     * caller commits, and a rolled-back push leaves nothing behind: not in the destinations, not in the side's speed
+     * budget. Nothing waits for the commit, so nothing can be lost between the push and the commit (P5 sent the energy
+     * on at commit time, when the room could already be gone).
+     */
+    public int receivePushedEnergy(BlockPos pos, Direction side, int maxReceive, TransactionContext transaction) {
+        if (maxReceive <= 0) {
+            return 0;
+        }
+        Extractor extractor = pushTarget(pos, side);
+        if (extractor == null) {
+            return 0;
+        }
+        extractor.energyBudget.updateSnapshots(transaction);
+        try (Transaction nested = Transaction.open(transaction)) {
+            int moved = receivePushedEnergy(pos, side, maxReceive, false);
+            if (moved > 0) {
+                // 0 can mean a handler failed halfway; rolling back then keeps the destinations as they were.
+                nested.commit();
+            }
+            return moved;
+        }
     }
 
     /** Step 109: true if this pull side takes pushed energy right now (asked by pushing blocks before they push). */

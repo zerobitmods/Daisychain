@@ -3,10 +3,8 @@ package com.daisychain.network;
 import com.daisychain.block.PipeDataBlockEntity;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import com.google.common.primitives.Ints;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.transfer.energy.EnergyHandler;
-import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 /**
@@ -15,16 +13,13 @@ import net.neoforged.neoforge.transfer.transaction.TransactionContext;
  * in goes straight on through NetworkManager.receivePushedEnergy, and nothing can be taken out (pipes never give
  * energy back to the block they pull from). One per pull side, made when another block first asks for it.
  * <p>
- * 26.1 port (step P2, provisional until the energy transfer step): other mods reach it as a NeoForge 26.1
- * {@link EnergyHandler}. An insert only reserves room (the same simulated receive as before) inside the caller's
- * transaction; the energy really goes on into the network when the outermost transaction commits, and a rolled-back
- * transaction leaves nothing behind.
+ * 26.1 port (step P6, provisional until the energy transfer step): other mods reach it as a NeoForge 26.1
+ * {@link EnergyHandler}. An insert moves the energy on into the network inside the caller's transaction (see
+ * NetworkManager.receivePushedEnergy with a transaction), so it counts only if that transaction commits.
  */
-public final class EnergyInput extends SnapshotJournal<Long> implements IEnergyStorage, EnergyHandler {
+public final class EnergyInput implements IEnergyStorage, EnergyHandler {
     private final PipeDataBlockEntity pipe;
     private final Direction side;
-    /** Energy accepted inside the open transaction(s), sent on into the network when the outermost one commits. */
-    private long pending;
 
     public EnergyInput(PipeDataBlockEntity pipe, Direction side) {
         this.pipe = pipe;
@@ -82,45 +77,16 @@ public final class EnergyInput extends SnapshotJournal<Long> implements IEnergyS
 
     @Override
     public int insert(int amount, TransactionContext transaction) {
-        if (amount <= 0) {
-            return 0;
-        }
-        // 26.1 (step P5): this simulate reaches the network's targets through JoinedEnergy, which joins the caller's
-        // open transaction as a nested one (NeoForge's own legacy wrapper opened a second root transaction, which
-        // NeoForge refuses). PORT-TRANSFER: replaced by the energy transfer rewrite.
-        // Ask for this amount on top of what this transaction already reserved, so two inserts can't both claim the
-        // same room.
-        long reserved = pending;
-        int room = receiveEnergy(Ints.saturatedCast(reserved + amount), true);
-        int accepted = (int) Math.max(0, Math.min(amount, room - reserved));
-        if (accepted > 0) {
-            updateSnapshots(transaction);
-            pending += accepted;
-        }
-        return accepted;
+        // 26.1 (step P6): the real move, nested in the caller's transaction. P2 / P5 only reserved room here and sent
+        // the energy on when the transaction committed; if the same transaction had filled the targets meanwhile,
+        // that energy was lost (TransactionPushTests). PORT-TRANSFER: replaced by the energy transfer rewrite.
+        NetworkManager manager = manager();
+        return manager == null || amount <= 0 ? 0
+                : manager.receivePushedEnergy(pipe.getBlockPos(), side, amount, transaction);
     }
 
     @Override
     public int extract(int amount, TransactionContext transaction) {
         return 0;
-    }
-
-    @Override
-    protected Long createSnapshot() {
-        return pending;
-    }
-
-    @Override
-    protected void revertToSnapshot(Long snapshot) {
-        pending = snapshot;
-    }
-
-    @Override
-    protected void onRootCommit(Long originalState) {
-        long send = pending;
-        pending = 0;
-        if (send > 0) {
-            receiveEnergy(Ints.saturatedCast(send), false);
-        }
     }
 }

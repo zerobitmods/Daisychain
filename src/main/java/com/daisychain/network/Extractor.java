@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.capabilities.BlockCapabilityCache;
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.energy.EnergyHandler;
@@ -197,6 +198,31 @@ final class Extractor {
     final int[] energyUsed = new int[6];
     final long[] energyPushTick = {Long.MIN_VALUE / 2, Long.MIN_VALUE / 2, Long.MIN_VALUE / 2,
             Long.MIN_VALUE / 2, Long.MIN_VALUE / 2, Long.MIN_VALUE / 2};
+    /**
+     * 26.1 port (step P6): the three arrays above, put back when the transaction that pushed energy in is rolled back,
+     * so a cancelled push doesn't use up the side's speed.
+     */
+    final SnapshotJournal<long[]> energyBudget = new SnapshotJournal<>() {
+        @Override
+        protected long[] createSnapshot() {
+            long[] copy = new long[18];
+            for (int i = 0; i < 6; i++) {
+                copy[i] = energyWindowStart[i];
+                copy[6 + i] = energyUsed[i];
+                copy[12 + i] = energyPushTick[i];
+            }
+            return copy;
+        }
+
+        @Override
+        protected void revertToSnapshot(long[] copy) {
+            for (int i = 0; i < 6; i++) {
+                energyWindowStart[i] = copy[i];
+                energyUsed[i] = (int) copy[6 + i];
+                energyPushTick[i] = copy[12 + i];
+            }
+        }
+    };
     /**
      * Step 109: true while this pipe is moving something. A block that pushes energy back into this pipe from inside
      * that move (directly or through other blocks) is refused, so the transfer state below is never used twice at once

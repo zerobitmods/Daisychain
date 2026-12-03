@@ -148,9 +148,10 @@ public final class CouncilLeftoverTests {
     public static void sourceGivingAnotherItemIsRefused(GameTestHelper helper) {
         BlockPos table = new BlockPos(1, 1, 2);
         BlockPos chest = new BlockPos(3, 1, 2);
-        // 26.1 port (step P4): parked (DevGameTests.PARKED). A 26.1 handler is told which item to give
-        // (extract(slot, resource, amount)) and only answers how many, so it can't hand over dirt for cobblestone; this
-        // source is honest. The test comes back if the transfer rewrite finds a way a 26.1 source can still do this.
+        // 26.1 port (step P4): parked (DevGameTests.PARKED), not yet ported. The pipes still read sources through
+        // NeoForge's legacy item wrapper, which looks at the slot again on the real take, so a source that shows a
+        // different item on that second look can still hand over dirt; this placeholder source is honest and proves
+        // nothing. Porting it needs a source that changes what it shows after its first look in a tick.
         net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler lying =
                 new net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler(2) {
             {

@@ -59,7 +59,8 @@ public final class DevGameTests {
             RedstonePipeTests.class,
             ReviewLeftoverTests.class,
             SlotMemoryTests.class,
-            StuckTests.class);
+            StuckTests.class,
+            TransactionPushTests.class);
 
     /** Batches that need world settings (1.21.1 set them in @BeforeBatch / @AfterBatch methods). */
     private static final Map<String, TestEnvironmentDefinition<?>> BATCH_SETTINGS = Map.of(
@@ -73,7 +74,8 @@ public final class DevGameTests {
      */
     private static final Map<String, String> PARKED = Map.of(
             "councilleftovertests.sourcegivinganotheritemisrefused",
-            "a 26.1 handler is told which item to give, so a source can't hand over another one");
+            "not ported yet: its source showed one item and gave another, which needs a different fixture on 26.1;"
+                    + " the step 195 guard is untested on 26.1 until then");
 
     private static final String ENERGY_START = "known 26.1 bug: the start-side check reads canExtract / canReceive"
             + " through NeoForge's legacy wrapper, which answers capacity > 0 for both";
