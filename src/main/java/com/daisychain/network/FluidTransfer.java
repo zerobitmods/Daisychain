@@ -10,7 +10,7 @@ import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
-import net.neoforged.neoforge.transfer.transaction.Transaction;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -122,17 +122,9 @@ final class FluidTransfer {
             if (limit <= 0) {
                 continue; // batch used up for this fluid, or nothing above "keep"
             }
-            // 26.1 (step P9): what 1.21.1's simulated drain answered: a take of this fluid that is rolled back.
-            FluidResource resource = FluidResource.of(inTank);
-            int given;
-            try (Transaction trial = Transaction.openRoot()) {
-                given = source.extract(resource, limit, trial);
-            }
-            extractor.calls++;
-            if (given <= 0) {
-                continue;
-            }
-            FluidStack offer = inTank.copyWithAmount(Math.min(given, limit)); // step 195: never past the limit
+            // Step P10: what the tank shows (P9 asked with a take that was rolled back: one more transaction per
+            // move). A source that gives less moves what it gives (tryMove retries); one that gives none ends here.
+            FluidStack offer = inTank.copyWithAmount(Math.min(inTank.getAmount(), limit)); // step 195: never past it
             int sent = distribution == Distribution.ROUND_ROBIN
                     ? splitRoundRobin(level, extractor, sideIndex, source, offer, destinations, sourcePos,
                             allowSelfFeed, fluidFill, maxCounted, maxCalls)
@@ -421,14 +413,18 @@ final class FluidTransfer {
      * back into the source, then into other destinations: steps 186 / 190). A 26.1 source is told which fluid to give
      * (step 195). A target that throws while filling is rolled back and left alone a while (step 185); one whose commit
      * callback throws has already taken the fluid (NeoForge applies a committed change first): counted as moved, left
-     * alone a while. Calls: one per fill and one per drain.
+     * alone a while. Calls: one per fill and one per drain. Step P10: the move's transaction is part of the transfer's
+     * batch (MoveBatch) and becomes final with the others when the transfer ends.
      */
     private static int tryMove(ServerLevel level, Extractor extractor, ResourceHandler<FluidResource> source,
                                FluidStack offer, int want, ResourceHandler<FluidResource> target,
                                PipeNetwork.Endpoint destination) {
         FluidResource resource = FluidResource.of(offer);
+        MoveBatch batch = MoveBatch.MOVES;
         for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
-            try (Transaction move = Transaction.openRoot()) {
+            TransactionContext move = batch.begin();
+            boolean kept = false;
+            try {
                 int filled;
                 try {
                     filled = Math.min(want, target.insert(resource, want, move));
@@ -444,18 +440,21 @@ final class FluidTransfer {
                 extractor.calls++;
                 if (drained != filled) {
                     if (drained <= 0) {
-                        return -1; // the source no longer has it (rolled back)
+                        return -1; // the source no longer has it, or won't give it (rolled back)
                     }
-                    want = Math.min(want, drained); // the source has less now: roll back, move only that much
+                    want = Math.min(want, drained); // the source gives less: roll back, move only that much
                     continue;
                 }
-                try {
-                    move.commit();
-                } catch (RuntimeException e) {
+                kept = true;
+                if (batch.keep()) {
                     // The change is already applied: the fluid is in the destination. Leave it alone a while.
-                    HandlerFailures.destination(level, destination, "fluid", e);
+                    HandlerFailures.destination(level, destination, "fluid", batch.commitError);
                 }
                 return filled;
+            } finally {
+                if (!kept) {
+                    batch.drop();
+                }
             }
         }
         return -1;

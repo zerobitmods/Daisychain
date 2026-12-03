@@ -12,6 +12,7 @@ import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.item.ItemUtil;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -124,7 +125,6 @@ final class ItemTransfer {
                 scanned++;
                 continue;
             }
-            extractor.sawItems = true;
             // Which numbers apply to this item: a matching filter entry's own, else the side's.
             int entry = overrides ? filter.entryFor(offer) : -1;
             int entryBatch = ItemFilter.UNSET;
@@ -149,6 +149,7 @@ final class ItemTransfer {
                 limit = Math.min(tierLeft, sideLeft);
             }
             if (limit <= 0) {
+                noteGives(extractor, source, slot);
                 scanned++; // this item's batch is used up for this transfer
                 continue;
             }
@@ -156,6 +157,7 @@ final class ItemTransfer {
                 // Only the items above the "keep" amount may leave.
                 int spare = spareAboveKeep(extractor, source, slots, offer.getItem(), itemKeep, maxCounted);
                 if (spare <= 0) {
+                    noteGives(extractor, source, slot);
                     scanned++;
                     continue;
                 }
@@ -170,8 +172,13 @@ final class ItemTransfer {
                             allowSelfFeed, limit, itemFill, maxCounted, maxCalls)
                     : sendInOrder(level, extractor, source, slot, offer, destinations, sourcePos,
                             allowSelfFeed, farthestFirst, limit, itemFill, maxCounted, maxCalls);
+            if (movedFromSlot > 0) {
+                extractor.sawItems = true; // the source gives (step P10: known from the move itself)
+            } else {
+                noteGives(extractor, source, slot);
+            }
             if (movedFromSlot < 0) {
-                scanned++; // the source changed under us; move on
+                scanned++; // the source changed under us, or this slot gives nothing; move on
                 continue;
             }
             if (itemKeep > 0 && movedFromSlot > 0) {
@@ -314,9 +321,12 @@ final class ItemTransfer {
     }
 
     /**
-     * 26.1 (step P8): what 1.21.1's extractItem(slot, amount, simulate = true) answered: up to amount (at most one
-     * stack, as before) of the item in the slot that the source would really give, asked in a transaction that is
-     * rolled back. Empty if it gives none. One inventory call.
+     * What the slot shows: up to amount (at most one stack, as before) of the item in it. Empty if the slot is empty.
+     * One inventory call.
+     * <p>
+     * 26.1 (step P10): a look, not a take. P8 asked with a take that was rolled back (1.21.1's simulated extract), which
+     * cost one more transaction per move. A source that gives less than it shows is handled by the move itself
+     * (tryMove retries with what it really gave); one that gives nothing moves on to the next slot, as before.
      */
     private static ItemStack offerFrom(ResourceHandler<ItemResource> source, int slot, int amount) {
         if (amount <= 0) {
@@ -326,12 +336,34 @@ final class ItemTransfer {
         if (resource.isEmpty()) {
             return ItemStack.EMPTY;
         }
-        int want = Math.min(amount, resource.getMaxStackSize());
-        int given;
-        try (Transaction trial = Transaction.openRoot()) {
-            given = source.extract(slot, resource, want, trial);
+        int shown = Math.min(Math.min(amount, resource.getMaxStackSize()), source.getAmountAsInt(slot));
+        return shown > 0 ? resource.toStack(shown) : ItemStack.EMPTY;
+    }
+
+    /**
+     * Step P10: sets extractor.sawItems if this slot (which showed an item the filter lets through, and moved nothing)
+     * really gives some. Asked only until one does, so a side whose destinations are full asks once per transfer.
+     */
+    private static void noteGives(Extractor extractor, ResourceHandler<ItemResource> source, int slot) {
+        if (!extractor.sawItems) {
+            extractor.sawItems = gives(source, slot);
+            extractor.calls++;
         }
-        return given > 0 ? resource.toStack(Math.min(given, want)) : ItemStack.EMPTY;
+    }
+
+    /**
+     * 26.1 (step P10): whether the slot really gives any of its item, asked with a take that is rolled back. Only used
+     * when nothing moved, to tell "the destinations are full" (waiting) from "nothing here will come out" (nothing to
+     * pull), as 1.21.1's simulated extract did. One inventory call.
+     */
+    private static boolean gives(ResourceHandler<ItemResource> source, int slot) {
+        ItemResource resource = source.getResource(slot);
+        if (resource.isEmpty()) {
+            return false;
+        }
+        try (Transaction trial = MoveBatch.MOVES.trial()) {
+            return source.extract(slot, resource, 1, trial) > 0;
+        }
     }
 
     /** Keeps the counted total right after items really left the source. */
@@ -555,6 +587,9 @@ final class ItemTransfer {
      * destination that throws while inserting is rolled back and left alone a while (step 185). One whose commit
      * callback throws has already taken the items (NeoForge applies every change of a committed transaction first and
      * runs every callback; the exception comes after): counted as moved, the destination is left alone a while.
+     * Step P10: the slot's transaction is part of the transfer's batch (MoveBatch): it can still be rolled back on its
+     * own, and becomes final with the others when the transfer ends. The offer is what the source slot shows; if the
+     * source gives less, the slot is asked once more for exactly that.
      * <p>
      * extractor.calls counts every handler call: each slot asked (step 113) and each take from the source (1.21.1
      * counted 3 per real move: simulated insert, real extract, real insert; now 2).
@@ -590,6 +625,7 @@ final class ItemTransfer {
         int moved = 0;
         int left = offer.getCount();
         boolean outOfCalls = false;
+        boolean retried = false;
         for (int asked = 0; asked < rounds && left > 0; asked++) {
             int s;
             long bit = 0L;
@@ -620,8 +656,11 @@ final class ItemTransfer {
                 }
             }
             int in;
-            boolean commitThrew = false;
-            try (Transaction move = Transaction.openRoot()) {
+            boolean commitThrew;
+            MoveBatch batch = MoveBatch.MOVES;
+            TransactionContext move = batch.begin();
+            boolean kept = false;
+            try {
                 try {
                     in = Math.min(left, target.insert(s, resource, left, move));
                 } catch (RuntimeException e) {
@@ -639,15 +678,26 @@ final class ItemTransfer {
                 int out = source.extract(slot, resource, in, move);
                 extractor.calls++;
                 if (out != in) {
-                    // The source no longer has what it offered (another block took some): roll back, nothing moved.
+                    // Rolled back. Step P10: the offer is what the slot shows, so a source may give less than that
+                    // (some storages hold part back): ask this slot again for exactly what it gave, once.
+                    if (out > 0 && out < in && !retried) {
+                        retried = true;
+                        left = out;
+                        asked--;
+                        continue;
+                    }
+                    // Gives nothing (or not what it just said): nothing moved, the caller moves on.
                     return moved > 0 ? moved : SOURCE_CHANGED;
                 }
-                try {
-                    move.commit();
-                } catch (RuntimeException e) {
+                commitThrew = batch.keep();
+                kept = true;
+                if (commitThrew) {
                     // The change is already applied: the items are in the destination. Leave it alone a while.
-                    HandlerFailures.destination(level, destination, "items", e);
-                    commitThrew = true;
+                    HandlerFailures.destination(level, destination, "items", batch.commitError);
+                }
+            } finally {
+                if (!kept) {
+                    batch.drop();
                 }
             }
             if (hinted) {

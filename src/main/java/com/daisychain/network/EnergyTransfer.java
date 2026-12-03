@@ -68,7 +68,9 @@ final class EnergyTransfer {
             limit = (int) Math.min(limit, spare);
         }
         int offer;
-        try (Transaction trial = Transaction.openRoot()) { // 26.1: 1.21.1's simulated extract, rolled back
+        // 26.1: 1.21.1's simulated extract, a take that is rolled back. Kept for energy (step P10 dropped it for items
+        // and fluids): many generators give less per call than they hold, which a look can't tell.
+        try (Transaction trial = MoveBatch.MOVES.trial()) {
             offer = Math.min(limit, source.extract(limit, trial)); // step 195: never past the limit
         }
         extractor.calls++;
@@ -297,6 +299,10 @@ final class EnergyTransfer {
     private static int tryMove(ServerLevel level, Extractor extractor, EnergyHandler source, int want,
                                EnergyHandler target, PipeNetwork.Endpoint destination,
                                @Nullable TransactionContext outer) {
+        if (outer == null) {
+            return tryMoveInBatch(level, extractor, source, want, target, destination);
+        }
+        // A push: nested in the pushing block's transaction (a batch may be open around it; it isn't used here).
         for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
             try (Transaction move = Transaction.open(outer)) {
                 int accepted;
@@ -319,13 +325,51 @@ final class EnergyTransfer {
                     want = Math.min(want, extracted); // it has less now: roll back, move only that much
                     continue;
                 }
+                move.commit(); // nested: no callbacks run here, they run when the pushing block commits
+                return accepted;
+            }
+        }
+        return -1;
+    }
+
+    /** Step P10: tryMove for a pull side's own transfer: the move runs in the transfer's batch (MoveBatch). */
+    private static int tryMoveInBatch(ServerLevel level, Extractor extractor, EnergyHandler source, int want,
+                                      EnergyHandler target, PipeNetwork.Endpoint destination) {
+        MoveBatch batch = MoveBatch.MOVES;
+        for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
+            TransactionContext move = batch.begin();
+            boolean kept = false;
+            try {
+                int accepted;
                 try {
-                    move.commit();
+                    accepted = Math.min(want, target.insert(want, move));
                 } catch (RuntimeException e) {
+                    HandlerFailures.destination(level, destination, "energy", e); // step 185: rolled back
+                    return 0;
+                }
+                extractor.calls++;
+                if (accepted <= 0) {
+                    return 0;
+                }
+                int extracted = source.extract(accepted, move);
+                extractor.calls++;
+                if (extracted != accepted) {
+                    if (extracted <= 0) {
+                        return -1; // the source has nothing more to give (rolled back)
+                    }
+                    want = Math.min(want, extracted); // it has less now: roll back, move only that much
+                    continue;
+                }
+                kept = true;
+                if (batch.keep()) {
                     // The change is already applied: the energy is in the destination. Leave it alone a while.
-                    HandlerFailures.destination(level, destination, "energy", e);
+                    HandlerFailures.destination(level, destination, "energy", batch.commitError);
                 }
                 return accepted;
+            } finally {
+                if (!kept) {
+                    batch.drop();
+                }
             }
         }
         return -1;

@@ -563,6 +563,24 @@ public final class DaisychainGameTests {
         helper.succeedWhen(() -> assertStatus(helper, SideStatus.NOTHING_TO_PULL));
     }
 
+    /**
+     * Step P10: a source whose only items are in a slot that never gives them, with room at the destination: Nothing to
+     * pull (as on 1.21.1), not Waiting. The pipe no longer asks a slot whether it gives before moving, so it has to
+     * find out once nothing moved.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void statusNothingToPullFromLockedSlot(GameTestHelper helper) {
+        TestInventories.Locked source = new TestInventories.Locked(1, new ItemStack(Items.STONE, 64));
+        table(helper, A, source);
+        chest(helper, B);
+        line(helper, A.east(), 3, ModBlocks.ITEM_PIPE.get());
+        pull(helper, A.east(), Direction.WEST, 0);
+        helper.succeedWhen(() -> {
+            assertStatus(helper, SideStatus.NOTHING_TO_PULL);
+            SwitchableInventory.set(helper.absolutePos(A), false);
+        });
+    }
+
     /** Pipes that lead nowhere: Nowhere to send, and the items stay put. */
     @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void statusNoDestination(GameTestHelper helper) {
@@ -616,6 +634,47 @@ public final class DaisychainGameTests {
             helper.assertTrue(ground == 0, ground + " stack(s) of items were dropped at the pipe");
             helper.assertTrue(drawer.count() == 64, "Drawer holds " + drawer.count() + " (should be 64)");
             helper.assertTrue(source.count() == 54, "Source holds " + source.count() + " (should be 54)");
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Step P10: a source that shows 64 but gives at most 63 (it keeps one back). The pipe offers what the slot shows, so
+     * the first try takes less than it put in and is rolled back; the move is tried again with what the source really
+     * gives. 63 arrive, 1 stays, nothing is lost or made.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void sourceGivingLessThanShownStillMoves(GameTestHelper helper) {
+        TestInventories.HoldsBack source = new TestInventories.HoldsBack(new ItemStack(Items.COBBLESTONE, 64));
+        table(helper, A, source);
+        chest(helper, B);
+        line(helper, A.east(), 3, ModBlocks.ITEM_PIPE.get());
+        pull(helper, A.east(), Direction.WEST, 3); // Diamond: 64 items per transfer
+        helper.runAfterDelay(40, () -> {
+            SwitchableInventory.set(helper.absolutePos(A), false);
+            helper.assertTrue(count(helper, B) == 63, "Destination got " + count(helper, B) + " (should be 63)");
+            helper.assertTrue(source.count() == 1, "Source holds " + source.count() + " (should be 1)");
+            helper.assertTrue(itemsOnGround(helper) == 0, "Items were dropped at the pipe");
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Step P10: slot 0 shows stone it never gives (a machine input), slot 1 holds dirt. The dirt moves, the stone stays.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void lockedSlotIsSkipped(GameTestHelper helper) {
+        TestInventories.Locked source = new TestInventories.Locked(1, new ItemStack(Items.STONE, 64),
+                new ItemStack(Items.DIRT, 64));
+        table(helper, A, source);
+        chest(helper, B);
+        line(helper, A.east(), 3, ModBlocks.ITEM_PIPE.get());
+        pull(helper, A.east(), Direction.WEST, 3);
+        helper.runAfterDelay(40, () -> {
+            SwitchableInventory.set(helper.absolutePos(A), false);
+            helper.assertTrue(source.count(Items.DIRT) == 0, "Source still has " + source.count(Items.DIRT) + " dirt");
+            helper.assertTrue(source.count(Items.STONE) == 64, "Source has " + source.count(Items.STONE) + " stone");
+            helper.assertTrue(count(helper, B) == 64, "Destination got " + count(helper, B) + " (should be 64 dirt)");
             helper.succeed();
         });
     }

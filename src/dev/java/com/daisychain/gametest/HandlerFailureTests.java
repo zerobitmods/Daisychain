@@ -88,6 +88,9 @@ public final class HandlerFailureTests {
             helper.assertTrue(count(helper, SOURCE) == 0, "The source still has " + count(helper, SOURCE));
             helper.assertTrue(count(helper, NORMAL) == 64 - held, "The normal chest has " + count(helper, NORMAL)
                     + ", the conduit kept " + held);
+            // Step P10: moves are committed together per transfer, so a throwing commit can't name its block at first;
+            // the side then commits move by move, which names the conduit and leaves it alone. The chest gets the rest.
+            helper.assertTrue(count(helper, NORMAL) > 0, "The conduit was never left alone: it kept all " + held);
             ThrowingHandlers.off(helper.absolutePos(THROWING));
         });
     }

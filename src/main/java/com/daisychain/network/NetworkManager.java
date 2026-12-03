@@ -969,6 +969,8 @@ public final class NetworkManager {
     private int transfer(Extractor extractor, Direction direction, int resource, int tier, PipeDataBlockEntity data,
                          int maxSlots, int maxCalls) {
         extractor.busy = true; // step 109: a push into this pipe from inside this transfer is refused
+        MoveBatch batch = MoveBatch.MOVES;
+        batch.off = extractor.batchOffUntil > level.getGameTime(); // step P10: after a batch commit threw
         try {
             LagProbe probe = lagProbe;
             if (probe == null) {
@@ -986,6 +988,14 @@ public final class NetworkManager {
             HandlerFailures.side(extractor, direction, e);
             return 0;
         } finally {
+            // Step P10: the moves of this transfer become final here (a move a throw left open is rolled back).
+            RuntimeException commitError = batch.finish();
+            if (commitError != null) {
+                // Some block's commit threw; which one isn't known here. The moves are applied (counted). This side
+                // commits each move by itself for a while, which names the block and leaves only it alone.
+                extractor.batchOffUntil = level.getGameTime() + HandlerFailures.QUARANTINE_TICKS;
+                HandlerFailures.batchCommit(extractor, direction, commitError);
+            }
             extractor.busy = false;
         }
     }

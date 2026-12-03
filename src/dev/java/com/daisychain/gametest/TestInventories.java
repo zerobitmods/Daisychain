@@ -128,6 +128,73 @@ final class TestInventories {
     }
 
     /**
+     * Step P10: shows every item it holds but always keeps one back in each slot (some storages do this), so a take of
+     * a whole shown stack gives one less. Takes nothing in.
+     */
+    static final class HoldsBack extends ItemStacksResourceHandler {
+        HoldsBack(ItemStack... contents) {
+            super(contents.length);
+            for (int i = 0; i < contents.length; i++) {
+                set(i, ItemResource.of(contents[i]), contents[i].getCount());
+            }
+        }
+
+        @Override
+        public int insert(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            return 0;
+        }
+
+        @Override
+        public int extract(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            return super.extract(index, resource, Math.min(amount, Math.max(0, getAmountAsInt(index) - 1)), transaction);
+        }
+
+        int count() {
+            int total = 0;
+            for (int i = 0; i < size(); i++) {
+                total += getAmountAsInt(i);
+            }
+            return total;
+        }
+    }
+
+    /**
+     * Step P10: slots that show their items but never give them (a machine's input slot, seen from the side), next to
+     * ordinary ones. Slot i is locked if bit i of the mask is set. Takes nothing in.
+     */
+    static final class Locked extends ItemStacksResourceHandler {
+        private final int lockedMask;
+
+        Locked(int lockedMask, ItemStack... contents) {
+            super(contents.length);
+            this.lockedMask = lockedMask;
+            for (int i = 0; i < contents.length; i++) {
+                set(i, ItemResource.of(contents[i]), contents[i].getCount());
+            }
+        }
+
+        @Override
+        public int insert(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            return 0;
+        }
+
+        @Override
+        public int extract(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            return (lockedMask & (1 << index)) != 0 ? 0 : super.extract(index, resource, amount, transaction);
+        }
+
+        int count(Item item) {
+            int total = 0;
+            for (int i = 0; i < size(); i++) {
+                if (getResource(i).is(item)) {
+                    total += getAmountAsInt(i);
+                }
+            }
+            return total;
+        }
+    }
+
+    /**
      * One slot that always shows the next stack of a queue, the way a storage network's handler shows "the next thing"
      * once a slot is emptied. Takes nothing back.
      */

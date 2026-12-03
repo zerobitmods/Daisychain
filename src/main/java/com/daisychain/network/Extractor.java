@@ -229,6 +229,11 @@ final class Extractor {
      * and nothing can loop.
      */
     boolean busy;
+    /**
+     * Step P10: until this game time, this pipe's transfers commit each move by itself instead of in one batch (a batch
+     * commit threw; see MoveBatch).
+     */
+    long batchOffUntil;
     /** Step 116: what /daisychain lag measured for this pipe so far; null when no measurement runs (almost always). */
     @Nullable
     LagProbe.Sample lag;
