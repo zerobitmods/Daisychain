@@ -7,12 +7,8 @@
     "PPP"
   ],
   "key": {
-    "P": {
-      "item": "daisychain:gold_energy_pipe"
-    },
-    "U": {
-      "item": "daisychain:diamond_upgrade"
-    }
+    "P": "daisychain:gold_energy_pipe",
+    "U": "daisychain:diamond_upgrade"
   },
   "result": {
     "id": "daisychain:diamond_energy_pipe",

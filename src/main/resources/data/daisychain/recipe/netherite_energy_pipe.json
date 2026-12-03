@@ -7,12 +7,8 @@
     "PPP"
   ],
   "key": {
-    "P": {
-      "item": "daisychain:diamond_energy_pipe"
-    },
-    "U": {
-      "item": "daisychain:netherite_upgrade"
-    }
+    "P": "daisychain:diamond_energy_pipe",
+    "U": "daisychain:netherite_upgrade"
   },
   "result": {
     "id": "daisychain:netherite_energy_pipe",

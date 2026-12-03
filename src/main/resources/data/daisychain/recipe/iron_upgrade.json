@@ -7,15 +7,9 @@
     "IRI"
   ],
   "key": {
-    "I": {
-      "tag": "c:ingots/iron"
-    },
-    "R": {
-      "tag": "c:dusts/redstone"
-    },
-    "P": {
-      "item": "daisychain:item_pipe"
-    }
+    "I": "#c:ingots/iron",
+    "R": "#c:dusts/redstone",
+    "P": "daisychain:item_pipe"
   },
   "result": {
     "id": "daisychain:iron_upgrade",

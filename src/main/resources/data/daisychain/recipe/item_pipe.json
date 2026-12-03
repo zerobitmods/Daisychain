@@ -7,15 +7,9 @@
     "III"
   ],
   "key": {
-    "I": {
-      "tag": "c:ingots/iron"
-    },
-    "G": {
-      "tag": "c:glass_blocks"
-    },
-    "R": {
-      "tag": "c:dusts/redstone"
-    }
+    "I": "#c:ingots/iron",
+    "G": "#c:glass_blocks",
+    "R": "#c:dusts/redstone"
   },
   "result": {
     "id": "daisychain:item_pipe",

@@ -6,18 +6,10 @@
     "IFE"
   ],
   "key": {
-    "D": {
-      "tag": "c:gems/diamond"
-    },
-    "I": {
-      "item": "daisychain:item_pipe"
-    },
-    "F": {
-      "item": "daisychain:fluid_pipe"
-    },
-    "E": {
-      "item": "daisychain:energy_pipe"
-    }
+    "D": "#c:gems/diamond",
+    "I": "daisychain:item_pipe",
+    "F": "daisychain:fluid_pipe",
+    "E": "daisychain:energy_pipe"
   },
   "result": {
     "id": "daisychain:universal_pipe",

@@ -7,12 +7,8 @@
     "PPP"
   ],
   "key": {
-    "P": {
-      "item": "daisychain:energy_pipe"
-    },
-    "U": {
-      "item": "daisychain:iron_upgrade"
-    }
+    "P": "daisychain:energy_pipe",
+    "U": "daisychain:iron_upgrade"
   },
   "result": {
     "id": "daisychain:iron_energy_pipe",

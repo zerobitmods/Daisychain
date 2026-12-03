@@ -161,7 +161,9 @@ neoForge {
         // applies to all the run configs above
         configureEach {
             // Step 120: runs use the dev source set's classpath, so src/dev (tests, stress tools) is in the game too.
-            sourceSet = sourceSets.dev
+            // 26.1 port (step P3), until the game-test harness is ported: src/dev doesn't compile yet, so runs use the
+            // shipped code only. Back to sourceSets.dev in the harness step.
+            sourceSet = sourceSets.main
             // Recommended logging data for a userdev environment
             // The markers can be added/remove as needed separated by commas.
             // "SCAN": For mods scan.
@@ -182,7 +184,7 @@ neoForge {
         // multi mod projects should define one per mod
         "${mod_id}" {
             sourceSet(sourceSets.main)
-            sourceSet(sourceSets.dev) // step 120: dev-only code is part of the mod in dev runs, never in the jar
+            // sourceSet(sourceSets.dev) // step 120 (26.1 port: off until src/dev compiles again, see configureEach)
         }
     }
 }

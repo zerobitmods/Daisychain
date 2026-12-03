@@ -1,8 +1,7 @@
 {
   "neoforge:conditions": [
     {
-      "type": "neoforge:mod_loaded",
-      "modid": "mekanism"
+      "type": "neoforge:never"
     }
   ],
   "type": "minecraft:crafting_shaped",
@@ -13,15 +12,9 @@
     "SSS"
   ],
   "key": {
-    "S": {
-      "tag": "c:ingots/steel"
-    },
-    "G": {
-      "tag": "c:glass_blocks"
-    },
-    "C": {
-      "tag": "c:circuits/basic"
-    }
+    "S": "#c:ingots/steel",
+    "G": "#c:glass_blocks",
+    "C": "#c:circuits/basic"
   },
   "result": {
     "id": "daisychain:gas_pipe",

@@ -7,15 +7,9 @@
     "GRG"
   ],
   "key": {
-    "G": {
-      "tag": "c:ingots/gold"
-    },
-    "R": {
-      "tag": "c:dusts/redstone"
-    },
-    "U": {
-      "item": "daisychain:iron_upgrade"
-    }
+    "G": "#c:ingots/gold",
+    "R": "#c:dusts/redstone",
+    "U": "daisychain:iron_upgrade"
   },
   "result": {
     "id": "daisychain:gold_upgrade",
