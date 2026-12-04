@@ -74,7 +74,7 @@ public final class WrenchSeeThrough {
         boolean holding = level != null && minecraft.player != null && BasePipeBlock.isHoldingWrench(minecraft.player);
         if (holding == active) {
             if (active) {
-                // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.tick(minecraft, level); // step 129c
+                WrenchCoverOverlay.tick(minecraft, level); // step 129c
             }
             return;
         }
@@ -82,15 +82,15 @@ public final class WrenchSeeThrough {
         if (level == null) {
             SEE_THROUGH_SECTIONS.clear();
             generation++;
-            // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.stop();
+            WrenchCoverOverlay.stop();
             return;
         }
         if (holding) {
             remeshCoveredPipes(minecraft, level);
-            // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.start();
-            // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.tick(minecraft, level);
+            WrenchCoverOverlay.start();
+            WrenchCoverOverlay.tick(minecraft, level);
         } else {
-            // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.stop();
+            WrenchCoverOverlay.stop();
             generation++;
             remeshRecorded(minecraft.levelRenderer);
         }
@@ -101,7 +101,7 @@ public final class WrenchSeeThrough {
         active = false;
         SEE_THROUGH_SECTIONS.clear();
         generation++;
-        // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.stop();
+        WrenchCoverOverlay.stop();
     }
 
     /** Wrench in: re-mesh every section within render distance that has a covered pipe. */

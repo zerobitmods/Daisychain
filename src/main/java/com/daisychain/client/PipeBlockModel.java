@@ -296,6 +296,10 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
      */
     static final int COVER_TINT_OFFSET = 16;
     static final int COVER_TINTS = 16;
+    /** Step 129: how opaque a cover is while a wrench is held (0-255; 102 = 40%). Drawn by WrenchCoverOverlay. */
+    static final int FADE_ALPHA = 102;
+    /** Step 135: the transparent cover's hologram while a wrench is held (half see-through, full-bright). */
+    static final int HOLOGRAM_ALPHA = 128;
     /** Step 126: a broken cover model was logged already. */
     private static volatile boolean warnedAboutCover;
 
@@ -350,7 +354,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
      * Step 135: the sides whose neighbor is a pipe wearing this same cover. Reads the neighbors' model data (safe on the
      * meshing thread). A neighbor's cover changing re-meshes this section too.
      */
-    private static int sameCoverSides(BlockAndTintGetter level, BlockPos pos, BlockState cover) {
+    static int sameCoverSides(BlockAndTintGetter level, BlockPos pos, BlockState cover) {
         BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
         int sides = 0;
         for (Direction direction : Direction.values()) {

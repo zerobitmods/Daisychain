@@ -93,7 +93,6 @@ sourceSets {
             exclude 'com/daisychain/client/FacadeMassPreview.java'
             exclude 'com/daisychain/client/PasteHighlights.java'
             exclude 'com/daisychain/client/PipeBakedModel.java'
-            exclude 'com/daisychain/client/WrenchCoverOverlay.java'
             exclude 'com/daisychain/client/WrenchGhostRenderer.java'
             exclude 'com/daisychain/compat/jade/**'
             exclude 'com/daisychain/compat/jei/**'
