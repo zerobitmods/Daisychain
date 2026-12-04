@@ -242,6 +242,9 @@ public final class PipeColourScreen extends Screen {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
         DaisyGui.panel(graphics, left, top, W, H);
         DaisyGui.text(graphics, font, DaisyGui.styled(title), left + 8, top + 8, DaisyGui.TEXT);
+        // Step 208c: next to the title; the 3D view's hint line takes its old place under the view.
+        DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.only_you")),
+                left + 8 + font.width(title) + 8, top + 8, DaisyGui.DIM);
         DaisyGui.round(graphics, left + VIEW_X, top + VIEW_Y, left + VIEW_X + VIEW_SIZE, top + VIEW_Y + VIEW_SIZE,
                 DaisyGui.SLOT_EDGE, 1);
         graphics.fill(left + VIEW_X + 1, top + VIEW_Y + 1, left + VIEW_X + VIEW_SIZE - 1, top + VIEW_Y + VIEW_SIZE - 1,
@@ -250,8 +253,10 @@ public final class PipeColourScreen extends Screen {
         swatches(graphics, true, LINE_Y, LINE_PRESETS, "screen.daisychain.colours.line");
         field(graphics, bodyHex);
         field(graphics, lineHex);
-        DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.only_you")),
-                left + 8, top + H - 28, DaisyGui.DIM);
+        if (DaisychainClientConfig.showHints()) {
+            DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.drag")),
+                    left + 8, top + H - 28, DaisyGui.FAINT);
+        }
         wheel(graphics);
         if (capped) {
             DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.capped")),
@@ -377,12 +382,6 @@ public final class PipeColourScreen extends Screen {
         buffers.endBatch();
         pose.popPose();
         graphics.disableScissor();
-        if (DaisychainClientConfig.showHints()) {
-            DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.zoom")),
-                    x0 + 4, y0 + VIEW_SIZE - 21, DaisyGui.FAINT);
-            DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.drag")),
-                    x0 + 4, y0 + VIEW_SIZE - 11, DaisyGui.FAINT);
-        }
     }
 
     @SafeVarargs
