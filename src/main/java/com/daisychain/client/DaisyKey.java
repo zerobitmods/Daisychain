@@ -1,7 +1,10 @@
 package com.daisychain.client;
 
+import net.minecraft.client.input.InputWithModifiers;
+
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
@@ -86,22 +89,25 @@ final class DaisyKey extends AbstractButton {
     }
 
     @Override
-    public void onPress() {
+    public void onPress(InputWithModifiers input) {
         onLeft.run();
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
         if (button == 1 && onRight != null && active && visible && isMouseOver(mouseX, mouseY)) {
             playDownSound(Minecraft.getInstance().getSoundManager());
             onRight.run();
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
-    protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         int x = getX();
         int y = getY();
         boolean isOn = active && on.getAsBoolean();
@@ -111,19 +117,19 @@ final class DaisyKey extends AbstractButton {
         if (icon != null) {
             String[] rows = icon.get();
             int iw = rows.length == 0 ? 0 : rows[0].length();
-            graphics.pose().pushPose();
+            graphics.pose().pushMatrix();
             DaisyGui.icon(graphics, x + (width - iw + 1) / 2, y + (height - rows.length + 1) / 2, rows,
                     !active ? DaisyGui.FAINT : isOn ? onInk : iconColor.getAsInt());
-            graphics.pose().popPose();
+            graphics.pose().popMatrix();
         } else if (label != null) {
             Minecraft minecraft = Minecraft.getInstance();
             Component text = label.get();
             // Spec: page numbers sit in 18 px keys at cap-top + 5, moved down half a pixel to center exactly.
-            graphics.pose().pushPose();
-            graphics.pose().translate(0, height % 2 == 0 ? 0.5F : 0.0F, 0);
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(0, height % 2 == 0 ? 0.5F : 0.0F);
             DaisyGui.centered(graphics, minecraft.font, text, x + left, width - left, y + (height - 7) / 2,
                     !active ? DaisyGui.FAINT : isOn ? onInk : DaisyGui.TEXT);
-            graphics.pose().popPose();
+            graphics.pose().popMatrix();
         }
         if (dot.getAsBoolean()) {
             graphics.fill(x + width - 4, y + 2, x + width - 2, y + 4, dotColor);

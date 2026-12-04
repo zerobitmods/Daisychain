@@ -1,5 +1,12 @@
 package com.daisychain.client;
 
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.client.input.InputQuirks;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import com.daisychain.compat.Chemicals;
 import com.daisychain.block.Distribution;
 import com.daisychain.block.EnergyPipeBlock;
@@ -26,7 +33,7 @@ import com.daisychain.net.SetFilterNumberPayload;
 import com.daisychain.net.UpdatePullSettingPayload;
 import com.daisychain.registry.ModDataComponents;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.EditBox;
@@ -50,7 +57,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.SimpleFluidContent;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 import org.lwjgl.glfw.GLFW;
 
@@ -121,6 +127,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private int panelX;
     private int panelY;
     private int mainHeight;
+    /** Width of the main panel plus the open drawer (26.1: stands in for the now-final imageWidth). */
+    private int boxWidth;
     private int filterRows;
     private boolean advanced;
     private NumberButton priorityButton;
@@ -265,13 +273,15 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         drawerHeight = mainHeight;
         int panelOffset = !hasFilter ? PullSideMenu.PANEL_OFFSET_NO_FILTER
                 : advanced ? PullSideMenu.PANEL_OFFSET_ADVANCED : PullSideMenu.PANEL_OFFSET_SIMPLE;
-        imageWidth = MAIN_WIDTH + (advanced || entryMode ? DRAWER_GAP + DRAWER_WIDTH : 0);
-        imageHeight = mainHeight;
+        // 26.1: imageWidth/imageHeight are final, so the panel size lives here and the screen is centered on it.
+        boxWidth = MAIN_WIDTH + (advanced || entryMode ? DRAWER_GAP + DRAWER_WIDTH : 0);
         super.init();
+        leftPos = (width - boxWidth) / 2;
+        topPos = (height - mainHeight) / 2;
         if (!advanced && entryMode) {
             // Simple view with an entry open: the main panel stays where Simple puts it and the drawer opens to its
             // right, moved left only as far as the window needs.
-            leftPos = Math.min((width - MAIN_WIDTH) / 2, width - imageWidth - 2);
+            leftPos = Math.min((width - MAIN_WIDTH) / 2, width - boxWidth - 2);
         }
         leftPos = Math.max(leftPos, 64); // room for the tabs (and the universal pipe's resource tabs) on the left
         panelX = leftPos;
@@ -561,7 +571,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             if (full != null) {
                 text.append("\n");
             }
-            String modifier = Minecraft.ON_OSX ? "Cmd" : "Ctrl";
+            String modifier = InputQuirks.ON_OSX ? "Cmd" : "Ctrl";
             // Step 174: Send every and Priority have one text for every pipe (no "_fluid" / "_energy" / "_gas" version).
             text.append(Component.translatable(helpKeyBase.equals("screen.daisychain.interval_help") || priority
                             ? helpKeyBase : helpKey(helpKeyBase)))
@@ -692,7 +702,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             return;
         }
         int next = Math.floorMod(data.getSetting(side, setting, menu.resource()) + step, valueCount);
-        PacketDistributor.sendToServer(new UpdatePullSettingPayload(pos,
+        ClientPacketDistributor.sendToServer(new UpdatePullSettingPayload(pos,
                 (byte) side.get3DDataValue(), (byte) setting, next, (byte) menu.resource()));
     }
 
@@ -869,7 +879,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private void sendNumber(int setting, int value) {
         localValue[setting] = value;
         localTicks[setting] = 20;
-        PacketDistributor.sendToServer(new UpdatePullSettingPayload(pos,
+        ClientPacketDistributor.sendToServer(new UpdatePullSettingPayload(pos,
                 (byte) side.get3DDataValue(), (byte) setting, value, (byte) menu.resource()));
         refreshLabels();
     }
@@ -971,14 +981,17 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** While typing, keys go to the box (so E, Q and number keys don't close the screen or move items). */
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.scancode();
+        int modifiers = event.modifiers();
         if (editingSetting >= 0) {
             if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
                 finishEditing(true);
             } else if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 finishEditing(false);
             } else {
-                numberEditor.keyPressed(keyCode, scanCode, modifiers);
+                numberEditor.keyPressed(event);
             }
             return true;
         }
@@ -989,30 +1002,31 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             } else if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 unfocusSearch();
             } else {
-                tagSearch.keyPressed(keyCode, scanCode, modifiers);
+                tagSearch.keyPressed(event);
             }
             return true;
         }
         if (openEntry >= 0 && minecraft != null && (keyCode == GLFW.GLFW_KEY_ESCAPE
-                || minecraft.options.keyInventory.matches(keyCode, scanCode))) {
+                || minecraft.options.keyInventory.matches(event))) {
             closeEntry(); // Esc and E go back to the settings first, like the old detail page
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     /** Typed characters go straight to the number box or the tag search while one is open. */
     @Override
-    public boolean charTyped(char codePoint, int modifiers) {
+    public boolean charTyped(CharacterEvent event) {
+        char codePoint = (char) event.codepoint();
         if (editingSetting >= 0) {
-            numberEditor.charTyped(codePoint, modifiers);
+            numberEditor.charTyped(event);
             return true;
         }
         if (searchFocused()) {
-            tagSearch.charTyped(codePoint, modifiers);
+            tagSearch.charTyped(event);
             return true;
         }
-        return super.charTyped(codePoint, modifiers);
+        return super.charTyped(event);
     }
 
     private boolean searchFocused() {
@@ -1337,19 +1351,19 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         if (overStatusDot(mouseX, mouseY) && menu.getCarried().isEmpty()) {
-            graphics.renderComponentTooltip(font, statusTooltip(), mouseX, mouseY);
+            graphics.setComponentTooltipForNextFrame(font, statusTooltip(), mouseX, mouseY);
             return;
         }
         // The empty upgrade slot explains itself (a filled one shows the upgrade's own tooltip plus its rate).
         if (!menu.upgradeParked() && hoveredSlot != null && hoveredSlot.index == 0 && !hoveredSlot.hasItem()
                 && menu.getCarried().isEmpty()) {
-            graphics.renderComponentTooltip(font, List.of(Component.translatable("screen.daisychain.upgrade_label"),
+            graphics.setComponentTooltipForNextFrame(font, List.of(Component.translatable("screen.daisychain.upgrade_label"),
                     upgradeRate(0).copy().withStyle(ChatFormatting.DARK_GRAY)), mouseX, mouseY);
         } else {
-            renderTooltip(graphics, mouseX, mouseY);
+            extractTooltip(graphics, mouseX, mouseY);
         }
     }
 
@@ -1369,7 +1383,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
      * Shift+click is the only way to remove an entry (step 20b rule; step 46 made Simple view follow it too).
      */
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
         if (editingSetting >= 0 && !numberEditor.isMouseOver(mouseX, mouseY)) {
             finishEditing(true);
             if (editingSetting >= 0) {
@@ -1379,13 +1396,13 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (searchFocused() && !tagSearch.isMouseOver(mouseX, mouseY)) {
             unfocusSearch();
         }
-        if (button == 0 && !hasShiftDown() && hoveredSlot != null
+        if (button == 0 && !event.hasShiftDown() && hoveredSlot != null
                 && PullSideMenu.isFilterSlot(hoveredSlot.index) && hoveredSlot.hasItem()
                 && menu.getCarried().isEmpty()) {
             openEntry(PullSideMenu.filterSlotOf(hoveredSlot.index));
             return true;
         }
-        boolean handled = super.mouseClicked(mouseX, mouseY, button);
+        boolean handled = super.mouseClicked(event, doubleClick);
         if (pendingEditSetting >= 0) {
             int setting = pendingEditSetting;
             NumberButton target = pendingEditButton;
@@ -1399,7 +1416,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** Clicks on the panels, the drawer and the tabs aren't "outside" (outside drops the carried item). */
     @Override
-    protected boolean hasClickedOutside(double mouseX, double mouseY, int guiLeft, int guiTop, int mouseButton) {
+    protected boolean hasClickedOutside(double mouseX, double mouseY, int guiLeft, int guiTop) {
         boolean inMain = mouseX >= panelX - 64 && mouseX < panelX + MAIN_WIDTH && mouseY >= panelY
                 && mouseY < panelY + mainHeight;
         boolean inDrawer = (advanced || openEntry >= 0) && mouseX >= panelX + MAIN_WIDTH
@@ -1461,7 +1478,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** Fluid and chemical filter entries are drawn as the fluid or chemical itself instead of the placeholder item. */
     @Override
-    protected void renderSlotContents(GuiGraphics graphics, ItemStack stack, Slot slot, @Nullable String countString) {
+    protected void renderSlotContents(GuiGraphicsExtractor graphics, ItemStack stack, Slot slot, @Nullable String countString) {
         // Step 68: a parked upgrade (insert side) does nothing here, so it's drawn with a faded copy of its icon
         // (textures/gui/parked/: half the colour, darker; step 69) and a pause badge.
         if (menu.upgradeParked() && slot.index == 0 && stack.getItem() instanceof UpgradeItem upgrade) {
@@ -1488,7 +1505,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
 
     @Override
-    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
         DaisyGui.panel(graphics, panelX, panelY, MAIN_WIDTH, mainHeight);
         if (openEntry >= 0) {
             DaisyGui.panel(graphics, drawerX(), panelY, DRAWER_WIDTH, drawerHeight);
@@ -1505,11 +1523,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         DaisyGui.centered(graphics, font, tag, panelX + 7, tagWidth, panelY + 8, sideInk());
         int iconX = panelX + 7 + tagWidth + 5;
         if (!neighborIcon.isEmpty()) {
-            graphics.pose().pushPose();
-            graphics.pose().translate(iconX, panelY + 6, 0);
-            graphics.pose().scale(11 / 16.0F, 11 / 16.0F, 1);
-            graphics.renderFakeItem(neighborIcon, 0, 0);
-            graphics.pose().popPose();
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(iconX, panelY + 6);
+            graphics.pose().scale(11 / 16.0F, 11 / 16.0F);
+            graphics.fakeItem(neighborIcon, 0, 0);
+            graphics.pose().popMatrix();
         }
         // Step 74: long block names are cut short with "..." so they stay inside the panel. Step 108: pull sides keep
         // room at the right for the status dot.
@@ -1555,7 +1573,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
      * Send to 5, Send back 22, divider 42, Batch 49, Keep 66, Fill to 83. Insert (step 47b): Redstone 5, divider 25,
      * Priority 32, Max stock 49.
      */
-    private void drawDrawerLabels(GuiGraphics graphics) {
+    private void drawDrawerLabels(GuiGraphicsExtractor graphics) {
         int x = drawerX() + DRAWER_PAD;
         int y = panelY;
         boolean amounts = menu.hasAmounts();
@@ -1590,13 +1608,13 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         return menu.resource() == PipeKind.ENERGY_RES;
     }
 
-    private void drawerLabel(GuiGraphics graphics, String key, int x, int rowY) {
+    private void drawerLabel(GuiGraphicsExtractor graphics, String key, int x, int rowY) {
         DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable(key)), x, rowY + 3, DaisyGui.DIM);
     }
 
     /** No vanilla title or "Inventory" label (spec); just the markers on filter entries. */
     @Override
-    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
+    protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         drawMatchMarkers(graphics);
     }
 
@@ -1604,7 +1622,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
      * The open entry's slot: its own 2 px grid lines are drawn in the side color (step 47e; the earlier ring sat
      * outside the lines and cut into the neighboring slots). Drawn with the background, under the items.
      */
-    private void drawEntrySelection(GuiGraphics graphics) {
+    private void drawEntrySelection(GuiGraphicsExtractor graphics) {
         if (openEntry < 0) {
             return;
         }
@@ -1632,9 +1650,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
      * none); bottom right = the entry has its own amounts. Only on the slots the current view shows; drawn above the
      * item icons.
      */
-    private void drawMatchMarkers(GuiGraphics graphics) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 300); // above the item icons
+    private void drawMatchMarkers(GuiGraphicsExtractor graphics) {
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(0, 0); // above the item icons
         for (int i = 0; i < menu.slots.size(); i++) {
             if (!PullSideMenu.isFilterSlot(i)) {
                 continue;
@@ -1660,11 +1678,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 drawBadge(graphics, slot.x + 9, slot.y + 9, DaisyGui.BADGE_AMOUNTS);
             }
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** A 7x7 badge (corners rounded 1 px) in the side tint with a 5x5 glyph in the side's light ink. */
-    private void drawBadge(GuiGraphics graphics, int x, int y, String[] glyph) {
+    private void drawBadge(GuiGraphicsExtractor graphics, int x, int y, String[] glyph) {
         DaisyGui.round(graphics, x, y, x + 7, y + 7, sideTint(), 1);
         DaisyGui.icon(graphics, x + 1, y + 1, glyph, sideInk());
     }
@@ -1771,10 +1789,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             all.addAll(Chemicals.allTagNames());
         } else if (fluid != null) {
             fluid.getFluidHolder().tags().forEach(tag -> own.add(tag.location().toString()));
-            BuiltInRegistries.FLUID.getTagNames().forEach(tag -> all.add(tag.location().toString()));
+            BuiltInRegistries.FLUID.listTagIds().forEach(tag -> all.add(tag.location().toString()));
         } else {
-            entry.getTags().forEach(tag -> own.add(tag.location().toString()));
-            BuiltInRegistries.ITEM.getTagNames().forEach(tag -> all.add(tag.location().toString()));
+            entry.tags().forEach(tag -> own.add(tag.location().toString()));
+            BuiltInRegistries.ITEM.listTagIds().forEach(tag -> all.add(tag.location().toString()));
         }
         Collections.sort(own);
         Collections.sort(all);
@@ -1979,7 +1997,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (mode != MatchMode.TAG) {
             pickingTag = false;
         }
-        PacketDistributor.sendToServer(new SetFilterMatchPayload(menu.containerId,
+        ClientPacketDistributor.sendToServer(new SetFilterMatchPayload(menu.containerId,
                 (byte) openEntry, (byte) mode.id(), value));
         refreshEntry();
     }
@@ -2118,7 +2136,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
         entryLocalValue[which] = value;
         entryLocalTicks[which] = 20;
-        PacketDistributor.sendToServer(new SetFilterNumberPayload(menu.containerId,
+        ClientPacketDistributor.sendToServer(new SetFilterNumberPayload(menu.containerId,
                 (byte) openEntry, (byte) which, value));
         refreshEntryNumbers();
     }
@@ -2202,22 +2220,22 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
 
     /** The parts of the entry drawer that aren't widgets (drawn under them). */
-    private void drawEntry(GuiGraphics graphics) {
+    private void drawEntry(GuiGraphicsExtractor graphics) {
         int dx = drawerX();
         int y = panelY;
         ItemStack entry = plain(entryStack());
         // Header: the entry 13x13 at (24,5), its name at x 42 (caps on y 8).
-        graphics.pose().pushPose();
-        graphics.pose().translate(dx + 24, y + 5, 0);
-        graphics.pose().scale(13 / 16.0F, 13 / 16.0F, 1);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(dx + 24, y + 5);
+        graphics.pose().scale(13 / 16.0F, 13 / 16.0F);
         if (FluidGhost.isGhost(entry)) {
             FluidRender.drawFluid(graphics, FluidGhost.contentOf(entry), 0, 0);
         } else if (ChemicalGhost.isGhost(entry)) {
             ChemicalRender.drawChemical(graphics, ChemicalGhost.idOf(entry), 0, 0);
         } else {
-            graphics.renderFakeItem(entry, 0, 0);
+            graphics.fakeItem(entry, 0, 0);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
         DaisyGui.text(graphics, font, fitted(entry.getHoverName(), DRAWER_RIGHT - 42), dx + 42, y + 8, DaisyGui.TEXT);
 
         if (pickingTag) {
@@ -2235,7 +2253,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         } else {
             int lineY = y + 45;
             for (FormattedCharSequence line : font.split(DaisyGui.styled(describeEntry()), DRAWER_RIGHT - DRAWER_PAD)) {
-                graphics.drawString(font, line, dx + DRAWER_PAD, lineY + DaisyGui.TEXT_SHIFT, DaisyGui.DIM, false);
+                graphics.text(font, line, dx + DRAWER_PAD, lineY + DaisyGui.TEXT_SHIFT, DaisyGui.DIM, false);
                 lineY += 12;
             }
         }
@@ -2286,7 +2304,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
 
         @Override
-        public void onPress() {
+        public void onPress(InputWithModifiers input) {
             String tag = tag();
             if (tag != null) {
                 applyTag(tag);
@@ -2294,7 +2312,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
 
         @Override
-        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             String tag = tag();
             if (tag == null) {
                 return;
@@ -2319,7 +2337,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
 
     /** The older light gray bevel panel (still used by the Pipe sides screen until step 48). */
-    static void drawPanel(GuiGraphics graphics, int x, int y, int width, int height) {
+    static void drawPanel(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
         graphics.fill(x, y, x + width, y + height, 0xFF000000);
         graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0xFFC6C6C6);
         graphics.fill(x + 1, y + 1, x + width - 2, y + 3, 0xFFFFFFFF);

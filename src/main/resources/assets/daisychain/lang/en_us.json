@@ -368,7 +368,7 @@
   "screen.daisychain.sides.no_settings": "Only pull and insert sides have settings",
   "screen.daisychain.sides.where": "%s (%s)",
   "screen.daisychain.sides.select_hint": "Click to select it, then pick a mode below",
-  "key.categories.daisychain": "Daisychain",
+  "key.category.daisychain.daisychain": "Daisychain",
   "key.daisychain.undo_paste": "Undo last Settings Copier paste",
   "key.daisychain.redo_paste": "Redo last Settings Copier undo",
   "jade.daisychain.no_upgrade": "No upgrade",

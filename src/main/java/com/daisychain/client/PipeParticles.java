@@ -6,6 +6,7 @@ import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.item.FacadeItem;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.particle.TerrainParticle;
@@ -50,8 +51,9 @@ public final class PipeParticles implements IClientBlockExtensions {
         PipeDataBlockEntity data = BasePipeBlock.getData(level, pos, state);
         BlockState cover = data == null ? null : data.cover();
         if (cover != null && !FacadeItem.isTransparent(cover)) {
-            int c = Minecraft.getInstance().getBlockColors().getColor(cover, level, pos, 0);
-            return c == -1 ? 0xFFFFFF : c;
+            // 26.1: block colors are per-layer tint sources (no more getColor).
+            BlockTintSource source = Minecraft.getInstance().getBlockColors().getTintSource(cover, 0);
+            return source == null ? 0xFFFFFF : source.colorInWorld(cover, level, pos) & 0xFFFFFF;
         }
         return PipeColors.color(state, level, pos, PipeColors.BODY_TINT);
     }
@@ -104,9 +106,9 @@ public final class PipeParticles implements IClientBlockExtensions {
         }
         BlockPos pos = hit.getBlockPos();
         AABB box = shape(state, client, pos).bounds();
-        double x = pos.getX() + client.random.nextDouble() * (box.maxX - box.minX - 0.2) + 0.1 + box.minX;
-        double y = pos.getY() + client.random.nextDouble() * (box.maxY - box.minY - 0.2) + 0.1 + box.minY;
-        double z = pos.getZ() + client.random.nextDouble() * (box.maxZ - box.minZ - 0.2) + 0.1 + box.minZ;
+        double x = pos.getX() + client.getRandom().nextDouble() * (box.maxX - box.minX - 0.2) + 0.1 + box.minX;
+        double y = pos.getY() + client.getRandom().nextDouble() * (box.maxY - box.minY - 0.2) + 0.1 + box.minY;
+        double z = pos.getZ() + client.getRandom().nextDouble() * (box.maxZ - box.minZ - 0.2) + 0.1 + box.minZ;
         Direction side = hit.getDirection();
         switch (side) {
             case DOWN -> y = pos.getY() + box.minY - 0.1;

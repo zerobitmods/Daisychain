@@ -1,7 +1,7 @@
 package com.daisychain.client;
 
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
@@ -121,24 +121,24 @@ final class DaisyGui {
     }
 
     /** Text with its capitals' top at capTop. */
-    static void text(GuiGraphics graphics, Font font, Component styledText, int x, int capTop, int color) {
-        graphics.drawString(font, styledText, x, capTop + TEXT_SHIFT, color, false);
+    static void text(GuiGraphicsExtractor graphics, Font font, Component styledText, int x, int capTop, int color) {
+        graphics.text(font, styledText, x, capTop + TEXT_SHIFT, color, false);
     }
 
     /** Text centered in a box: x = boxX + (boxW - width) / 2, rounded. */
-    static void centered(GuiGraphics graphics, Font font, Component styledText, int boxX, int boxW, int capTop, int color) {
+    static void centered(GuiGraphicsExtractor graphics, Font font, Component styledText, int boxX, int boxW, int capTop, int color) {
         int x = boxX + Math.round((boxW - inkWidth(font, styledText)) / 2.0F);
         text(graphics, font, styledText, x, capTop, color);
     }
 
     /** A flat panel: 1 px edge, corners rounded 3 px (step 47c). */
-    static void panel(GuiGraphics graphics, int x, int y, int w, int h) {
+    static void panel(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
         round(graphics, x, y, x + w, y + h, EDGE, 3);
         round(graphics, x + 1, y + 1, x + w - 1, y + h - 1, PANEL, 2);
     }
 
     /** A single slot: the same as a 1x1 slotGrid (2 px frame, 16x16 inside). */
-    static void slot(GuiGraphics graphics, int x, int y, int edge) {
+    static void slot(GuiGraphicsExtractor graphics, int x, int y, int edge) {
         slotGrid(graphics, x, y, 1, 1, edge);
     }
 
@@ -148,7 +148,7 @@ final class DaisyGui {
      * origin, slots sit 2 px apart, and each inside is exactly 16x16 under the item, so items are centered and the
      * vanilla hover highlight fits. Outer corners rounded 1 px.
      */
-    static void slotGrid(GuiGraphics graphics, int x, int y, int cols, int rows, int edge) {
+    static void slotGrid(GuiGraphicsExtractor graphics, int x, int y, int cols, int rows, int edge) {
         round(graphics, x - 1, y - 1, x + cols * 18 + 1, y + rows * 18 + 1, edge, 1);
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
@@ -160,7 +160,7 @@ final class DaisyGui {
     }
 
     /** A filled rectangle (x0,y0)-(x1,y1) with pixel-rounded corners: r pixels cut off as a staircase. */
-    static void round(GuiGraphics graphics, int x0, int y0, int x1, int y1, int color, int r) {
+    static void round(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int color, int r) {
         for (int i = 0; i <= r; i++) {
             int inset = r - i;
             graphics.fill(x0 + inset, y0 + i, x1 - inset, y1 - i, color);
@@ -168,13 +168,13 @@ final class DaisyGui {
     }
 
     /** Like round, but only the left corners (tabs that join a panel on their right). */
-    static void roundLeft(GuiGraphics graphics, int x0, int y0, int x1, int y1, int color, int r) {
+    static void roundLeft(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int color, int r) {
         for (int i = 0; i <= r; i++) {
             graphics.fill(x0 + r - i, y0 + i, x1, y1 - i, color);
         }
     }
 
-    static void icon(GuiGraphics graphics, int x, int y, String[] rows, int color) {
+    static void icon(GuiGraphicsExtractor graphics, int x, int y, String[] rows, int color) {
         for (int r = 0; r < rows.length; r++) {
             String row = rows[r];
             int start = -1;
@@ -190,7 +190,7 @@ final class DaisyGui {
         }
     }
 
-    static void hline(GuiGraphics graphics, int x, int y, int length, int color) {
+    static void hline(GuiGraphicsExtractor graphics, int x, int y, int length, int color) {
         graphics.fill(x, y, x + length, y + 1, color);
     }
 }

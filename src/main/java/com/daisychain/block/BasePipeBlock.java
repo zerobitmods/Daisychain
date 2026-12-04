@@ -525,8 +525,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 PullSideMenu.openSettings(serverPlayer, serverLevel, pos, side);
             }
         } else if (level.isClientSide()) {
-            // PORT-CLIENT (26.1): the client screens come back in the client steps (client/ isn't compiled yet).
-            // com.daisychain.client.ClientAccess.openPipeSidesScreen(pos);
+            com.daisychain.client.ClientAccess.openPipeSidesScreen(pos);
         }
     }
 

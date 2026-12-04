@@ -1,6 +1,6 @@
 package com.daisychain.client;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.fml.ModContainer;
@@ -42,8 +42,8 @@ public final class DaisychainSettingsScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
         DaisyGui.panel(graphics, left, top, W, H);
         DaisyGui.text(graphics, font, DaisyGui.styled(title), left + 8, top + 8, DaisyGui.TEXT);
     }

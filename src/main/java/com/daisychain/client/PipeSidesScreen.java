@@ -1,5 +1,10 @@
 package com.daisychain.client;
 
+import net.minecraft.client.input.InputWithModifiers;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.SideState;
@@ -7,32 +12,20 @@ import com.daisychain.config.DaisychainClientConfig;
 import com.daisychain.item.UpgradeTier;
 import com.daisychain.net.OpenPullSidePayload;
 import com.daisychain.net.SetSideModePayload;
-import com.mojang.blaze3d.platform.Lighting;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.block.BlockRenderDispatcher;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -133,6 +126,11 @@ public final class PipeSidesScreen extends Screen {
 
     // View state, kept across re-inits (window resize).
     private boolean view3d;
+    /**
+     * 26.1 (step P17): drawing blocks inside a screen now goes through a picture-in-picture renderer, so the 3D view
+     * is off (its key greyed out) until that step; the flat cross of side squares works as before.
+     */
+    private static final boolean VIEW_3D_READY = false;
     private float yawOffset = 30.0F;
     private float pitch = 25.0F;
     private float zoom = 22.0F;
@@ -154,7 +152,7 @@ public final class PipeSidesScreen extends Screen {
         super(Component.translatable("screen.daisychain.pipe_sides"));
         this.pos = pos;
         this.returnSide = returnSide;
-        this.view3d = DaisychainClientConfig.sidesView3d();
+        this.view3d = VIEW_3D_READY && DaisychainClientConfig.sidesView3d();
         java.util.Arrays.fill(blockNames, Component.empty());
     }
 
@@ -174,9 +172,10 @@ public final class PipeSidesScreen extends Screen {
         Component label3d = Component.translatable("screen.daisychain.sides.view_3d");
         int width3d = DaisyGui.inkWidth(font, label3d) + 8;
         headerRight = 169 - width3d - 4;
-        addRenderableWidget(DaisyKey.text(panelX + 169 - width3d, panelY + 5, width3d, 13, () -> label3d,
-                () -> view3d, DaisyGui.ON, DaisyGui.ON_INK, () -> setView(!view3d)))
-                .setTooltip(Tooltip.create(Component.translatable("screen.daisychain.sides.view_3d_help")));
+        DaisyKey key3d = addRenderableWidget(DaisyKey.text(panelX + 169 - width3d, panelY + 5, width3d, 13,
+                () -> label3d, () -> view3d, DaisyGui.ON, DaisyGui.ON_INK, () -> setView(!view3d)));
+        key3d.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.sides.view_3d_help")));
+        key3d.active = VIEW_3D_READY;
 
         for (int i = 0; i < 6; i++) {
             int x = panelX + CROSS_X + CELLS[i][0] * (SQUARE + GAP);
@@ -251,7 +250,7 @@ public final class PipeSidesScreen extends Screen {
     /** The side settings screen has a real item slot, so the server opens it (after checking the request). */
     private void openSettings(Direction side) {
         if (pipeState() != null) {
-            PacketDistributor.sendToServer(new OpenPullSidePayload(pos, (byte) side.get3DDataValue()));
+            ClientPacketDistributor.sendToServer(new OpenPullSidePayload(pos, (byte) side.get3DDataValue()));
         }
     }
 
@@ -273,7 +272,7 @@ public final class PipeSidesScreen extends Screen {
     /** A mode key: sets the selected side to that key's mode (the server checks it's allowed). */
     private void setMode(int key) {
         if (pipeState() != null && keyAllowed(key) && chosenKey() != key) {
-            PacketDistributor.sendToServer(new SetSideModePayload(pos, (byte) sides[selected].get3DDataValue(),
+            ClientPacketDistributor.sendToServer(new SetSideModePayload(pos, (byte) sides[selected].get3DDataValue(),
                     (byte) KEY_MODES[key]));
         }
     }
@@ -407,17 +406,17 @@ public final class PipeSidesScreen extends Screen {
     // ---------------------------------------------------------------- drawing
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
         DaisyGui.panel(graphics, panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT);
         // Header (caps on y 8): what the selected side touches, its compass name, the block's name.
         ItemStack icon = icons[selected];
         if (!icon.isEmpty()) {
-            graphics.pose().pushPose();
-            graphics.pose().translate(panelX + 7, panelY + 6, 0);
-            graphics.pose().scale(11 / 16.0F, 11 / 16.0F, 1);
-            graphics.renderFakeItem(icon, 0, 0);
-            graphics.pose().popPose();
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(panelX + 7, panelY + 6);
+            graphics.pose().scale(11 / 16.0F, 11 / 16.0F);
+            graphics.fakeItem(icon, 0, 0);
+            graphics.pose().popMatrix();
         }
         Component name = sideName(selected);
         DaisyGui.text(graphics, font, name, panelX + 22, panelY + 8, DaisyGui.TEXT);
@@ -447,84 +446,20 @@ public final class PipeSidesScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         if (view3d) {
             int hovered = pressing ? -1 : pickSide(mouseX, mouseY);
             render3d(graphics, hovered);
             if (hovered >= 0) {
-                graphics.renderTooltip(font, font.split(sideTooltip(hovered), 170), mouseX, mouseY);
+                graphics.setTooltipForNextFrame(font, font.split(sideTooltip(hovered), 170), mouseX, mouseY);
             }
         }
     }
 
     /** The pipe and its six neighbors as real block models, plus an outline per side in its mode color. */
-    private void render3d(GuiGraphics graphics, int hovered) {
-        BlockState state = pipeState();
-        if (state == null || minecraft == null || minecraft.level == null) {
-            return;
-        }
-        int left = panelX + VIEW_LEFT;
-        int top = panelY + VIEW_TOP;
-        DaisyGui.round(graphics, left, top, left + VIEW_WIDTH, top + VIEW_HEIGHT, DaisyGui.SLOT_EDGE, 1);
-        graphics.fill(left + 1, top + 1, left + VIEW_WIDTH - 1, top + VIEW_HEIGHT - 1, DaisyGui.SLOT);
-        if (DaisychainClientConfig.showHints()) {
-            graphics.drawString(font, Component.translatable("screen.daisychain.view_3d_hint"), left + 4, top + 4,
-                    DaisyGui.FAINT, false);
-        }
-        graphics.flush();
-        graphics.enableScissor(left + 1, top + 1, left + VIEW_WIDTH - 1, top + VIEW_HEIGHT - 1);
-        PoseStack pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(left + VIEW_WIDTH / 2.0F, top + VIEW_HEIGHT / 2.0F, VIEW_Z);
-        pose.scale(zoom, -zoom, zoom);
-        pose.mulPose(Axis.XP.rotationDegrees(pitch));
-        pose.mulPose(Axis.YP.rotationDegrees(yawDegrees()));
-        pose.translate(-0.5F, -0.5F, -0.5F);
-
-        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        BlockRenderDispatcher blocks = minecraft.getBlockRenderer();
-        Lighting.setupFor3DItems();
-        // Each quad in its own tint (body, line, rings); renderSingleBlock would give them all tint 0's color.
-        PipePreview.render(state, pose, buffers, tint -> PipeColors.color(state, minecraft.level, pos, tint));
-        for (int i = 0; i < 6; i++) {
-            BlockState neighbor = minecraft.level.getBlockState(pos.relative(sides[i]));
-            if (neighbor.isAir() || neighbor.getRenderShape() == RenderShape.INVISIBLE) {
-                continue;
-            }
-            pose.pushPose();
-            pose.translate(sides[i].getStepX(), sides[i].getStepY(), sides[i].getStepZ());
-            if (neighbor.getBlock() instanceof BasePipeBlock) {
-                BlockPos at = pos.relative(sides[i]);
-                PipePreview.render(neighbor, pose, buffers, tint -> PipeColors.color(neighbor, minecraft.level, at, tint));
-            } else {
-                blocks.renderSingleBlock(neighbor, pose, buffers, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
-            }
-            pose.popPose();
-        }
-        buffers.endBatch();
-
-        // Step 102: Minecraft's line shader shrinks every line toward the view's origin by 1/256 (made for the world,
-        // where that origin is the camera). In a screen the origin is the top-left corner, so the boxes came out a few
-        // pixels up and to the left of the blocks. Drawing them 256/255 bigger around that corner cancels it exactly.
-        pose.popPose();
-        pose.pushPose();
-        pose.scale(256.0F / 255.0F, 256.0F / 255.0F, 1.0F);
-        pose.translate(left + VIEW_WIDTH / 2.0F, top + VIEW_HEIGHT / 2.0F, VIEW_Z);
-        pose.scale(zoom, -zoom, zoom);
-        pose.mulPose(Axis.XP.rotationDegrees(pitch));
-        pose.mulPose(Axis.YP.rotationDegrees(yawDegrees()));
-        pose.translate(-0.5F, -0.5F, -0.5F);
-        VertexConsumer lines = buffers.getBuffer(RenderType.lines());
-        for (int i = 0; i < 6; i++) {
-            int color = i == selected ? DaisyGui.WHITE : i == hovered ? DaisyGui.DIM : SHOW_COLORS[shown[i]];
-            double grow = i == selected ? 0.04 : 0.015;
-            LevelRenderer.renderLineBox(pose, lines, neighborBox(sides[i]).inflate(grow),
-                    ((color >> 16) & 0xFF) / 255.0F, ((color >> 8) & 0xFF) / 255.0F, (color & 0xFF) / 255.0F, 1.0F);
-        }
-        buffers.endBatch(RenderType.lines());
-        pose.popPose();
-        graphics.disableScissor();
+    private void render3d(GuiGraphicsExtractor graphics, int hovered) {
+        // Comes back with the picture-in-picture renderer (see VIEW_3D_READY).
     }
 
     /** Turns the view so the side facing the player is toward the screen, then adds the player's drag. */
@@ -597,7 +532,10 @@ public final class PipeSidesScreen extends Screen {
     // ---------------------------------------------------------------- 3D mouse: drag to turn, click to pick
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
         if (view3d && button == 0 && inView(mouseX, mouseY)) {
             pressing = true;
             dragged = false;
@@ -605,11 +543,14 @@ public final class PipeSidesScreen extends Screen {
             pressY = mouseY;
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
         if (pressing && button == 0) {
             if (Math.abs(mouseX - pressX) + Math.abs(mouseY - pressY) > 3.0) {
                 dragged = true;
@@ -620,11 +561,14 @@ public final class PipeSidesScreen extends Screen {
             }
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
         if (pressing && button == 0) {
             pressing = false;
             if (!dragged) {
@@ -632,7 +576,7 @@ public final class PipeSidesScreen extends Screen {
             }
             return true;
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override
@@ -646,12 +590,15 @@ public final class PipeSidesScreen extends Screen {
 
     /** The inventory key (E by default) closes the menu, like other Minecraft screens. */
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (minecraft != null && minecraft.options.keyInventory.matches(keyCode, scanCode)) {
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.scancode();
+        int modifiers = event.modifiers();
+        if (minecraft != null && minecraft.options.keyInventory.matches(event)) {
             onClose();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     @Override
@@ -672,12 +619,12 @@ public final class PipeSidesScreen extends Screen {
         }
 
         @Override
-        public void onPress() {
+        public void onPress(InputWithModifiers input) {
             select(slot);
         }
 
         @Override
-        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             int x = getX();
             int y = getY();
             if (slot == selected) {
@@ -699,11 +646,11 @@ public final class PipeSidesScreen extends Screen {
             }
             ItemStack icon = icons[slot];
             if (!icon.isEmpty()) {
-                graphics.pose().pushPose();
-                graphics.pose().translate(x + 15, y + 14, 0);
-                graphics.pose().scale(11 / 16.0F, 11 / 16.0F, 1);
-                graphics.renderFakeItem(icon, 0, 0);
-                graphics.pose().popPose();
+                graphics.pose().pushMatrix();
+                graphics.pose().translate(x + 15, y + 14);
+                graphics.pose().scale(11 / 16.0F, 11 / 16.0F);
+                graphics.fakeItem(icon, 0, 0);
+                graphics.pose().popMatrix();
             }
         }
 

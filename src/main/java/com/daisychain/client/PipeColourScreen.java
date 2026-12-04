@@ -1,16 +1,11 @@
 package com.daisychain.client;
 
-import com.daisychain.block.BasePipeBlock;
+import net.minecraft.client.input.MouseButtonEvent;
 import com.daisychain.block.SideState;
 import com.daisychain.config.DaisychainClientConfig;
-import com.daisychain.registry.ModBlocks;
-import com.mojang.blaze3d.platform.Lighting;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -170,8 +165,8 @@ public final class PipeColourScreen extends Screen {
     // ---------------------------------------------------------------- drawing
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
         DaisyGui.panel(graphics, left, top, W, H);
         DaisyGui.text(graphics, font, DaisyGui.styled(title), left + 8, top + 8, DaisyGui.TEXT);
         DaisyGui.round(graphics, left + VIEW_X, top + VIEW_Y, left + VIEW_X + VIEW_SIZE, top + VIEW_Y + VIEW_SIZE,
@@ -190,7 +185,7 @@ public final class PipeColourScreen extends Screen {
         }
     }
 
-    private void swatches(GuiGraphics graphics, boolean isLine, int y, int[] presets, String label) {
+    private void swatches(GuiGraphicsExtractor graphics, boolean isLine, int y, int[] presets, String label) {
         DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable(label)), left + COL_X, top + y + 1,
                 DaisyGui.DIM);
         int current = (isLine ? line : body)[slot];
@@ -212,7 +207,7 @@ public final class PipeColourScreen extends Screen {
         return PipeTints.clamp(slot, isLine, preset);
     }
 
-    private void field(GuiGraphics graphics, EditBox box) {
+    private void field(GuiGraphicsExtractor graphics, EditBox box) {
         int x = box.getX() - 4;
         int y = box.getY() - 3;
         DaisyGui.round(graphics, x, y, x + 64, y + 14, box.isFocused() ? DaisyGui.FIELD_HOVER : DaisyGui.FIELD_BORDER, 1);
@@ -220,40 +215,24 @@ public final class PipeColourScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         renderPreview(graphics);
     }
 
-    private void renderPreview(GuiGraphics graphics) {
+    private void renderPreview(GuiGraphicsExtractor graphics) {
         if (minecraft == null) {
             return;
         }
-        Block block = (slot == 0 ? ModBlocks.ITEM_PIPE : slot == 1 ? ModBlocks.FLUID_PIPE : ModBlocks.UNIVERSAL_PIPE).get();
-        BlockState center = pipe(block, BasePipeBlock.NORTH, BasePipeBlock.SOUTH, BasePipeBlock.EAST);
+        // 26.1 (step P17): the 3D pipe preview needs the picture-in-picture renderer and comes back with it. Until
+        // then a flat stand-in: a pipe drawn side-on in the chosen body colour with its line down the middle.
         int bodyTint = PipeTints.tintFor(slot, false, body[slot]);
         int lineTint = PipeTints.tintFor(slot, true, line[slot]);
         int x0 = left + VIEW_X;
         int y0 = top + VIEW_Y;
-        graphics.flush();
-        graphics.enableScissor(x0 + 1, y0 + 1, x0 + VIEW_SIZE - 1, y0 + VIEW_SIZE - 1);
-        PoseStack pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(x0 + VIEW_SIZE / 2.0F, y0 + VIEW_SIZE / 2.0F, 150.0F);
-        pose.scale(30.0F, -30.0F, 30.0F);
-        pose.mulPose(Axis.XP.rotationDegrees(pitch));
-        pose.mulPose(Axis.YP.rotationDegrees(yaw));
-        pose.translate(-0.5F, -0.5F, -0.5F);
-        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        Lighting.setupFor3DItems();
-        // A small T: the middle pipe, a dead end north and south, one block east.
-        draw(pose, buffers, center, 0, 0, 0, bodyTint, lineTint);
-        draw(pose, buffers, pipe(block, BasePipeBlock.SOUTH), 0, 0, -1, bodyTint, lineTint);
-        draw(pose, buffers, pipe(block, BasePipeBlock.NORTH), 0, 0, 1, bodyTint, lineTint);
-        draw(pose, buffers, pipe(block, BasePipeBlock.WEST), 1, 0, 0, bodyTint, lineTint);
-        buffers.endBatch();
-        pose.popPose();
-        graphics.disableScissor();
+        int mid = y0 + VIEW_SIZE / 2;
+        graphics.fill(x0 + 8, mid - 8, x0 + VIEW_SIZE - 8, mid + 8, 0xFF000000 | bodyTint);
+        graphics.fill(x0 + 8, mid - 2, x0 + VIEW_SIZE - 8, mid + 2, 0xFF000000 | lineTint);
         if (DaisychainClientConfig.showHints()) {
             DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.drag")),
                     x0 + 4, y0 + VIEW_SIZE - 11, DaisyGui.FAINT);
@@ -269,20 +248,15 @@ public final class PipeColourScreen extends Screen {
         return state;
     }
 
-    private static void draw(PoseStack pose, MultiBufferSource buffers, BlockState state, int dx, int dy, int dz,
-                             int bodyTint, int lineTint) {
-        pose.pushPose();
-        pose.translate(dx, dy, dz);
-        PipePreview.render(state, pose, buffers, tint -> tint == PipeColors.BODY_TINT ? bodyTint
-                : tint == PipeColors.LINE_TINT ? lineTint : PipeColors.color(state, null, null, tint));
-        pose.popPose();
-    }
 
     // ---------------------------------------------------------------- input
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (super.mouseClicked(mouseX, mouseY, button)) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
+        if (super.mouseClicked(event, doubleClick)) {
             return true;
         }
         if (button == 0) {
@@ -314,19 +288,25 @@ public final class PipeColourScreen extends Screen {
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
         if (dragging && button == 0) {
             yaw += (float) dragX * 1.5F;
             pitch = Math.max(-89.0F, Math.min(89.0F, pitch + (float) dragY * 1.5F));
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
         dragging = false;
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override

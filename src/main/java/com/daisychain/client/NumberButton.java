@@ -1,8 +1,11 @@
 package com.daisychain.client;
 
+import net.minecraft.client.input.InputWithModifiers;
+
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
@@ -55,9 +58,10 @@ final class NumberButton extends AbstractButton {
     }
 
     @Override
-    protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         if (fieldValue == null) {
-            super.renderWidget(graphics, mouseX, mouseY, partialTick);
+            extractDefaultSprite(graphics);
+            extractDefaultLabel(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
             return;
         }
         int x = getX();
@@ -78,23 +82,26 @@ final class NumberButton extends AbstractButton {
     }
 
     @Override
-    public void onPress() {
-        change.apply(1, Screen.hasShiftDown(), Screen.hasAltDown());
+    public void onPress(InputWithModifiers input) {
+        change.apply(1, input.hasShiftDown(), input.hasAltDown());
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && Screen.hasControlDown() && active && visible && isMouseOver(mouseX, mouseY)) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
+        if (button == 0 && event.hasControlDown() && active && visible && isMouseOver(mouseX, mouseY)) {
             playDownSound(Minecraft.getInstance().getSoundManager());
             onEdit.run();
             return true;
         }
         if (button == 1 && active && visible && isMouseOver(mouseX, mouseY)) {
             playDownSound(Minecraft.getInstance().getSoundManager());
-            change.apply(-1, Screen.hasShiftDown(), Screen.hasAltDown());
+            change.apply(-1, event.hasShiftDown(), event.hasAltDown());
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
@@ -106,7 +113,7 @@ final class NumberButton extends AbstractButton {
         double amount = scrollY != 0 ? scrollY : scrollX;
         if (active && visible && amount != 0 && isMouseOver(mouseX, mouseY)) {
             int direction = amount > 0 ? 1 : -1;
-            change.apply(Screen.hasShiftDown() ? direction * 10 : direction, false, false);
+            change.apply(Minecraft.getInstance().hasShiftDown() ? direction * 10 : direction, false, false);
             return true;
         }
         return false;

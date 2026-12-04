@@ -1,12 +1,12 @@
 package com.daisychain.client;
 
 import com.daisychain.compat.Chemicals;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.data.AtlasIds;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.inventory.InventoryMenu;
 
 import javax.annotation.Nullable;
 
@@ -21,7 +21,7 @@ final class ChemicalRender {
     private ChemicalRender() {
     }
 
-    static void drawChemical(GuiGraphics graphics, @Nullable Identifier id, int x, int y) {
+    static void drawChemical(GuiGraphicsExtractor graphics, @Nullable Identifier id, int x, int y) {
         if (id == null) {
             return;
         }
@@ -30,13 +30,13 @@ final class ChemicalRender {
             graphics.fill(x + 2, y + 2, x + 14, y + 14, UNKNOWN);
             return;
         }
-        TextureAtlasSprite sprite = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
-                .apply(look.texture());
-        int tint = look.tint();
-        float alpha = ((tint >>> 24) & 0xFF) / 255.0F;
-        RenderSystem.enableBlend();
-        graphics.blit(x, y, 0, 16, 16, sprite, ((tint >> 16) & 0xFF) / 255.0F, ((tint >> 8) & 0xFF) / 255.0F,
-                (tint & 0xFF) / 255.0F, alpha <= 0.0F ? 1.0F : alpha);
-        RenderSystem.disableBlend();
+        TextureAtlasSprite sprite = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS)
+                .getSprite(look.texture());
+        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, x, y, 16, 16, opaqueIfClear(look.tint()));
+    }
+
+    /** A tint with no alpha (0x00RRGGBB) is drawn opaque, as before 26.1. */
+    static int opaqueIfClear(int tint) {
+        return (tint >>> 24) == 0 ? tint | 0xFF000000 : tint;
     }
 }

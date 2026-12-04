@@ -15,13 +15,5 @@ public final class ClientAccess {
         Minecraft.getInstance().setScreen(new PipeSidesScreen(pos));
     }
 
-    public static void showPasteHighlight(byte kind, long[] positions, byte[] sides) {
-        PasteHighlights.show(kind, positions, sides);
-    }
-
-    /** Step 116c: the red /daisychain lag outlines. */
-    public static void showLagHighlight(net.minecraft.resources.Identifier dimension, long[] positions,
-                                        byte[] sides) {
-        PasteHighlights.showLag(dimension, positions, sides);
-    }
+    // The paste and /daisychain lag highlights (PasteHighlights) come back in their own 26.1 step.
 }
