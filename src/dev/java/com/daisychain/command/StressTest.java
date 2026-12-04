@@ -34,6 +34,8 @@ import java.util.Locale;
  * </pre>
  * - items / universal: A is a chest a little under half full (cobblestone, dirt, sand), B an empty chest;
  * - fluids: A a full water cauldron, B an empty one (cauldrons move one whole bucket at a time).
+ * - tanks (2026-12-03): A a full 16-bucket test tank, B an empty one (jigsaw blocks, development game only, see
+ *   StressTestTanks): block entities like modded tanks, which don't rewrite a block the way cauldrons do.
  * - idle (step 37): like items, but both chests start empty, so every pull side only finds an empty chest each time.
  * - bigitems: like items, but A and B are 1024-slot test crates (enchanting tables, development game only, see
  *   StressTestItems) and both start with 400 stacks, to measure big item batches and big destinations.
@@ -60,7 +62,7 @@ final class StressTest {
 
     static LiteralArgumentBuilder<CommandSourceStack> command() {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("stress");
-        for (String kind : new String[]{"items", "fluids", "universal", "idle", "energy", "bigitems"}) {
+        for (String kind : new String[]{"items", "fluids", "tanks", "universal", "idle", "energy", "bigitems"}) {
             root.then(Commands.literal(kind)
                     .then(Commands.argument("networks", IntegerArgumentType.integer(1, MAX_NETWORKS))
                             .then(Commands.argument("length", IntegerArgumentType.integer(2, MAX_LENGTH))
@@ -71,7 +73,9 @@ final class StressTest {
                                                     IntegerArgumentType.getInteger(context, "upgrade")))))));
         }
         // Step 115: the mod-page test in one command, and the measurement that goes with it.
-        root.then(Commands.literal("mixed").executes(context -> StressTestMixed.build(context.getSource())));
+        root.then(Commands.literal("mixed").executes(context -> StressTestMixed.build(context.getSource(), false)));
+        // 2026-12-03: the same with tanks (block entities, like modded tanks) instead of cauldrons.
+        root.then(Commands.literal("mixedtanks").executes(context -> StressTestMixed.build(context.getSource(), true)));
         root.then(Commands.literal("measure").executes(context -> StressMeasure.start(context.getSource())));
         root.then(Commands.literal("huge")
                 .then(Commands.argument("pipes", IntegerArgumentType.integer(MIN_HUGE_PIPES, MAX_HUGE_PIPES))
@@ -111,7 +115,8 @@ final class StressTest {
 
     private static int build(CommandSourceStack source, String kind, int networks, int length, int upgrade) {
         ServerLevel level = source.getLevel();
-        boolean fluids = kind.equals("fluids");
+        boolean tanks = kind.equals("tanks");
+        boolean fluids = tanks || kind.equals("fluids");
         boolean universal = kind.equals("universal");
         boolean empty = kind.equals("idle");
         boolean energy = kind.equals("energy");
@@ -119,6 +124,11 @@ final class StressTest {
         if (big && !StressTestItems.AVAILABLE) {
             source.sendFailure(Component.literal(
                     "The bigitems stress test needs the development game (./gradlew runClient): its test crates only exist there."));
+            return 0;
+        }
+        if (tanks && !StressTestTanks.AVAILABLE) {
+            source.sendFailure(Component.literal(
+                    "The tanks stress test needs the development game (./gradlew runClient): its test tanks only exist there."));
             return 0;
         }
         if (energy && !StressTestEnergy.AVAILABLE) {
@@ -131,7 +141,7 @@ final class StressTest {
                 : universal ? ModBlocks.UNIVERSAL_PIPE.get() : ModBlocks.ITEM_PIPE.get();
 
         BlockPos feet = BlockPos.containing(source.getPosition());
-        int[] built = buildBlock(level, feet, networks, length, pipe, fluids, empty, big, energy, upgrade);
+        int[] built = buildBlock(level, feet, networks, length, pipe, fluids, tanks, empty, big, energy, upgrade);
         String message = String.format(Locale.ROOT,
                 "Built %d %s networks (%d pipes each, upgrade level %d), %d x %d blocks, 2 below you. "
                         + "Measure with /daisychain stats and /tick query.",
@@ -152,7 +162,7 @@ final class StressTest {
      * doesn't tick (outside the simulation distance), so they won't run} (step 115).
      */
     static int[] buildBlock(ServerLevel level, BlockPos centre, int networks, int length, Block pipe, boolean fluids,
-                            boolean empty, boolean big, boolean energy, int upgrade) {
+                            boolean tanks, boolean empty, boolean big, boolean energy, int upgrade) {
         int stride = length + 4;
         int rows = rowsFor(networks, length);
         int columns = (networks + rows - 1) / rows;
@@ -163,7 +173,7 @@ final class StressTest {
             if (energy) {
                 buildEnergy(level, a, length, pipe);
             } else {
-                buildOne(level, a, length, pipe, fluids, empty, big, upgrade);
+                buildOne(level, a, length, pipe, fluids, tanks, empty, big, upgrade);
             }
             if (!level.shouldTickBlocksAt(ChunkPos.asLong(a.east(1)))
                     || !level.shouldTickBlocksAt(ChunkPos.asLong(a.east(length)))) {
@@ -184,14 +194,19 @@ final class StressTest {
     }
 
     private static void buildOne(ServerLevel level, BlockPos a, int length, Block pipe, boolean fluids,
-                                 boolean empty, boolean big, int upgrade) {
+                                 boolean tanks, boolean empty, boolean big, int upgrade) {
         BlockPos b = a.east(length + 1);
         // Clear the strip and the row above it.
         for (int i = 0; i <= length + 1; i++) {
             level.setBlock(a.east(i), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(a.east(i).above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
-        if (fluids) {
+        if (tanks) {
+            level.setBlock(a, Blocks.JIGSAW.defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(b, Blocks.JIGSAW.defaultBlockState(), Block.UPDATE_ALL);
+            StressTestTanks.make(level, a, true);
+            StressTestTanks.make(level, b, false);
+        } else if (fluids) {
             level.setBlock(a, fullCauldron(), Block.UPDATE_ALL);
             level.setBlock(b, Blocks.CAULDRON.defaultBlockState(), Block.UPDATE_ALL);
         } else if (big) {

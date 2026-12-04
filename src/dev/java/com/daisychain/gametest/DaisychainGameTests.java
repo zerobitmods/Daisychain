@@ -592,6 +592,26 @@ public final class DaisychainGameTests {
         });
     }
 
+    /**
+     * 2026-12-03: the stress test's tanks (StressTestTanks) really move water: a full test tank, three fluid pipes
+     * pulling from it, an empty test tank. Guards the "tanks" / "mixedtanks" stress setups.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void stressTanksMoveWater(GameTestHelper helper) {
+        helper.setBlock(A, Blocks.JIGSAW.defaultBlockState());
+        helper.setBlock(B, Blocks.JIGSAW.defaultBlockState());
+        com.daisychain.command.StressTestTanks.make(helper.getLevel(), helper.absolutePos(A), true);
+        com.daisychain.command.StressTestTanks.make(helper.getLevel(), helper.absolutePos(B), false);
+        line(helper, A.east(), 3, ModBlocks.FLUID_PIPE.get());
+        pull(helper, A.east(), Direction.WEST, 3);
+        helper.succeedWhen(() -> {
+            int a = com.daisychain.command.StressTestTanks.amount(helper.getLevel(), helper.absolutePos(A));
+            int b = com.daisychain.command.StressTestTanks.amount(helper.getLevel(), helper.absolutePos(B));
+            helper.assertTrue(a + b == 16_000, "Water in the tanks: " + (a + b) + " mB (should be 16000)");
+            helper.assertTrue(b > 0, "Nothing arrived in the empty tank");
+        });
+    }
+
     /** The status of the pull side every status test uses: the pipe east of A, pulling from the west. */
     private static void assertStatus(GameTestHelper helper, int expected) {
         int status = NetworkManager.get(helper.getLevel())
