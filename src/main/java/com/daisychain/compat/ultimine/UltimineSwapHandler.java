@@ -26,6 +26,6 @@ enum UltimineSwapHandler implements RightClickHandler {
         if (!EnergyPipeBlock.canSwap(context.origState(), stack)) {
             return 0;
         }
-        return EnergyPipeBlock.swapMany(player.serverLevel(), player, stack, positions);
+        return EnergyPipeBlock.swapMany(player.level(), player, stack, positions);
     }
 }

@@ -89,7 +89,6 @@ sourceSets {
         java {
             // 26.1 client steps (P16 on): each client file comes back with its own step.
             exclude 'com/daisychain/client/PipeBakedModel.java'
-            exclude 'com/daisychain/compat/ultimine/**'
         }
     }
     dev {
@@ -250,9 +249,12 @@ dependencies {
     // localRuntime "maven.modrinth:pipez:${pipez_version}"
     // // FTB Ultimine (step 98, optional): compile against it; in the dev game with FTB Library and Architectury API so the
     // // add-on can be tried. Never required: Daisychain only touches Ultimine when it's installed (Daisychain.java).
-    // compileOnly("dev.ftb.mods:ftb-ultimine-neoforge:${ultimine_version}") { transitive = false }
-    // compileOnly("dev.architectury:architectury-neoforge:${architectury_version}") { transitive = false }
-    // localRuntime("dev.ftb.mods:ftb-ultimine-neoforge:${ultimine_version}") { transitive = false }
+    // Step P33: back on 26.1 (FTB Ultimine 26.1.2.7 + FTB Library 26.1.2.12; no Architectury on 26.1). FTB Chunks /
+    // Teams (-Pwith_ftbchunks, below) stay parked until they're checked on 26.1.
+    compileOnly("dev.ftb.mods:ftb-ultimine-neoforge:${ultimine_version}") { transitive = false }
+    compileOnly("dev.ftb.mods:ftb-library-neoforge:${ftb_library_version}") { transitive = false } // its event base class
+    localRuntime("dev.ftb.mods:ftb-ultimine-neoforge:${ultimine_version}") { transitive = false }
+    localRuntime("dev.ftb.mods:ftb-library-neoforge:${ftb_library_version}") { transitive = false }
     // // Step 132: ./gradlew runClient -Pwith_ftbchunks also puts FTB Chunks and FTB Teams in the dev game, to check that
     // // claims stop a mass facade click. They need newer FTB Library and Architectury, which Ultimine accepts too.
     // def withFtbChunks = project.hasProperty('with_ftbchunks')
