@@ -10,8 +10,6 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class UltimineCompat {
     /** Ultimine's mod id. */
     public static final String MOD_ID = "ftbultimine";
-    /** A class that only exists in Ultimine versions with the right-click API (1.21.1: 2101.1.2+; also in 26.1). */
-    public static final String API_CLASS = "dev.ftb.mods.ftbultimine.api.rightclick.RegisterRightClickHandlerEvent";
 
     private UltimineCompat() {
     }
