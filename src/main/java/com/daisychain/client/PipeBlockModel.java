@@ -423,7 +423,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
     // ---------------------------------------------------------------- wrench see-through (step 129, 26.1 step P20)
 
     /** Step 129: pipe faces on the block surface sit this far inside, so they don't flicker against the faded cover. */
-    private static final float EDGE_INSET = 1.0F / 128.0F;
+    static final float EDGE_INSET = 1.0F / 128.0F;
     /** Step 129: see-through pipe parts by (state id << 20 | light floor << 12 | insert sides, top bit = glow). */
     private final ConcurrentHashMap<Long, Part> seeThroughCache = new ConcurrentHashMap<>();
     /** WrenchSeeThrough.generation() when seeThroughCache was last cleared. */

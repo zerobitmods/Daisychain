@@ -20,6 +20,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.api.distmarker.Dist;
@@ -57,6 +58,10 @@ public final class WrenchGhostRenderer {
      */
     private static final double GROW = -0.002;
     private static final AABB[] GHOST_BOXES = new AABB[6];
+    /** Step P27: the block minus the see-through view's surface inset (PipeBlockModel.EDGE_INSET). */
+    private static final VoxelShape SEE_THROUGH_BOUNDS = Shapes.box(PipeBlockModel.EDGE_INSET,
+            PipeBlockModel.EDGE_INSET, PipeBlockModel.EDGE_INSET, 1.0 - PipeBlockModel.EDGE_INSET,
+            1.0 - PipeBlockModel.EDGE_INSET, 1.0 - PipeBlockModel.EDGE_INSET);
     /** Step 55: the outline shown when the crosshair is on the middle of a pipe while holding the Settings Copier. */
 
     static {
@@ -169,6 +174,11 @@ public final class WrenchGhostRenderer {
         VoxelShape shape;
         if (wrench) {
             shape = BasePipeBlock.outlineFor(event.getLevel(), pos, state, false); // Step 146: as drawn
+            if (WrenchSeeThrough.isActive() && PipeBlockModel.coverOf(event.getLevel(), pos, state) != null) {
+                // Step P27: a covered pipe in the see-through view has its faces on the block surface (a pull cap's
+                // end) drawn EDGE_INSET inside; trim the outline the same way so it doesn't stick out past them.
+                shape = Shapes.join(shape, SEE_THROUGH_BOUNDS, BooleanOp.AND);
+            }
         } else if (state.getValue(BasePipeBlock.COVER) == com.daisychain.block.CoverShape.GHOST) {
             // Step 146: a transparent-covered pipe can't be seen without a wrench, so a lone middle box
             // floated in the air; show the whole pipe as it would be drawn.
@@ -178,8 +188,9 @@ public final class WrenchGhostRenderer {
         } else {
             return;
         }
+        VoxelShape drawn = shape;
         event.addCustomRenderer((outline, buffers, poseStack, translucentPass, level) ->
-                drawOutline(outline, shape, buffers, poseStack, translucentPass, level));
+                drawOutline(outline, drawn, buffers, poseStack, translucentPass, level));
     }
 
     /** Vanilla's outline (same pass, colours and width), around our shape instead of the block's. */
