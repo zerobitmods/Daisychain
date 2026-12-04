@@ -1,0 +1,354 @@
+package com.daisychain.client;
+
+import com.daisychain.block.BasePipeBlock;
+import com.daisychain.block.CoverShape;
+import com.daisychain.block.EnergyPipeBlock;
+import com.daisychain.block.SideState;
+import com.daisychain.config.DaisychainClientConfig;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import net.minecraft.client.resources.model.ModelBaker;
+import net.minecraft.client.resources.model.SimpleModelWrapper;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.client.model.DynamicBlockStateModel;
+import net.neoforged.neoforge.client.model.block.CustomUnbakedBlockStateModel;
+
+import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 26.1 port (step P16): the in-world pipe look on 26.1's block model system, which replaced BakedModel. Same parts and
+ * the same rules as 1.21.1's PipeBakedModel (steps 42, 55, 128, 146, 154, 164): a core face toward every side without an
+ * arm, an arm per connected side (link, insert, pull, or the dead-end / lone / capped variants), plugs where arms at
+ * right angles meet, glowing energy lines and lit redstone lines.
+ * <p>
+ * The blockstate files name this model ({@code "type": "daisychain:pipe"}). 26.1 hands the model the level and position
+ * while a chunk section is built, so the insert and capped sides are read from the neighbours right here instead of from
+ * the block entity's model data. Quads are put together once per (block state, insert sides, capped sides, glow) and kept.
+ * <p>
+ * Not yet ported (later client steps): facade covers (steps 126-135: the cover's own model, see-through with a wrench,
+ * the transparent cover, same-cover faces). A covered pipe is drawn as a plain pipe for now.
+ */
+public final class PipeBlockModel implements DynamicBlockStateModel {
+    static final int LINK = 0;
+    static final int INSERT = 1;
+    static final int PULL = 2;
+    /** Step 146: a pipe with exactly one connection, to another pipe, uses its own arm (a longer end block). */
+    static final int END = 3;
+    /** Step 146: a pull side on a pipe that would be a straight dead end without it. */
+    static final int PULL_END = 4;
+    static final int INSERT_END = 5;
+    /** Step 146: the block side of a pipe with no other connection (draws the whole pipe). */
+    static final int PULL_LONE = 6;
+    static final int INSERT_LONE = 7;
+    /** Step 146: the arm toward a covered pipe (step 128's end cap). */
+    static final int CAP = 8;
+    /** Core face variants per side (see coreMask). */
+    static final int CORE_MASKS = 32;
+    private static final Direction[] DIRECTIONS = Direction.values();
+    /** For each side, the four perpendicular sides in ascending get3DDataValue order (scripts/pipe_models.py's order). */
+    private static final int[][] PERPENDICULAR = new int[6][4];
+
+    static {
+        for (int side = 0; side < 6; side++) {
+            int n = 0;
+            for (int other = 0; other < 6; other++) {
+                if (other / 2 != side / 2) {
+                    PERPENDICULAR[side][n++] = other;
+                }
+            }
+        }
+    }
+
+    private final BlockStateModelPart node;
+    /** Core faces [side][mask]. */
+    private final BlockStateModelPart[][] cores;
+    /** Arms [LINK .. CAP][side]. */
+    private final BlockStateModelPart[][] pieces;
+    /** Step 146: [a][b], a < b at right angles: closes the grooves where arms a and b meet at the core. */
+    private final BlockStateModelPart[][] plugs;
+    /** Step 146: drawn only when all six sides are connected. */
+    private final BlockStateModelPart coreAll;
+    /** Step 151: break and hit particles show the pipe's body texture. */
+    private final Material.Baked particle;
+    @BakedQuad.MaterialFlags
+    private final int materialFlags;
+    /** Built pipes by (state id << 13 | glow << 12 | capped sides << 6 | insert sides). */
+    private final ConcurrentHashMap<Long, Part> cache = new ConcurrentHashMap<>();
+
+    private PipeBlockModel(BlockStateModelPart node, BlockStateModelPart[][] cores, BlockStateModelPart[][] pieces,
+                           BlockStateModelPart[][] plugs, BlockStateModelPart coreAll, Material.Baked particle) {
+        this.node = node;
+        this.cores = cores;
+        this.pieces = pieces;
+        this.plugs = plugs;
+        this.coreAll = coreAll;
+        this.particle = particle;
+        int flags = node.materialFlags() | coreAll.materialFlags();
+        for (BlockStateModelPart[] row : cores) {
+            for (BlockStateModelPart part : row) {
+                flags |= part.materialFlags();
+            }
+        }
+        for (BlockStateModelPart[] row : pieces) {
+            for (BlockStateModelPart part : row) {
+                flags |= part.materialFlags();
+            }
+        }
+        this.materialFlags = flags;
+    }
+
+    /** Which of the four sides around this side have arms (see PERPENDICULAR); bit 4 = the opposite side has one. */
+    static int coreMask(int side, int connected) {
+        int mask = 0;
+        for (int b = 0; b < 4; b++) {
+            if ((connected & (1 << PERPENDICULAR[side][b])) != 0) {
+                mask |= 1 << b;
+            }
+        }
+        if ((connected & (1 << (side ^ 1))) != 0) {
+            mask |= 1 << 4;
+        }
+        return mask;
+    }
+
+    @Override
+    public void collectParts(BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random,
+                             List<BlockStateModelPart> parts) {
+        if (!(state.getBlock() instanceof BasePipeBlock)) {
+            parts.add(node);
+            return;
+        }
+        int sides = sideBits(level, pos, state);
+        boolean glow = DaisychainClientConfig.energyGlow();
+        long key = ((long) Block.getId(state) << 13) | (glow ? 1L << 12 : 0L) | sides;
+        Part part = cache.get(key);
+        if (part == null) {
+            part = build(state, sides & 0b111111, sides >>> 6, glow);
+            Part earlier = cache.putIfAbsent(key, part);
+            if (earlier != null) {
+                part = earlier;
+            }
+        }
+        parts.add(part);
+    }
+
+    /**
+     * Insert sides (bits 0-5) and end-capped link sides (bits 6-11, step 128): read from the neighbours, as 1.21.1 did
+     * in getModelData.
+     */
+    private static int sideBits(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        int bits = 0;
+        BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
+        for (Direction direction : DIRECTIONS) {
+            SideState sideState = state.getValue(BasePipeBlock.propertyFor(direction));
+            if (sideState == SideState.NONE) {
+                continue;
+            }
+            BlockState neighbor = level.getBlockState(next.setWithOffset(pos, direction));
+            // Step 161: only a pipe this one links with; a redstone pipe's output arm toward another pipe type is
+            // drawn as an insert side.
+            if (BasePipeBlock.sameNetwork(neighbor.getBlock(), state.getBlock())) {
+                // Step 128: a covered neighbour draws only its cover, so this arm's end would be open; cap it (not
+                // pull arms, they have their own cap; step 146: not when this pipe is covered too).
+                if (neighbor.getValue(BasePipeBlock.COVER) != CoverShape.NONE
+                        && state.getValue(BasePipeBlock.COVER) == CoverShape.NONE && sideState != SideState.EXTRACT) {
+                    bits |= 1 << (6 + direction.get3DDataValue());
+                }
+                continue;
+            }
+            if (sideState == SideState.CONNECTED && neighbor.getBlock() != state.getBlock()) {
+                bits |= 1 << direction.get3DDataValue();
+            }
+        }
+        return bits;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Part build(BlockState state, int insert, int capped, boolean glow) {
+        boolean energy = EnergyPipeBlock.tierOf(state.getBlock()) >= 0;
+        // Step 164: a powered redstone pipe's line and rings glow, always.
+        boolean redstoneLit = state.getBlock() instanceof com.daisychain.block.RedstonePipeBlock
+                && state.getValue(com.daisychain.block.RedstonePipeBlock.POWERED);
+        int connected = 0;
+        int pull = 0;
+        for (Direction direction : DIRECTIONS) {
+            SideState sideState = state.getValue(BasePipeBlock.propertyFor(direction));
+            int bit = 1 << direction.get3DDataValue();
+            if (sideState != SideState.NONE) {
+                connected |= bit;
+            }
+            if (sideState == SideState.EXTRACT) {
+                pull |= bit;
+            }
+        }
+        // Step 146: a pipe that would be a dead end (or a lone pipe) without its one block side: that side's
+        // *_END / *_LONE piece draws the whole full block, so no core faces are drawn.
+        int endSide = -1;
+        for (int side = 0; side < 6; side++) {
+            int bit = 1 << side;
+            int rest = connected & ~bit;
+            if ((connected & bit) != 0 && ((pull | insert) & bit) != 0 && (rest == 0 || rest == (1 << (side ^ 1)))) {
+                endSide = endSide == -1 ? side : -2; // two such sides (a pipe between two blocks): neither
+            }
+        }
+        List<BlockStateModelPart> used = new ArrayList<>(19);
+        for (int side = 0; side < 6; side++) {
+            int bit = 1 << side;
+            if ((connected & bit) != 0) {
+                int kind = (pull & bit) != 0 ? PULL : (insert & bit) != 0 ? INSERT : LINK;
+                if (kind == LINK && Integer.bitCount(connected) == 1) {
+                    kind = END;
+                } else if (side == endSide) {
+                    boolean lone = connected == bit;
+                    kind = kind == PULL ? (lone ? PULL_LONE : PULL_END) : (lone ? INSERT_LONE : INSERT_END);
+                }
+                if ((capped & ~pull & bit) != 0 && (kind == LINK || kind == END)) {
+                    kind = CAP; // step 146: ends here like a dead end (covered neighbour)
+                }
+                used.add(pieces[kind][side]);
+            } else if (endSide < 0) {
+                used.add(cores[side][coreMask(side, connected)]);
+            }
+        }
+        for (int a = 0; a < 6; a++) {
+            for (int b = a + 1; b < 6; b++) {
+                if (a / 2 != b / 2 && (connected & (1 << a)) != 0 && (connected & (1 << b)) != 0) {
+                    used.add(plugs[a][b]);
+                }
+            }
+        }
+        if (connected == 63) {
+            used.add(coreAll);
+        }
+        List<BakedQuad>[] lists = new List[7];
+        int flags = 0;
+        for (int i = 0; i < 7; i++) {
+            Direction face = i < 6 ? Direction.from3DDataValue(i) : null;
+            List<BakedQuad> quads = new ArrayList<>();
+            for (BlockStateModelPart part : used) {
+                for (BakedQuad quad : part.getQuads(face)) {
+                    int tint = quad.materialInfo().tintIndex();
+                    // Step 154: an energy pipe's pull and insert rings (tints 0-11) glow with its line.
+                    boolean lit = glow && (tint == PipeColors.BAND_TINT || energy && tint >= 0 && tint <= 11)
+                            || redstoneLit && (tint == PipeColors.LINE_TINT || tint >= 0 && tint <= 11);
+                    quads.add(lit ? glowing(quad) : quad);
+                }
+            }
+            for (BakedQuad quad : quads) {
+                flags |= quad.materialInfo().flags();
+            }
+            lists[i] = List.copyOf(quads);
+        }
+        return new Part(lists, particle, flags);
+    }
+
+    /**
+     * Step 86: the energy stripe glows: full light (lit in the dark, but lights nothing around it), no shading by face
+     * direction and no ambient occlusion.
+     */
+    private static BakedQuad glowing(BakedQuad quad) {
+        BakedQuad.MaterialInfo info = quad.materialInfo();
+        BakedQuad.MaterialInfo lit = new BakedQuad.MaterialInfo(info.sprite(), info.layer(), info.itemRenderType(),
+                info.tintIndex(), false, 15, false);
+        return new BakedQuad(quad.position0(), quad.position1(), quad.position2(), quad.position3(), quad.packedUV0(),
+                quad.packedUV1(), quad.packedUV2(), quad.packedUV3(), quad.direction(), lit, quad.bakedNormals(),
+                quad.bakedColors());
+    }
+
+    @Override
+    public Material.Baked particleMaterial() {
+        return particle;
+    }
+
+    @Override
+    @BakedQuad.MaterialFlags
+    public int materialFlags() {
+        return materialFlags;
+    }
+
+    /** One built pipe: quads per face direction (index 6: not culled). */
+    private record Part(List<BakedQuad>[] lists, Material.Baked particle, @BakedQuad.MaterialFlags int flags)
+            implements BlockStateModelPart {
+        @Override
+        public List<BakedQuad> getQuads(@Nullable Direction direction) {
+            return lists[direction == null ? 6 : direction.get3DDataValue()];
+        }
+
+        @Override
+        public boolean useAmbientOcclusion() {
+            return true;
+        }
+
+        @Override
+        public Material.Baked particleMaterial() {
+            return particle;
+        }
+
+        @Override
+        public int materialFlags() {
+            return flags;
+        }
+    }
+
+    /** The blockstate side: {@code {"type": "daisychain:pipe", "pipe": "item"}} (item, fluid, energy or universal parts). */
+    public record Unbaked(String pipe) implements CustomUnbakedBlockStateModel {
+        public static final MapCodec<Unbaked> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+                Codec.STRING.fieldOf("pipe").forGetter(Unbaked::pipe)).apply(instance, Unbaked::new));
+
+        @Override
+        public MapCodec<? extends CustomUnbakedBlockStateModel> codec() {
+            return MAP_CODEC;
+        }
+
+        @Override
+        public void resolveDependencies(Resolver resolver) {
+            PipeModels.forEachPart(pipe, resolver::markDependency);
+        }
+
+        @Override
+        public PipeBlockModel bake(ModelBaker baker) {
+            BlockStateModelPart node = part(baker, "node");
+            BlockStateModelPart coreAll = part(baker, "core_all");
+            BlockStateModelPart[][] cores = new BlockStateModelPart[6][CORE_MASKS];
+            BlockStateModelPart[][] pieces = new BlockStateModelPart[PipeModels.PIECES.length][6];
+            BlockStateModelPart[][] plugs = new BlockStateModelPart[6][6];
+            for (int side = 0; side < 6; side++) {
+                for (int mask = 0; mask < CORE_MASKS; mask++) {
+                    cores[side][mask] = part(baker, PipeModels.coreName(side, mask));
+                }
+                for (int other = side + 1; other < 6; other++) {
+                    if (other / 2 != side / 2) {
+                        plugs[side][other] = part(baker, PipeModels.plugName(side, other));
+                    }
+                }
+            }
+            for (int p = 0; p < PipeModels.PIECES.length; p++) {
+                for (int side = 0; side < 6; side++) {
+                    pieces[p][side] = part(baker, PipeModels.PIECES[p] + "_" + PipeModels.sideName(side));
+                }
+            }
+            Identifier body = Identifier.fromNamespaceAndPath(com.daisychain.Daisychain.MOD_ID,
+                    "block/" + pipe + "_pipe_straight");
+            Material.Baked particle = baker.materials().get(new Material(body), () -> "daisychain pipe particle " + pipe);
+            return new PipeBlockModel(node, cores, pieces, plugs, coreAll, particle);
+        }
+
+        private BlockStateModelPart part(ModelBaker baker, String name) {
+            return SimpleModelWrapper.bake(baker, PipeModels.partId(pipe, name), BlockModelRotation.IDENTITY);
+        }
+    }
+}

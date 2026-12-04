@@ -1,0 +1,72 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "daisychain:item/universal_pipe",
+    "tints": [
+      {
+        "type": "daisychain:pipe",
+        "index": 0
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 1
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 2
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 3
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 4
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 5
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 6
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 7
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 8
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 9
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 10
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 11
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 12
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 13
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 14
+      },
+      {
+        "type": "daisychain:pipe",
+        "index": 15
+      }
+    ]
+  }
+}

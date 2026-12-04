@@ -1,7 +1,8 @@
 {
  "variants": {
   "": {
-   "model": "daisychain:block/pipe/item/node"
+   "type": "daisychain:pipe",
+   "pipe": "item"
   }
  }
 }

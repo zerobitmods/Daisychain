@@ -4,14 +4,21 @@ import com.daisychain.Daisychain;
 import com.daisychain.block.EnergyPipeBlock;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.RedstonePipeBlock;
-import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.item.EnergyPipeItem;
 import com.daisychain.registry.ModBlocks;
 import com.daisychain.registry.ModItems;
-import net.minecraft.client.Minecraft;
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import com.mojang.serialization.Codec;
+import net.minecraft.client.color.block.BlockTintSource;
+import net.minecraft.client.color.item.ItemTintSource;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -19,6 +26,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Colors pipes by tint index. The ring behind each pull cap uses tint index = that side's
@@ -93,9 +102,31 @@ public final class PipeColors {
         return byTier(LINE_COLORS, tier);
     }
 
+    /** Tint indexes the pipe models use (0-15); 26.1 takes one tint source per index, in index order. */
+    private static final int TINT_COUNT = 16;
+
+    /**
+     * 26.1 port (step P16): one tint source per tint index. 26.1 multiplies the full ARGB colour in, so the RGB colours
+     * here get an opaque alpha.
+     */
     @SubscribeEvent
-    public static void registerBlockColors(RegisterColorHandlersEvent.Block event) {
-        event.register(PipeColors::ringColor, ModBlocks.allPipes());
+    public static void registerBlockColors(RegisterColorHandlersEvent.BlockTintSources event) {
+        List<BlockTintSource> sources = new ArrayList<>(TINT_COUNT);
+        for (int i = 0; i < TINT_COUNT; i++) {
+            int tintIndex = i;
+            sources.add(new BlockTintSource() {
+                @Override
+                public int color(BlockState state) {
+                    return 0xFF000000 | ringColor(state, null, null, tintIndex);
+                }
+
+                @Override
+                public int colorInWorld(BlockState state, BlockAndTintGetter level, BlockPos pos) {
+                    return 0xFF000000 | ringColor(state, level, pos, tintIndex);
+                }
+            });
+        }
+        event.register(sources, ModBlocks.allPipes());
     }
 
     /** Step 88: the tube color of an energy pipe tier. */
@@ -113,46 +144,60 @@ public final class PipeColors {
         return ringColor(state, level, pos, tintIndex);
     }
 
+    /**
+     * 26.1 port (step P16): pipe items take their colours from the "daisychain:pipe" tint source in their item model
+     * files (assets/daisychain/items), one per tint index. Same colours as 1.21.1's item colour handlers (steps 146,
+     * 161, 171, 88).
+     */
     @SubscribeEvent
-    public static void registerItemColors(RegisterColorHandlersEvent.Item event) {
-        // Step 146: the item / fluid / universal pipe items in their pipe colours.
-        event.register((stack, tintIndex) -> {
-            if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)) {
-                return -1;
-            }
-            int slot = PipeTints.slot(BasePipeBlock.kindOf(item.getBlock().defaultBlockState()));
-            if (slot < 0) {
-                return -1;
-            }
-            return tintIndex == BODY_TINT ? 0xFF000000 | PipeTints.body(slot)
-                    : tintIndex == LINE_TINT ? 0xFF000000 | PipeTints.line(slot) : -1;
-        }, ModItems.ITEM_PIPE.get(), ModItems.FLUID_PIPE.get(), ModItems.UNIVERSAL_PIPE.get());
-        // Step 161: the redstone pipe item, unpowered.
-        event.register((stack, tintIndex) -> tintIndex == BODY_TINT ? 0xFF000000 | REDSTONE_BODY_TINT
-                : tintIndex == LINE_TINT ? 0xFF000000 | REDSTONE_LINE_OFF_TINT : -1, ModItems.REDSTONE_PIPE.get());
-        // Step 171: the gas pipe item.
-        event.register((stack, tintIndex) -> tintIndex == BODY_TINT ? 0xFF000000 | GAS_BODY_TINT
-                : tintIndex == LINE_TINT ? 0xFF000000 | GAS_LINE_TINT : -1, ModItems.GAS_PIPE.get());
-        event.register((stack, tintIndex) -> {
-            if (!(stack.getItem() instanceof EnergyPipeItem pipe)) {
-                return -1;
-            }
+    public static void registerItemTints(RegisterColorHandlersEvent.ItemTintSources event) {
+        event.register(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "pipe"), PipeItemTint.MAP_CODEC);
+    }
+
+    /** An item's colour for one tint index (-1: not tinted). */
+    static int itemColor(ItemStack stack, int tintIndex) {
+        if (stack.getItem() instanceof EnergyPipeItem pipe) {
             return tintIndex == BAND_TINT ? 0xFF000000 | bandColor(pipe.tier())
                     : tintIndex == BODY_TINT ? 0xFF000000 | bodyColor(pipe.tier())
                     : tintIndex == CAP_TINT ? 0xFF000000 | capColor(pipe.tier()) : -1;
-        }, ModItems.energyPipes());
+        }
+        if (stack.is(ModItems.REDSTONE_PIPE.get())) {
+            return tintIndex == BODY_TINT ? 0xFF000000 | REDSTONE_BODY_TINT
+                    : tintIndex == LINE_TINT ? 0xFF000000 | REDSTONE_LINE_OFF_TINT : -1;
+        }
+        if (stack.is(ModItems.GAS_PIPE.get())) {
+            return tintIndex == BODY_TINT ? 0xFF000000 | GAS_BODY_TINT
+                    : tintIndex == LINE_TINT ? 0xFF000000 | GAS_LINE_TINT : -1;
+        }
+        if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)) {
+            return -1;
+        }
+        int slot = PipeTints.slot(BasePipeBlock.kindOf(item.getBlock().defaultBlockState()));
+        if (slot < 0) {
+            return -1;
+        }
+        return tintIndex == BODY_TINT ? 0xFF000000 | PipeTints.body(slot)
+                : tintIndex == LINE_TINT ? 0xFF000000 | PipeTints.line(slot) : -1;
+    }
+
+    /** {@code {"type": "daisychain:pipe", "index": 13}}: the pipe item's colour for that tint index. */
+    public record PipeItemTint(int index) implements ItemTintSource {
+        public static final MapCodec<PipeItemTint> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+                Codec.INT.fieldOf("index").forGetter(PipeItemTint::index)).apply(instance, PipeItemTint::new));
+
+        @Override
+        public int calculate(ItemStack stack, @Nullable ClientLevel level, @Nullable LivingEntity owner) {
+            return itemColor(stack, index);
+        }
+
+        @Override
+        public MapCodec<? extends ItemTintSource> type() {
+            return MAP_CODEC;
+        }
     }
 
     private static int ringColor(BlockState state, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, int tintIndex) {
-        if (tintIndex >= PipeBakedModel.COVER_TINT_OFFSET) {
-            // Step 126: a covered pipe draws its cover's quads, so their tints are the cover's (grass, leaves, water...).
-            // Step 129: those quads carry COVER_TINT_OFFSET (PipeBakedModel), so with a wrench in hand, when the pipe
-            // is drawn too, lower tint indexes are the pipe's own and get the pipe colors below.
-            PipeDataBlockEntity covered = level == null || pos == null ? null : BasePipeBlock.getData(level, pos, state);
-            BlockState cover = covered == null ? null : covered.cover();
-            return cover == null ? -1 : Minecraft.getInstance().getBlockColors()
-                    .getColor(cover, level, pos, tintIndex - PipeBakedModel.COVER_TINT_OFFSET);
-        }
+        // 26.1 port: cover tints (step 126/129, COVER_TINT_OFFSET) come back with the covers.
         if (BasePipeBlock.kindOf(state).isRedstone()) {
             // Step 161: body, line and rings (0-11, the line colour like the other pipes).
             int line = state.getValue(RedstonePipeBlock.POWERED) ? REDSTONE_LINE_ON_TINT : REDSTONE_LINE_OFF_TINT;
