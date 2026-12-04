@@ -1,5 +1,12 @@
 package com.daisychain.client;
 
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.client.renderer.ShapeRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.multiplayer.ClientLevel;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.input.InputWithModifiers;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
@@ -126,11 +133,6 @@ public final class PipeSidesScreen extends Screen {
 
     // View state, kept across re-inits (window resize).
     private boolean view3d;
-    /**
-     * 26.1 (step P17): drawing blocks inside a screen now goes through a picture-in-picture renderer, so the 3D view
-     * is off (its key greyed out) until that step; the flat cross of side squares works as before.
-     */
-    private static final boolean VIEW_3D_READY = false;
     private float yawOffset = 30.0F;
     private float pitch = 25.0F;
     private float zoom = 22.0F;
@@ -152,7 +154,7 @@ public final class PipeSidesScreen extends Screen {
         super(Component.translatable("screen.daisychain.pipe_sides"));
         this.pos = pos;
         this.returnSide = returnSide;
-        this.view3d = VIEW_3D_READY && DaisychainClientConfig.sidesView3d();
+        this.view3d = DaisychainClientConfig.sidesView3d();
         java.util.Arrays.fill(blockNames, Component.empty());
     }
 
@@ -175,7 +177,6 @@ public final class PipeSidesScreen extends Screen {
         DaisyKey key3d = addRenderableWidget(DaisyKey.text(panelX + 169 - width3d, panelY + 5, width3d, 13,
                 () -> label3d, () -> view3d, DaisyGui.ON, DaisyGui.ON_INK, () -> setView(!view3d)));
         key3d.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.sides.view_3d_help")));
-        key3d.active = VIEW_3D_READY;
 
         for (int i = 0; i < 6; i++) {
             int x = panelX + CROSS_X + CELLS[i][0] * (SQUARE + GAP);
@@ -459,7 +460,55 @@ public final class PipeSidesScreen extends Screen {
 
     /** The pipe and its six neighbors as real block models, plus an outline per side in its mode color. */
     private void render3d(GuiGraphicsExtractor graphics, int hovered) {
-        // Comes back with the picture-in-picture renderer (see VIEW_3D_READY).
+        BlockState state = pipeState();
+        if (state == null || minecraft == null || minecraft.level == null) {
+            return;
+        }
+        int left = panelX + VIEW_LEFT;
+        int top = panelY + VIEW_TOP;
+        DaisyGui.round(graphics, left, top, left + VIEW_WIDTH, top + VIEW_HEIGHT, DaisyGui.SLOT_EDGE, 1);
+        graphics.fill(left + 1, top + 1, left + VIEW_WIDTH - 1, top + VIEW_HEIGHT - 1, DaisyGui.SLOT);
+        if (DaisychainClientConfig.showHints()) {
+            graphics.text(font, Component.translatable("screen.daisychain.view_3d_hint"), left + 4, top + 4,
+                    DaisyGui.FAINT, false);
+        }
+        // 26.1 (step P18): drawn by PipePreview's picture-in-picture renderer into the view's inner box.
+        ClientLevel level = minecraft.level;
+        Direction[] at = sides.clone();
+        int[] colors = new int[6];
+        for (int i = 0; i < 6; i++) {
+            colors[i] = i == selected ? DaisyGui.WHITE : i == hovered ? DaisyGui.DIM : 0xFF000000 | SHOW_COLORS[shown[i]];
+        }
+        int chosen = selected;
+        float lineWidth = minecraft.getWindow().getAppropriateLineWidth();
+        PipePreview.Scene scene = new PipePreview.Scene() {
+            @Override
+            public void blocks(PoseStack pose, MultiBufferSource buffers) {
+                PipePreview.block(state, level, pos, pose, buffers, null);
+                for (Direction side : at) {
+                    BlockPos where = pos.relative(side);
+                    BlockState neighbor = level.getBlockState(where);
+                    if (neighbor.isAir() || neighbor.getRenderShape() == RenderShape.INVISIBLE) {
+                        continue;
+                    }
+                    pose.pushPose();
+                    pose.translate(side.getStepX(), side.getStepY(), side.getStepZ());
+                    PipePreview.block(neighbor, level, where, pose, buffers, null);
+                    pose.popPose();
+                }
+            }
+
+            @Override
+            public void lines(PoseStack pose, VertexConsumer lines) {
+                for (int i = 0; i < 6; i++) {
+                    double grow = i == chosen ? 0.04 : 0.015;
+                    ShapeRenderer.renderShape(pose, lines, Shapes.create(neighborBox(at[i]).inflate(grow)), 0, 0, 0,
+                            colors[i], lineWidth);
+                }
+            }
+        };
+        PipePreview.submit(graphics, scene, pitch, yawDegrees(), left + 1, top + 1, left + VIEW_WIDTH - 1,
+                top + VIEW_HEIGHT - 1, zoom);
     }
 
     /** Turns the view so the side facing the player is toward the screen, then adds the player's drag. */

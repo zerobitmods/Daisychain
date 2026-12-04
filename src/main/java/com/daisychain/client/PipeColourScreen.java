@@ -1,5 +1,11 @@
 package com.daisychain.client;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.MultiBufferSource;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.daisychain.registry.ModBlocks;
+import com.daisychain.block.BasePipeBlock;
 import net.minecraft.client.input.MouseButtonEvent;
 import com.daisychain.block.SideState;
 import com.daisychain.config.DaisychainClientConfig;
@@ -224,19 +230,35 @@ public final class PipeColourScreen extends Screen {
         if (minecraft == null) {
             return;
         }
-        // 26.1 (step P17): the 3D pipe preview needs the picture-in-picture renderer and comes back with it. Until
-        // then a flat stand-in: a pipe drawn side-on in the chosen body colour with its line down the middle.
-        int bodyTint = PipeTints.tintFor(slot, false, body[slot]);
-        int lineTint = PipeTints.tintFor(slot, true, line[slot]);
+        Block block = (slot == 0 ? ModBlocks.ITEM_PIPE : slot == 1 ? ModBlocks.FLUID_PIPE : ModBlocks.UNIVERSAL_PIPE).get();
+        BlockState center = pipe(block, BasePipeBlock.NORTH, BasePipeBlock.SOUTH, BasePipeBlock.EAST);
+        int bodyTint = 0xFF000000 | PipeTints.tintFor(slot, false, body[slot]);
+        int lineTint = 0xFF000000 | PipeTints.tintFor(slot, true, line[slot]);
         int x0 = left + VIEW_X;
         int y0 = top + VIEW_Y;
-        int mid = y0 + VIEW_SIZE / 2;
-        graphics.fill(x0 + 8, mid - 8, x0 + VIEW_SIZE - 8, mid + 8, 0xFF000000 | bodyTint);
-        graphics.fill(x0 + 8, mid - 2, x0 + VIEW_SIZE - 8, mid + 2, 0xFF000000 | lineTint);
+        // 26.1 (step P18): drawn by PipePreview's picture-in-picture renderer. A small T: the middle pipe, a dead end
+        // north and south, one block east.
+        PipePreview.Scene scene = (pose, buffers) -> {
+            draw(pose, buffers, center, 0, 0, 0, bodyTint, lineTint);
+            draw(pose, buffers, pipe(block, BasePipeBlock.SOUTH), 0, 0, -1, bodyTint, lineTint);
+            draw(pose, buffers, pipe(block, BasePipeBlock.NORTH), 0, 0, 1, bodyTint, lineTint);
+            draw(pose, buffers, pipe(block, BasePipeBlock.WEST), 1, 0, 0, bodyTint, lineTint);
+        };
+        PipePreview.submit(graphics, scene, pitch, yaw, x0 + 1, y0 + 1, x0 + VIEW_SIZE - 1, y0 + VIEW_SIZE - 1, 30.0F);
         if (DaisychainClientConfig.showHints()) {
             DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.drag")),
                     x0 + 4, y0 + VIEW_SIZE - 11, DaisyGui.FAINT);
         }
+    }
+
+    private static void draw(PoseStack pose, MultiBufferSource buffers, BlockState state, int dx, int dy, int dz,
+                             int bodyTint, int lineTint) {
+        pose.pushPose();
+        pose.translate(dx, dy, dz);
+        PipePreview.block(state, BlockAndTintGetter.EMPTY, BlockPos.ZERO, pose, buffers,
+                tint -> tint == PipeColors.BODY_TINT ? bodyTint : tint == PipeColors.LINE_TINT ? lineTint
+                        : 0xFF000000 | PipeColors.color(state, null, null, tint));
+        pose.popPose();
     }
 
     @SafeVarargs
