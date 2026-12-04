@@ -4,21 +4,13 @@ import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.net.PasteHighlightPayload;
 import com.daisychain.registry.ModItems;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.Tesselator;
-import net.minecraft.client.renderer.GameRenderer;
-import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.util.ARGB;
+import net.minecraft.util.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import com.daisychain.net.LagHighlightPayload;
@@ -35,7 +27,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import com.daisychain.net.UndoPastePayload;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 import javax.annotation.Nullable;
@@ -55,6 +47,9 @@ import javax.annotation.Nullable;
  * Step 116: also the red outlines from /daisychain lag (the busiest pull sides), shown for 30 s whatever the player
  * holds.
  * Client only.
+ * <p>
+ * Step P29 (26.1): the faint copy goes through ThroughWallLines (26.1 has no RenderSystem state switching); boxes are
+ * drawn edge by edge here (no allocation per frame), with ARGB colours and the window's line width.
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
 public final class PasteHighlights {
@@ -197,12 +192,12 @@ public final class PasteHighlights {
         Minecraft minecraft = Minecraft.getInstance();
         while (CopierKeys.UNDO_PASTE.consumeClick()) {
             if (minecraft.player != null && minecraft.screen == null && holdingCopier(minecraft.player)) {
-                PacketDistributor.sendToServer(UndoPastePayload.UNDO);
+                ClientPacketDistributor.sendToServer(UndoPastePayload.UNDO);
             }
         }
         while (CopierKeys.REDO_PASTE.consumeClick()) {
             if (minecraft.player != null && minecraft.screen == null && holdingCopier(minecraft.player)) {
-                PacketDistributor.sendToServer(UndoPastePayload.REDO);
+                ClientPacketDistributor.sendToServer(UndoPastePayload.REDO);
             }
         }
     }
@@ -222,10 +217,7 @@ public final class PasteHighlights {
     }
 
     @SubscribeEvent
-    public static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
-            return;
-        }
+    public static void onRenderLevelStage(RenderLevelStageEvent.AfterTranslucentBlocks event) {
         long now = Util.getMillis();
         if (preview.count > 0 && now >= previewEnd) {
             preview.count = 0;
@@ -246,7 +238,8 @@ public final class PasteHighlights {
             return;
         }
         PoseStack poseStack = event.getPoseStack();
-        Vec3 camera = event.getCamera().getPosition();
+        Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
+        float width = minecraft.gameRenderer.getGameRenderState().windowRenderState.appropriateLineWidth;
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         // The gold preview fades out over its last moments, so the end of the confirm window is visible.
         float previewAlpha = Math.min(1.0F, (previewEnd - now) / (float) FADE_MS);
@@ -254,53 +247,29 @@ public final class PasteHighlights {
 
         // A side in more than one group is drawn once, in the color that says the most: the gold preview first,
         // then the white copied-from side, then green/blue (so the copied side doesn't show green and white at once).
-        // Faint copy drawn through walls. Drawn directly with the depth test off (not through a render type), so
-        // rendering mods that batch or replace render types (Sodium, Iris, ImmediatelyFast...) can't put walls back
-        // in front of it.
-        BufferBuilder through = Tesselator.getInstance().begin(VertexFormat.Mode.LINES,
-                DefaultVertexFormat.POSITION_COLOR_NORMAL);
+        // Faint copy drawn through walls.
+        VertexConsumer through = buffers.getBuffer(ThroughWallLines.TYPE);
         if (copier) {
-            draw(poseStack, through, camera, result, 0.35F, preview, source);
-            draw(poseStack, through, camera, source, 0.35F, preview, null);
-            draw(poseStack, through, camera, preview, 0.35F * previewAlpha, null, null);
+            draw(poseStack, through, camera, result, 0.35F, preview, source, width);
+            draw(poseStack, through, camera, source, 0.35F, preview, null, width);
+            draw(poseStack, through, camera, preview, 0.35F * previewAlpha, null, null, width);
         }
         if (showLag) {
             // Brighter through walls than the copier's outlines: the point is to find them behind walls.
-            draw(poseStack, through, camera, lag, 0.8F * lagAlpha, null, null);
+            draw(poseStack, through, camera, lag, 0.8F * lagAlpha, null, null, width);
         }
-        MeshData mesh = through.build();
-        if (mesh != null) {
-            drawThroughWalls(minecraft, () -> BufferUploader.drawWithShader(mesh));
-        }
+        buffers.endBatch(ThroughWallLines.TYPE);
 
-        VertexConsumer lines = buffers.getBuffer(RenderType.lines());
+        VertexConsumer lines = buffers.getBuffer(RenderTypes.lines());
         if (copier) {
-            draw(poseStack, lines, camera, result, 1.0F, preview, source);
-            draw(poseStack, lines, camera, source, 1.0F, preview, null);
-            draw(poseStack, lines, camera, preview, previewAlpha, null, null);
+            draw(poseStack, lines, camera, result, 1.0F, preview, source, width);
+            draw(poseStack, lines, camera, source, 1.0F, preview, null, width);
+            draw(poseStack, lines, camera, preview, previewAlpha, null, null, width);
         }
         if (showLag) {
-            draw(poseStack, lines, camera, lag, lagAlpha, null, null);
+            draw(poseStack, lines, camera, lag, lagAlpha, null, null, width);
         }
-        buffers.endBatch(RenderType.lines());
-    }
-
-    /** Runs the draw with blending on and the depth test, depth writes and culling off; puts everything back after. */
-    static void drawThroughWalls(Minecraft minecraft, Runnable drawCall) {
-        RenderSystem.setShader(GameRenderer::getRendertypeLinesShader);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableCull();
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        // Same line width vanilla uses for its line render types.
-        RenderSystem.lineWidth(Math.max(2.5F, minecraft.getWindow().getWidth() / 1920.0F * 2.5F));
-        drawCall.run();
-        RenderSystem.lineWidth(1.0F);
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        buffers.endBatch(RenderTypes.lines());
     }
 
     /** True if the group has this side (only checked for the small preview and source groups). */
@@ -317,13 +286,12 @@ public final class PasteHighlights {
     }
 
     private static void draw(PoseStack poseStack, VertexConsumer lines, Vec3 camera, Group group, float alpha,
-                             Group skipA, Group skipB) {
+                             Group skipA, Group skipB, float width) {
         if (group.count == 0 || alpha <= 0) {
             return;
         }
-        float r = ((group.color >> 16) & 0xFF) / 255.0F;
-        float g = ((group.color >> 8) & 0xFF) / 255.0F;
-        float b = (group.color & 0xFF) / 255.0F;
+        int color = ARGB.color(Math.round(Math.min(alpha, 1.0F) * 255.0F), group.color);
+        PoseStack.Pose pose = poseStack.last();
         // Checking a big preview for every result side would be slow; only skip when the preview is small.
         Group skipPreview = skipA != null && skipA.count <= 64 ? skipA : null;
         for (int i = 0; i < group.count; i++) {
@@ -331,12 +299,38 @@ public final class PasteHighlights {
             if (has(skipPreview, packed, group.sides[i]) || has(skipB, packed, group.sides[i])) {
                 continue;
             }
-            poseStack.pushPose();
-            poseStack.translate(BlockPos.getX(packed) - camera.x, BlockPos.getY(packed) - camera.y,
-                    BlockPos.getZ(packed) - camera.z);
-            LevelRenderer.renderLineBox(poseStack, lines, ARM_BOXES[group.sides[i]], r, g, b, alpha);
-            LevelRenderer.renderLineBox(poseStack, lines, FACE_BOXES[group.sides[i]], r, g, b, alpha);
-            poseStack.popPose();
+            float x = (float) (BlockPos.getX(packed) - camera.x);
+            float y = (float) (BlockPos.getY(packed) - camera.y);
+            float z = (float) (BlockPos.getZ(packed) - camera.z);
+            box(pose, lines, ARM_BOXES[group.sides[i]], x, y, z, color, width);
+            box(pose, lines, FACE_BOXES[group.sides[i]], x, y, z, color, width);
         }
+    }
+
+    /** The 12 edges of a box moved by (x, y, z). */
+    private static void box(PoseStack.Pose pose, VertexConsumer lines, AABB box, float x, float y, float z, int color,
+                            float width) {
+        float x0 = (float) box.minX + x;
+        float y0 = (float) box.minY + y;
+        float z0 = (float) box.minZ + z;
+        float x1 = (float) box.maxX + x;
+        float y1 = (float) box.maxY + y;
+        float z1 = (float) box.maxZ + z;
+        for (int a = 0; a < 2; a++) {
+            float ya = a == 0 ? y0 : y1;
+            for (int b = 0; b < 2; b++) {
+                float zb = b == 0 ? z0 : z1;
+                float xb = b == 0 ? x0 : x1;
+                edge(pose, lines, x0, ya, zb, x1, ya, zb, 1, 0, 0, color, width); // along x
+                edge(pose, lines, xb, ya, z0, xb, ya, z1, 0, 0, 1, color, width); // along z
+                edge(pose, lines, a == 0 ? x0 : x1, y0, zb, a == 0 ? x0 : x1, y1, zb, 0, 1, 0, color, width); // along y
+            }
+        }
+    }
+
+    private static void edge(PoseStack.Pose pose, VertexConsumer lines, float xa, float ya, float za, float xb, float yb,
+                             float zb, float nx, float ny, float nz, int color, float width) {
+        lines.addVertex(pose, xa, ya, za).setColor(color).setNormal(pose, nx, ny, nz).setLineWidth(width);
+        lines.addVertex(pose, xb, yb, zb).setColor(color).setNormal(pose, nx, ny, nz).setLineWidth(width);
     }
 }

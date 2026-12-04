@@ -67,14 +67,12 @@ public final class DaisychainNetwork {
 
     /** Client, step 116c: /daisychain lag outlines. Only runs on the client (see handlePasteHighlight). */
     private static void handleLagHighlight(LagHighlightPayload payload, IPayloadContext context) {
-        // PORT-CLIENT (26.1): back when client/ is ported.
-        // com.daisychain.client.ClientAccess.showLagHighlight(payload.dimension(), payload.positions(), payload.sides());
+        com.daisychain.client.ClientAccess.showLagHighlight(payload.dimension(), payload.positions(), payload.sides());
     }
 
     /** Client: Settings Copier outlines. Only runs on the client, so the client class is never loaded on a server. */
     private static void handlePasteHighlight(PasteHighlightPayload payload, IPayloadContext context) {
-        // PORT-CLIENT (26.1): back when client/ is ported.
-        // com.daisychain.client.ClientAccess.showPasteHighlight(payload.kind(), payload.positions(), payload.sides());
+        com.daisychain.client.ClientAccess.showPasteHighlight(payload.kind(), payload.positions(), payload.sides());
     }
 
     /**
