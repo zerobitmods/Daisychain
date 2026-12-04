@@ -7,26 +7,21 @@ import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.config.DaisychainConfig;
 import com.daisychain.item.FacadeItem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -56,6 +51,9 @@ import java.util.List;
  * Cost: nothing unless sneaking with facades. Then the walk and the outline are worked out again only when the looked-at
  * pipe, the facade, the stack size or a cover in the world changes, and otherwise every {@link #REFRESH_TICKS} ticks
  * (pipes added or unlinked). Each frame only replays the stored edges: no allocations.
+ * <p>
+ * Step P28b (26.1): the faint through-walls copy uses ThroughWallLines (no RenderSystem state switching in 26.1);
+ * colours carry their alpha (ARGB), lines their width.
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
 public final class FacadeMassPreview {
@@ -191,31 +189,25 @@ public final class FacadeMassPreview {
     }
 
     @SubscribeEvent
-    public static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES || edges.length == 0) {
+    public static void onRenderLevelStage(RenderLevelStageEvent.AfterTranslucentBlocks event) {
+        if (edges.length == 0) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
         PoseStack poseStack = event.getPoseStack();
-        Vec3 camera = event.getCamera().getPosition();
-        // Faint copy through walls (pipes inside walls are where facades go), like the Settings Copier's outlines.
-        BufferBuilder through = Tesselator.getInstance().begin(VertexFormat.Mode.LINES,
-                DefaultVertexFormat.POSITION_COLOR_NORMAL);
-        draw(poseStack, through, camera, 0.35F);
-        MeshData mesh = through.build();
-        if (mesh != null) {
-            PasteHighlights.drawThroughWalls(minecraft, () -> BufferUploader.drawWithShader(mesh));
-        }
+        Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
+        float width = minecraft.gameRenderer.getGameRenderState().windowRenderState.appropriateLineWidth;
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        draw(poseStack, buffers.getBuffer(RenderType.lines()), camera, 1.0F);
-        buffers.endBatch(RenderType.lines());
+        // Faint copy through walls (pipes inside walls are where facades go), like the Settings Copier's outlines.
+        draw(poseStack, buffers.getBuffer(ThroughWallLines.TYPE), camera, 0.35F, width);
+        buffers.endBatch(ThroughWallLines.TYPE);
+        draw(poseStack, buffers.getBuffer(RenderTypes.lines()), camera, 1.0F, width);
+        buffers.endBatch(RenderTypes.lines());
     }
 
-    private static void draw(PoseStack poseStack, VertexConsumer lines, Vec3 camera, float alpha) {
+    private static void draw(PoseStack poseStack, VertexConsumer lines, Vec3 camera, float alpha, float width) {
         PoseStack.Pose pose = poseStack.last();
-        float r = ((COLOR >> 16) & 0xFF) / 255.0F;
-        float g = ((COLOR >> 8) & 0xFF) / 255.0F;
-        float b = (COLOR & 0xFF) / 255.0F;
+        int color = ARGB.color(Math.round(alpha * 255.0F), COLOR);
         int[] e = edges;
         for (int i = 0; i + FacadeOutline.INTS_PER_EDGE <= e.length; i += FacadeOutline.INTS_PER_EDGE) {
             float x = (float) (e[i] - camera.x);
@@ -225,8 +217,9 @@ public final class FacadeMassPreview {
             float nx = axis == 0 ? 1.0F : 0.0F;
             float ny = axis == 1 ? 1.0F : 0.0F;
             float nz = axis == 2 ? 1.0F : 0.0F;
-            lines.addVertex(pose, x, y, z).setColor(r, g, b, alpha).setNormal(pose, nx, ny, nz);
-            lines.addVertex(pose, x + nx, y + ny, z + nz).setColor(r, g, b, alpha).setNormal(pose, nx, ny, nz);
+            lines.addVertex(pose, x, y, z).setColor(color).setNormal(pose, nx, ny, nz).setLineWidth(width);
+            lines.addVertex(pose, x + nx, y + ny, z + nz).setColor(color).setNormal(pose, nx, ny, nz)
+                    .setLineWidth(width);
         }
     }
 
@@ -236,7 +229,7 @@ public final class FacadeMassPreview {
         event.registerAbove(VanillaGuiLayers.CROSSHAIR, LAYER, FacadeMassPreview::renderLine);
     }
 
-    private static void renderLine(GuiGraphics graphics, DeltaTracker deltaTracker) {
+    private static void renderLine(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         Component text = line;
         Minecraft minecraft = Minecraft.getInstance();
         if (text == null || minecraft.options.hideGui) {
@@ -245,6 +238,6 @@ public final class FacadeMassPreview {
         Font font = minecraft.font;
         int x = (graphics.guiWidth() - font.width(text)) / 2;
         int y = graphics.guiHeight() / 2 + 12;
-        graphics.drawString(font, text, x, y, 0xFFFFFF, true);
+        graphics.text(font, text, x, y, 0xFFFFFFFF, true);
     }
 }
