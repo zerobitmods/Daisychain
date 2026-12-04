@@ -470,6 +470,26 @@ public final class WrenchCoverOverlay {
         return LightCoordsUtil.pack(Math.max(block - 1, 0), skyAbove == 15 ? 15 : Math.max(sky - 1, 0));
     }
 
+    /**
+     * Step P26c: the redrawn neighbor faces go in with the opaque world, before the block outline. Drawn after it,
+     * the outline's lines along a covered pipe's bottom edges had already blended with the sky behind them (the
+     * floor there isn't in the chunk mesh) and then hid the floor: sky-coloured lines around the pipe (black at 40%
+     * over the sky measures 98,118,153; the screenshot showed 109,124,150).
+     */
+    @SubscribeEvent
+    static void onOpaqueFeatures(RenderLevelStageEvent.AfterOpaqueFeatures event) {
+        if (QUADS.isEmpty() || !WrenchSeeThrough.isActive()) {
+            return;
+        }
+        if (neighborFaces == null) {
+            neighborFaces = type(NEIGHBOR_PIPELINE, "cover_neighbor_face");
+        }
+        MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        draw(event.getPoseStack(), event.getLevelRenderState().cameraRenderState.pos,
+                buffers.getBuffer(neighborFaces), 1);
+        buffers.endBatch(neighborFaces);
+    }
+
     @SubscribeEvent
     static void onRenderLevelStage(RenderLevelStageEvent.AfterTranslucentBlocks event) {
         Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
@@ -478,12 +498,9 @@ public final class WrenchCoverOverlay {
         boolean overlay = !QUADS.isEmpty() && WrenchSeeThrough.isActive();
         if (overlay) {
             if (faded == null) {
-                neighborFaces = type(NEIGHBOR_PIPELINE, "cover_neighbor_face");
                 faded = type(FADED_PIPELINE, "faded_cover");
                 depth = type(DEPTH_PIPELINE, "faded_cover_depth");
             }
-            draw(pose, camera, buffers.getBuffer(neighborFaces), 1);
-            buffers.endBatch(neighborFaces);
             draw(pose, camera, buffers.getBuffer(faded), 0);
             buffers.endBatch(faded);
         }
