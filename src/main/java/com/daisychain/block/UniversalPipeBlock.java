@@ -30,8 +30,7 @@ public final class UniversalPipeBlock extends BasePipeBlock {
 
     @Override
     protected boolean canConnectToBlock(Level level, BlockPos targetPos, Direction targetSide) {
-        return FluidPipeBlock.isCauldron(level, targetPos) // step P13: known without asking
-                || level.getCapability(Capabilities.Item.BLOCK, targetPos, targetSide) != null
+        return level.getCapability(Capabilities.Item.BLOCK, targetPos, targetSide) != null
                 || level.getCapability(Capabilities.Fluid.BLOCK, targetPos, targetSide) != null
                 || level.getCapability(Capabilities.Energy.BLOCK, targetPos, targetSide) != null
                 || com.daisychain.compat.Chemicals.hasHandler(level, targetPos, targetSide); // step 176
