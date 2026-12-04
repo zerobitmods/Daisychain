@@ -132,6 +132,9 @@ neoForge {
             client()
             // Open the dev game window at 1920x1080 (zerobit, step 32b).
             programArguments.addAll '--width', '1920', '--height', '1080'
+            // Step P30a: Jade 26.1.12 still ships the old mod-list description key, and NeoForge's dev-only check for
+            // it stops the dev game on a warning screen (quick play never opens the world). Not shown to players.
+            systemProperty 'neoforge.warnings.mods.info.description.hide', 'true'
             // Step 140: -Pquick_play=<world folder in run/saves> opens that world straight away; -Pdev_shot=<name>
             // turns on the dev-only screenshot run (src/dev devclient/DevShot).
             if (project.hasProperty('quick_play')) {
