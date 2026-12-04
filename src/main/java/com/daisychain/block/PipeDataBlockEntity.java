@@ -1,6 +1,7 @@
 package com.daisychain.block;
 
 import com.daisychain.filter.ItemFilter;
+import com.daisychain.filter.StackNbt;
 import com.daisychain.filter.MatchMode;
 import com.daisychain.item.FacadeItem;
 import com.daisychain.item.UpgradeItem;
@@ -1114,7 +1115,9 @@ public final class PipeDataBlockEntity extends BlockEntity {
             tag.putBoolean(CHEMICALS_KNOWN, true); // step 176: saved since universal pipes carry chemicals
         }
         if (cover != null) {
-            tag.put("Cover", NbtUtils.writeBlockState(cover)); // step 125
+            CompoundTag coverTag = NbtUtils.writeBlockState(cover); // step 125
+            coverTag.putInt(StackNbt.VERSION_KEY, StackNbt.currentVersion()); // step P41: see readCover
+            tag.put("Cover", coverTag);
         }
     }
 
@@ -1206,10 +1209,14 @@ public final class PipeDataBlockEntity extends BlockEntity {
         }
     }
 
-    /** A saved cover, or null if its block no longer exists (its mod was removed: reads as air). */
+    /**
+     * A saved cover, or null if its block no longer exists (its mod was removed: reads as air). Step P41: a cover saved
+     * without a data version comes from 1.21.1 and goes through Minecraft's fixers first (1.21.1's chain is iron_chain).
+     */
     @Nullable
     private static BlockState readCover(CompoundTag tag, HolderLookup.Provider registries) {
-        BlockState state = NbtUtils.readBlockState(registries.lookupOrThrow(Registries.BLOCK), tag);
+        CompoundTag current = StackNbt.upgradeBlockState(tag, tag.getIntOr(StackNbt.VERSION_KEY, StackNbt.VERSION_1_21_1));
+        BlockState state = NbtUtils.readBlockState(registries.lookupOrThrow(Registries.BLOCK), current);
         return state.isAir() ? null : state;
     }
 

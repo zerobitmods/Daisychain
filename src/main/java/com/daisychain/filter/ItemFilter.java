@@ -684,6 +684,7 @@ public final class ItemFilter {
             CompoundTag entry = new CompoundTag();
             entry.putByte("Slot", (byte) i);
             entry.put("Item", StackNbt.save(entries[i], registries));
+            entry.putInt(StackNbt.VERSION_KEY, StackNbt.currentVersion()); // step P41: see load
             entry.putByte("Mode", (byte) modes[i].id());
             Identifier tag = tagId(i);
             if (tag != null) {
@@ -727,7 +728,10 @@ public final class ItemFilter {
             if (slot < 0 || slot >= SIZE || !entry.getCompound("Item").isPresent()) {
                 continue;
             }
-            ItemStack ghost = ghostOf(StackNbt.parseItem(registries, entry.getCompoundOrEmpty("Item")), registries);
+            // Step P41: entries saved without a data version come from 1.21.1; Minecraft's fixers update them first.
+            CompoundTag item = StackNbt.upgradeItem(entry.getCompoundOrEmpty("Item"),
+                    entry.getIntOr(StackNbt.VERSION_KEY, StackNbt.VERSION_1_21_1));
+            ItemStack ghost = ghostOf(StackNbt.parseItem(registries, item), registries);
             if (ghost.isEmpty()) {
                 continue;
             }
