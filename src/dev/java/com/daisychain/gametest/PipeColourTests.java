@@ -78,9 +78,11 @@ public final class PipeColourTests {
                 data.setUpgradeLevel(Direction.EAST, 2);
                 state = helper.getLevel().getBlockState(pos);
                 int plain = PipeColors.color(state, null, null, 0);
-                helper.assertTrue(PipeColors.color(state, helper.getLevel(), pos, Direction.WEST.get3DDataValue()) == plain,
+                // Step P35 (26.1): the colour code takes the client's world view (BlockAndTintGetter), which the test
+                // server's level isn't. It only reads the world for cover colours, and these pipes have none.
+                helper.assertTrue(PipeColors.color(state, null, null, Direction.WEST.get3DDataValue()) == plain,
                         kinds[k] + ": an upgraded pull ring shows the upgrade");
-                helper.assertTrue(PipeColors.color(state, helper.getLevel(), pos, 6 + Direction.EAST.get3DDataValue()) == plain,
+                helper.assertTrue(PipeColors.color(state, null, null, 6 + Direction.EAST.get3DDataValue()) == plain,
                         kinds[k] + ": a parked upgrade shows on the insert ring");
             } else {
                 helper.fail(kinds[k] + ": no block entity to hold an upgrade");

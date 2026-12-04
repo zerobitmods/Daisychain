@@ -9,9 +9,10 @@ version="${mod_version}"
 displayName="${mod_name}"
 authors="zerobit"
 displayURL="https://modrinth.com/mod/daisychain"
-# Pixel-art logo shown in the mod list; logoBlur=false keeps the pixels sharp.
-logoFile="daisychain_logo.png"
-logoBlur=false
+# Pixel-art logo shown in the mod list; iconBlur=false keeps the pixels sharp. Step P35: 26.1 reads iconFile (square
+# icon) and warns about the old logoFile key.
+iconFile="daisychain_logo.png"
+iconBlur=false
 description='''
 Fast, lag-friendly pipes for items, fluids and energy.
 '''

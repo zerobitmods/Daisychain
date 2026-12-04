@@ -38,7 +38,7 @@ import java.util.function.Consumer;
 public final class DevGameTests {
     /**
      * Every class holding game tests. Not yet on 26.1: GasPipeTests, ChemicalFilterTests, ChemicalSlotTests and
-     * MekanismEnergyTests (with Mekanism), PipeColourTests (with the client code).
+     * MekanismEnergyTests (with Mekanism). PipeColourTests back since P35.
      */
     private static final List<Class<?>> HOLDERS = List.of(
             BigInventoryTests.class,
@@ -54,6 +54,7 @@ public final class DevGameTests {
             HandlerFailureTests.class,
             MultiblockSourceTests.class,
             NeverConnectTests.class,
+            PipeColourTests.class,
             PipeOutlineTests.class,
             RedstoneChunkTests.class,
             RedstonePipeTests.class,
