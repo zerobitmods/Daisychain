@@ -2,7 +2,11 @@ package com.daisychain.filter;
 
 import com.daisychain.Daisychain;
 import com.mojang.datafixers.DSL;
+import com.mojang.datafixers.util.Pair;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.Dynamic;
+import com.mojang.serialization.DynamicOps;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -11,6 +15,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /**
@@ -25,6 +30,31 @@ public final class StackNbt {
     public static final int VERSION_1_21_1 = 3955;
     /** Step P41: the key the data version is saved under, next to a filter item or inside a cover. */
     public static final String VERSION_KEY = "DataVersion";
+
+    /**
+     * Step P42: BlockState.CODEC, except that a block state it can't read is first brought up to date by Minecraft's
+     * block-state fixer, as saved on 1.21.1 (a facade item's block: Minecraft updates the item in a chest, not the block
+     * inside Daisychain's component, so a 1.21.1 chain facade would lose its block). Writes exactly as BlockState.CODEC.
+     */
+    public static final Codec<BlockState> BLOCK_STATE_FROM_1_21_1 = new Codec<>() {
+        @Override
+        public <T> DataResult<Pair<BlockState, T>> decode(DynamicOps<T> ops, T input) {
+            DataResult<Pair<BlockState, T>> result = BlockState.CODEC.decode(ops, input);
+            if (result.isSuccess() || !(ops.convertTo(NbtOps.INSTANCE, input) instanceof CompoundTag tag)) {
+                return result;
+            }
+            CompoundTag upgraded = upgradeBlockState(tag, VERSION_1_21_1);
+            if (upgraded.equals(tag)) {
+                return result; // nothing to update (e.g. the block's mod was removed): the original error
+            }
+            return BlockState.CODEC.decode(NbtOps.INSTANCE, upgraded).map(pair -> Pair.of(pair.getFirst(), input));
+        }
+
+        @Override
+        public <T> DataResult<T> encode(BlockState input, DynamicOps<T> ops, T prefix) {
+            return BlockState.CODEC.encode(input, ops, prefix);
+        }
+    };
 
     private StackNbt() {
     }

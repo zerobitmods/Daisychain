@@ -4,6 +4,7 @@ import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.filter.ItemFilter;
 import com.daisychain.filter.StackNbt;
 import com.daisychain.registry.ModBlocks;
+import com.daisychain.registry.ModDataComponents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
@@ -106,6 +107,36 @@ public final class SaveUpgradeTests {
         }
         helper.assertTrue(data.cover() != null && data.cover().is(Blocks.IRON_CHAIN), "The 1.21.1 chain cover loaded as "
                 + data.cover());
+        helper.succeed();
+    }
+
+    /**
+     * Step P42: a chain facade item saved on 1.21.1, loaded as a vanilla chest on 26.1 loads it (Minecraft's fixers
+     * update the item, but not the block inside Daisychain's facade component). It must keep its block, as iron_chain
+     * (before P42 the component failed to read and the facade lost its block).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 20)
+    public static void renamedFacadeItemCarriesOver(GameTestHelper helper) {
+        CompoundTag properties = new CompoundTag();
+        properties.putString("axis", "y");
+        properties.putString("waterlogged", "false");
+        CompoundTag facade = new CompoundTag();
+        facade.putString("Name", "minecraft:chain");
+        facade.put("Properties", properties);
+        CompoundTag components = new CompoundTag();
+        components.put("daisychain:facade", facade);
+        CompoundTag item = new CompoundTag();
+        item.putString("id", "daisychain:facade");
+        item.putInt("count", 3);
+        item.put("components", components);
+        CompoundTag fixed = StackNbt.upgradeItem(item, StackNbt.VERSION_1_21_1); // what a vanilla chest does
+        var result = ItemStack.CODEC.parse(helper.getLevel().registryAccess()
+                .createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), fixed);
+        helper.assertTrue(result.isSuccess(), "The facade item didn't load: " + result);
+        ItemStack stack = result.getOrThrow();
+        var block = stack.get(ModDataComponents.FACADE.get());
+        helper.assertTrue(stack.getCount() == 3 && block != null && block.is(Blocks.IRON_CHAIN),
+                "The 1.21.1 chain facade loaded as " + stack + " with block " + block);
         helper.succeed();
     }
 

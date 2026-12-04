@@ -3,6 +3,7 @@ package com.daisychain.registry;
 import com.daisychain.Daisychain;
 import com.daisychain.filter.FilterMatch;
 import com.daisychain.filter.FilterNumbers;
+import com.daisychain.filter.StackNbt;
 import com.daisychain.item.CopiedSettings;
 import net.neoforged.neoforge.fluids.SimpleFluidContent;
 import net.minecraft.core.component.DataComponentType;
@@ -52,10 +53,13 @@ public final class ModDataComponents {
                     .persistent(Identifier.CODEC)
                     .networkSynchronized(Identifier.STREAM_CODEC));
 
-    /** Step 125: the block a facade covers a pipe with (sent to clients as its block-state id). */
+    /**
+     * Step 125: the block a facade covers a pipe with (sent to clients as its block-state id). Step P42: saved as
+     * BlockState.CODEC does; one saved on 1.21.1 for a block renamed since is updated when it is read.
+     */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<BlockState>> FACADE =
             COMPONENTS.registerComponentType("facade", builder -> builder
-                    .persistent(BlockState.CODEC)
+                    .persistent(StackNbt.BLOCK_STATE_FROM_1_21_1)
                     .networkSynchronized(ByteBufCodecs.idMapper(Block.BLOCK_STATE_REGISTRY)));
 
     private ModDataComponents() {
