@@ -979,6 +979,9 @@ public final class NetworkManager {
             // Step 116: /daisychain lag is running: time and count this transfer for its pull side.
             long start = System.nanoTime();
             int moved = transferNow(extractor, direction, resource, tier, data, maxSlots, maxCalls);
+            // Step P38: the batch commit (chests marking themselves changed, cauldrons sending block updates) is part
+            // of this side's cost, so it is timed too. The finish in finally then has nothing left to do.
+            finishBatch(batch, extractor, direction);
             probe.transferDone(extractor, direction.get3DDataValue(), resource, System.nanoTime() - start,
                     extractor.calls, moved);
             return moved;
@@ -989,14 +992,19 @@ public final class NetworkManager {
             return 0;
         } finally {
             // Step P10: the moves of this transfer become final here (a move a throw left open is rolled back).
-            RuntimeException commitError = batch.finish();
-            if (commitError != null) {
-                // Some block's commit threw; which one isn't known here. The moves are applied (counted). This side
-                // commits each move by itself for a while, which names the block and leaves only it alone.
-                extractor.batchOffUntil = level.getGameTime() + HandlerFailures.QUARANTINE_TICKS;
-                HandlerFailures.batchCommit(extractor, direction, commitError);
-            }
+            finishBatch(batch, extractor, direction);
             extractor.busy = false;
+        }
+    }
+
+    /** Step P10: commits the transfer's batch of moves. Safe to call twice (the second call finds nothing open). */
+    private void finishBatch(MoveBatch batch, Extractor extractor, Direction direction) {
+        RuntimeException commitError = batch.finish();
+        if (commitError != null) {
+            // Some block's commit threw; which one isn't known here. The moves are applied (counted). This side
+            // commits each move by itself for a while, which names the block and leaves only it alone.
+            extractor.batchOffUntil = level.getGameTime() + HandlerFailures.QUARANTINE_TICKS;
+            HandlerFailures.batchCommit(extractor, direction, commitError);
         }
     }
 
