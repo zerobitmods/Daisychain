@@ -263,7 +263,7 @@ public final class WrenchCoverOverlay {
         if (!(pipe.getBlock() instanceof BasePipeBlock) || pipe.getValue(BasePipeBlock.COVER) != CoverShape.SOLID) {
             return;
         }
-        int light = lightAround(level, pos);
+        int light = openSpotLight(level, pos);
         for (Direction direction : DIRECTIONS) {
             BlockPos next = pos.relative(direction);
             if (!level.isLoaded(next)) {
@@ -353,6 +353,25 @@ public final class WrenchCoverOverlay {
             sky = Math.max(sky, level.getBrightness(LightLayer.SKY, POS));
         }
         return LightCoordsUtil.pack(block, sky);
+    }
+
+    /**
+     * Step P24: the light the covered spot would have if it were open (what a floor or wall face next to it is lit
+     * with in the chunk mesh): one level below the brightest neighbor, except sky light coming straight down. With
+     * the brightest neighbor's light (as 1.21.1 did), the redrawn faces came out a level brighter than the rest of
+     * the floor.
+     */
+    private static int openSpotLight(ClientLevel level, BlockPos pos) {
+        int block = 0;
+        int sky = 0;
+        for (Direction direction : DIRECTIONS) {
+            POS.setWithOffset(pos, direction);
+            block = Math.max(block, level.getBrightness(LightLayer.BLOCK, POS));
+            sky = Math.max(sky, level.getBrightness(LightLayer.SKY, POS));
+        }
+        POS.setWithOffset(pos, Direction.UP);
+        int skyAbove = level.getBrightness(LightLayer.SKY, POS);
+        return LightCoordsUtil.pack(Math.max(block - 1, 0), skyAbove == 15 ? 15 : Math.max(sky - 1, 0));
     }
 
     @SubscribeEvent

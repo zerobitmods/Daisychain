@@ -37,8 +37,8 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * already shows the ghost, and a black copy inside it looked like stray lines).
  * Only the one pipe under the crosshair. Client only; nothing is sent to the server.
  * <p>
- * 26.1 (step P22): the hologram is drawn after the opaque features with Minecraft's debug filled-box and line render
- * types (the old chained-box helpers are gone); the outline goes through a custom outline renderer added in
+ * 26.1 (step P22): the hologram is drawn after the opaque features with Minecraft's debug quads (both sides, P24) and
+ * line render types (the old chained-box helpers are gone); the outline goes through a custom outline renderer added in
  * ExtractBlockOutlineRenderStateEvent (RenderHighlightEvent is gone), drawn like vanilla's.
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
@@ -107,9 +107,11 @@ public final class WrenchGhostRenderer {
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         poseStack.pushPose();
         poseStack.translate(pos.getX() - camera.x, pos.getY() - camera.y, pos.getZ() - camera.z);
-        filledBox(poseStack.last(), buffers.getBuffer(RenderTypes.debugFilledBox()), box,
+        // Step P24: debug quads draw both sides of each face (no culling), so the box reads as filled from any
+        // angle, every face shaded (the culled filled-box type looked like an outline only).
+        filledBox(poseStack.last(), buffers.getBuffer(RenderTypes.debugQuads()), box,
                 ARGB.colorFromFloat(FILL_ALPHA, r, g, b));
-        buffers.endBatch(RenderTypes.debugFilledBox());
+        buffers.endBatch(RenderTypes.debugQuads());
         ShapeRenderer.renderShape(poseStack, buffers.getBuffer(RenderTypes.lines()), Shapes.create(box), 0, 0, 0,
                 ARGB.colorFromFloat(LINE_ALPHA, r, g, b), lineWidth(minecraft));
         buffers.endBatch(RenderTypes.lines());
