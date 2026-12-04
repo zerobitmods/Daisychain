@@ -58,10 +58,6 @@ public final class WrenchGhostRenderer {
      */
     private static final double GROW = -0.002;
     private static final AABB[] GHOST_BOXES = new AABB[6];
-    /** Step P27: the block minus the see-through view's surface inset (PipeBlockModel.EDGE_INSET). */
-    private static final VoxelShape SEE_THROUGH_BOUNDS = Shapes.box(PipeBlockModel.EDGE_INSET,
-            PipeBlockModel.EDGE_INSET, PipeBlockModel.EDGE_INSET, 1.0 - PipeBlockModel.EDGE_INSET,
-            1.0 - PipeBlockModel.EDGE_INSET, 1.0 - PipeBlockModel.EDGE_INSET);
     /** Step 55: the outline shown when the crosshair is on the middle of a pipe while holding the Settings Copier. */
 
     static {
@@ -177,7 +173,11 @@ public final class WrenchGhostRenderer {
             if (WrenchSeeThrough.isActive() && PipeBlockModel.coverOf(event.getLevel(), pos, state) != null) {
                 // Step P27: a covered pipe in the see-through view has its faces on the block surface (a pull cap's
                 // end) drawn EDGE_INSET inside; trim the outline the same way so it doesn't stick out past them.
-                shape = Shapes.join(shape, SEE_THROUGH_BOUNDS, BooleanOp.AND);
+                int continuing = PipeBlockModel.continuingSides(event.getLevel(), pos, state);
+                shape = Shapes.join(shape, Shapes.box(PipeBlockModel.insetLow(0, continuing),
+                        PipeBlockModel.insetLow(1, continuing), PipeBlockModel.insetLow(2, continuing),
+                        PipeBlockModel.insetHigh(0, continuing), PipeBlockModel.insetHigh(1, continuing),
+                        PipeBlockModel.insetHigh(2, continuing)), BooleanOp.AND);
             }
         } else if (state.getValue(BasePipeBlock.COVER) == com.daisychain.block.CoverShape.GHOST) {
             // Step 146: a transparent-covered pipe can't be seen without a wrench, so a lone middle box

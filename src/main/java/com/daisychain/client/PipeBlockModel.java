@@ -21,6 +21,7 @@ import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
@@ -148,7 +149,8 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
             // Step 129: wrench in hand: the pipe inside (no end caps; covered neighbors show their pipe too). The
             // faded cover on top is drawn by the overlay, not in the chunk mesh (step 129c).
             int light = state.getValue(BasePipeBlock.COVER) == CoverShape.SOLID ? lightFloor(level, pos) : 0;
-            parts.add(seeThroughPart(state, sideBits(level, pos, state) & 0b111111, glow, light));
+            parts.add(seeThroughPart(state, sideBits(level, pos, state) & 0b111111, continuingSides(level, pos, state),
+                    glow, light));
             return;
         }
         if (cover != null && addCover(level, pos, cover, random, parts)) {
@@ -430,13 +432,14 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
     private volatile int seeThroughGeneration;
 
     /** Step 129: the pipe inside a see-through cover. Cached until the wrench goes away. */
-    private Part seeThroughPart(BlockState state, int insert, boolean glow, int light) {
+    private Part seeThroughPart(BlockState state, int insert, int continuing, boolean glow, int light) {
         int generation = WrenchSeeThrough.generation();
         if (generation != seeThroughGeneration) {
             seeThroughCache.clear();
             seeThroughGeneration = generation;
         }
-        long key = ((long) Block.getId(state) << 20) | (long) light << 12 | insert | (glow ? Long.MIN_VALUE : 0L);
+        long key = ((long) Block.getId(state) << 20) | (long) light << 12 | (long) continuing << 6 | insert
+                | (glow ? Long.MIN_VALUE : 0L);
         Part part = seeThroughCache.get(key);
         if (part == null) {
             Part plain = build(state, insert, 0, glow);
@@ -445,7 +448,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
             for (int i = 0; i < lists.length; i++) {
                 List<BakedQuad> quads = new ArrayList<>(plain.lists()[i].size());
                 for (BakedQuad quad : plain.lists()[i]) {
-                    quads.add(withLightFloor(insetFromSurface(quad), light));
+                    quads.add(withLightFloor(insetFromSurface(quad, continuing), light));
                 }
                 lists[i] = quads;
             }
@@ -487,19 +490,55 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
     }
 
     /**
-     * Step 129: the see-through pipe stays EDGE_INSET inside the block surface, so its faces there don't flicker
-     * against the faded cover. Step P27b: every corner is clamped into that inset box (1.21.1 moved only the faces
-     * lying on the surface, so a pull cap's sides still reached the surface past its moved end); the pipe as drawn is
-     * then exactly the wrench outline clipped to the same box (WrenchGhostRenderer). Quads fully inside are returned
-     * as they are.
+     * Step P27b: the sides (bits by 3D data value) where this pipe's geometry carries on into a pipe it links with.
+     * The see-through pipe and its wrench outline stay EDGE_INSET inside the block surface on every other side.
      */
-    private static BakedQuad insetFromSurface(BakedQuad quad) {
+    static int continuingSides(BlockGetter level, BlockPos pos, BlockState state) {
+        int bits = 0;
+        BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
+        for (Direction direction : DIRECTIONS) {
+            if (state.getValue(BasePipeBlock.propertyFor(direction)) != SideState.NONE && BasePipeBlock.sameNetwork(
+                    level.getBlockState(next.setWithOffset(pos, direction)).getBlock(), state.getBlock())) {
+                bits |= 1 << direction.get3DDataValue();
+            }
+        }
+        return bits;
+    }
+
+    /** Step P27b: the lowest / highest coordinate the see-through pipe reaches along an axis (0 X, 1 Y, 2 Z). */
+    static float insetLow(int axis, int continuing) {
+        return (continuing & 1 << side(axis, false)) != 0 ? 0.0F : EDGE_INSET;
+    }
+
+    static float insetHigh(int axis, int continuing) {
+        return (continuing & 1 << side(axis, true)) != 0 ? 1.0F : 1.0F - EDGE_INSET;
+    }
+
+    private static int side(int axis, boolean positive) {
+        return Direction.fromAxisAndDirection(Direction.Axis.values()[axis],
+                positive ? Direction.AxisDirection.POSITIVE : Direction.AxisDirection.NEGATIVE).get3DDataValue();
+    }
+
+    /**
+     * Step 129: the see-through pipe stays EDGE_INSET inside the block surface where it ends, so its faces there don't
+     * flicker against the faded cover. Step P27b: every corner is clamped into that box (1.21.1 moved only the faces
+     * lying on the surface, so a pull cap's sides still reached the surface past its moved end), except on sides
+     * where the pipe carries on into the next pipe (no split at the joint). The wrench outline is clipped to the same
+     * box (WrenchGhostRenderer), so the two match. Quads already inside are returned as they are.
+     */
+    private static BakedQuad insetFromSurface(BakedQuad quad, int continuing) {
         Vector3fc[] corners = {quad.position0(), quad.position1(), quad.position2(), quad.position3()};
+        float[] low = new float[3];
+        float[] high = new float[3];
+        for (int axis = 0; axis < 3; axis++) {
+            low[axis] = insetLow(axis, continuing);
+            high[axis] = insetHigh(axis, continuing);
+        }
         boolean inside = true;
         for (Vector3fc corner : corners) {
             for (int axis = 0; axis < 3; axis++) {
                 float value = corner.get(axis);
-                if (value < EDGE_INSET || value > 1.0F - EDGE_INSET) {
+                if (value < low[axis] || value > high[axis]) {
                     inside = false;
                 }
             }
@@ -511,7 +550,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
         for (int i = 0; i < 4; i++) {
             moved[i] = new Vector3f(corners[i]);
             for (int axis = 0; axis < 3; axis++) {
-                moved[i].setComponent(axis, Math.clamp(moved[i].get(axis), EDGE_INSET, 1.0F - EDGE_INSET));
+                moved[i].setComponent(axis, Math.clamp(moved[i].get(axis), low[axis], high[axis]));
             }
         }
         return new BakedQuad(moved[0], moved[1], moved[2], moved[3], quad.packedUV0(), quad.packedUV1(),
