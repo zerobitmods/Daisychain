@@ -74,10 +74,10 @@ import java.util.Optional;
  * <p>
  * Step 129d: the faces of blocks touching an opaque-covered pipe (the floor under it, a wall beside it) were either
  * missing (the cover hides them in the chunk mesh) or dark (lit from the covered spot, where the cover blocks all
- * light). With the cover faded both showed. The overlay also draws those faces, opaque, lit with the brightest light
- * around the pipe and lifted 1/512 of a block toward the pipe so they sit in front of the chunk mesh's copy; the faded
- * covers blend over them. Those neighbor blocks are checked every {@link #VERIFY_TICKS} ticks, so breaking or placing
- * one next to a covered pipe rebuilds. (Ported to 26.1 in step P23.)
+ * light). With the cover faded both showed. The overlay also draws those faces, opaque, smooth-lit as if the covered
+ * spot were open (P25) and with a depth offset so they sit in front of the chunk mesh's copy (P26); the faded covers
+ * blend over them. Those neighbor blocks are checked every {@link #VERIFY_TICKS} ticks, so breaking or placing one next
+ * to a covered pipe rebuilds. (Ported to 26.1 in step P23.)
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
 public final class WrenchCoverOverlay {
@@ -86,8 +86,6 @@ public final class WrenchCoverOverlay {
     private static final int REBUILD_TICKS = 5;
     /** Step 129d: how often the blocks next to opaque-covered pipes are checked for changes. */
     private static final int VERIFY_TICKS = 10;
-    /** Step 129d: how far a redrawn neighbor face is moved toward the pipe (in front of the chunk mesh's copy). */
-    private static final float FACE_LIFT = 1.0F / 512.0F;
     private static final Direction[] DIRECTIONS = Direction.values();
 
     /** Faded faces: blended, depth tested, no depth writing. */
@@ -104,19 +102,29 @@ public final class WrenchCoverOverlay {
             .withColorTargetState(new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_NONE))
             .withDepthStencilState(DepthStencilState.DEFAULT)
             .build();
+    /**
+     * Step P26: the redrawn neighbor faces: opaque, drawn first, nudged toward the camera by a depth offset (the
+     * same as Minecraft's decal pipelines) so they win over the chunk mesh's copy in the same plane. 1.21.1 moved
+     * them 1/512 of a block toward the pipe instead, which left a hairline gap along their edges that showed through.
+     */
+    private static final RenderPipeline NEIGHBOR_PIPELINE = RenderPipeline.builder(RenderPipelines.BLOCK_SNIPPET)
+            .withLocation(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "pipeline/cover_neighbor_face"))
+            .withShaderDefine("ALPHA_CUTOUT", 0.1F)
+            .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true, -1.0F, -10.0F))
+            .build();
+    private static RenderType neighborFaces;
     private static RenderType faded;
     private static RenderType depth;
 
     /**
      * The quads to draw: block position, quad, per-vertex color (ARGB, alpha = fade) and packed light (4 each, step
-     * P25: the redrawn neighbor faces have smooth light), and the side a neighbor face is lifted toward (3D data value
-     * + 1; 0 = not lifted).
+     * P25: the redrawn neighbor faces have smooth light), and whether it's a redrawn neighbor face (1) or a cover (0).
      */
     private static final List<BakedQuad> QUADS = new ArrayList<>();
     private static long[] positions = new long[256];
     private static int[] colors = new int[1024];
     private static int[] lights = new int[1024];
-    private static byte[] lifts = new byte[256];
+    private static byte[] neighborFace = new byte[256];
     /** Step 129d: the neighbors of opaque-covered pipes at the last build (position, state), to spot changes. */
     private static long[] neighborPositions = new long[64];
     private static BlockState[] neighborStates = new BlockState[64];
@@ -141,6 +149,7 @@ public final class WrenchCoverOverlay {
     static void registerPipelines(RegisterRenderPipelinesEvent event) {
         event.registerPipeline(FADED_PIPELINE);
         event.registerPipeline(DEPTH_PIPELINE);
+        event.registerPipeline(NEIGHBOR_PIPELINE);
     }
 
     private static RenderType type(RenderPipeline pipeline, String name) {
@@ -299,7 +308,7 @@ public final class WrenchCoverOverlay {
                         // face if the covered spots were open (see OpenSpots), so it blends into the floor around it.
                         LIGHTER.prepareQuadAmbientOcclusion(view, neighbor, next, quad, INSTANCE);
                         INSTANCE.multiplyColor(0xFF000000 | rgb);
-                        add(next, quad, INSTANCE, face.get3DDataValue() + 1);
+                        add(next, quad, INSTANCE, 1);
                     }
                 }
             } catch (RuntimeException e) {
@@ -337,31 +346,31 @@ public final class WrenchCoverOverlay {
         return false;
     }
 
-    private static void add(BlockPos pos, BakedQuad quad, int color, int light, int lift) {
-        int i = grow(pos, quad, lift);
+    private static void add(BlockPos pos, BakedQuad quad, int color, int light, int kind) {
+        int i = grow(pos, quad, kind);
         java.util.Arrays.fill(colors, i * 4, i * 4 + 4, color);
         java.util.Arrays.fill(lights, i * 4, i * 4 + 4, light);
     }
 
-    private static void add(BlockPos pos, BakedQuad quad, QuadInstance instance, int lift) {
-        int i = grow(pos, quad, lift);
+    private static void add(BlockPos pos, BakedQuad quad, QuadInstance instance, int kind) {
+        int i = grow(pos, quad, kind);
         for (int v = 0; v < 4; v++) {
             colors[i * 4 + v] = instance.getColor(v);
             lights[i * 4 + v] = instance.getLightCoords(v);
         }
     }
 
-    private static int grow(BlockPos pos, BakedQuad quad, int lift) {
+    private static int grow(BlockPos pos, BakedQuad quad, int kind) {
         int i = QUADS.size();
         if (i == positions.length) {
             positions = java.util.Arrays.copyOf(positions, i * 2);
             colors = java.util.Arrays.copyOf(colors, i * 8);
             lights = java.util.Arrays.copyOf(lights, i * 8);
-            lifts = java.util.Arrays.copyOf(lifts, i * 2);
+            neighborFace = java.util.Arrays.copyOf(neighborFace, i * 2);
         }
         QUADS.add(quad);
         positions[i] = pos.asLong();
-        lifts[i] = (byte) lift;
+        neighborFace[i] = (byte) kind;
         return i;
     }
 
@@ -463,36 +472,35 @@ public final class WrenchCoverOverlay {
         boolean overlay = !QUADS.isEmpty() && WrenchSeeThrough.isActive();
         if (overlay) {
             if (faded == null) {
+                neighborFaces = type(NEIGHBOR_PIPELINE, "cover_neighbor_face");
                 faded = type(FADED_PIPELINE, "faded_cover");
                 depth = type(DEPTH_PIPELINE, "faded_cover_depth");
             }
-            draw(pose, camera, buffers.getBuffer(faded));
+            draw(pose, camera, buffers.getBuffer(neighborFaces), 1);
+            buffers.endBatch(neighborFaces);
+            draw(pose, camera, buffers.getBuffer(faded), 0);
             buffers.endBatch(faded);
         }
         // Step P25: the sneak-wrench ghost arm goes over the faded covers and redrawn faces, before the depth pass
         // (which would hide it inside a covered block).
         WrenchGhostRenderer.draw(pose, camera, buffers);
         if (overlay) {
-            draw(pose, camera, buffers.getBuffer(depth));
+            draw(pose, camera, buffers.getBuffer(depth), 0);
             buffers.endBatch(depth);
         }
     }
 
-    private static void draw(PoseStack pose, Vec3 camera, VertexConsumer out) {
+    /** Draws the covers (kind 0) or the redrawn neighbor faces (kind 1). */
+    private static void draw(PoseStack pose, Vec3 camera, VertexConsumer out, int kind) {
         INSTANCE.setOverlayCoords(OverlayTexture.NO_OVERLAY);
         for (int i = 0; i < QUADS.size(); i++) {
+            if (neighborFace[i] != kind) {
+                continue;
+            }
             long at = positions[i];
             pose.pushPose();
-            float x = (float) (BlockPos.getX(at) - camera.x);
-            float y = (float) (BlockPos.getY(at) - camera.y);
-            float z = (float) (BlockPos.getZ(at) - camera.z);
-            if (lifts[i] != 0) {
-                Direction toward = DIRECTIONS[lifts[i] - 1];
-                x += toward.getStepX() * FACE_LIFT;
-                y += toward.getStepY() * FACE_LIFT;
-                z += toward.getStepZ() * FACE_LIFT;
-            }
-            pose.translate(x, y, z);
+            pose.translate((float) (BlockPos.getX(at) - camera.x), (float) (BlockPos.getY(at) - camera.y),
+                    (float) (BlockPos.getZ(at) - camera.z));
             for (int v = 0; v < 4; v++) {
                 INSTANCE.setColor(v, colors[i * 4 + v]);
                 INSTANCE.setLightCoords(v, lights[i * 4 + v]);
