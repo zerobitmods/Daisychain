@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Block;
@@ -82,7 +83,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
      */
     static final ModelProperty<Integer> INSERT_SIDES = new ModelProperty<>();
     /** Step 128: how far an end cap sits inside the block edge (1/8 pixel), so it doesn't flicker against a glass face. */
-    private static final float EDGE_INSET = 1.0F / 128.0F;
+    static final float EDGE_INSET = 1.0F / 128.0F;
     /** Step 126: the cover model's own data (only when it has some). */
     static final ModelProperty<ModelData> COVER_DATA = new ModelProperty<>();
     /** Step 126: a broken cover model was logged already. */
@@ -227,7 +228,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
                 // Step 129: wrench in hand, so the pipe is drawn too (no end caps: covered neighbors show their pipe).
                 int light = state.getValue(BasePipeBlock.COVER) == CoverShape.SOLID ? lightFloor(level, pos) : 0;
                 builder.with(INSERT_SIDES, sideBits(level, pos, state, false))
-                        .with(SEE_THROUGH, light)
+                        .with(SEE_THROUGH, light | continuingSides(level, pos, state) << 8) // step 207
                         .with(COVER_SEED, state.getSeed(pos));
             }
             return builder.build();
@@ -353,7 +354,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
         long key = ((long) Block.getId(state) << 12) | sides | (glow ? Long.MIN_VALUE : 0L);
         List<BakedQuad>[] lists = cache.get(key);
         if (lists == null) {
-            lists = build(state, sides & 0b111111, sides >>> 6, glow, rand, renderType, false, 0);
+            lists = build(state, sides & 0b111111, sides >>> 6, glow, rand, renderType, false, 0, 0);
             List<BakedQuad>[] earlier = cache.putIfAbsent(key, lists);
             if (earlier != null) {
                 lists = earlier;
@@ -376,11 +377,12 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
         Integer stored = extraData.get(INSERT_SIDES);
         int insert = stored == null ? 0 : stored & 0b111111;
         boolean glow = DaisychainClientConfig.energyGlow();
-        long key = ((long) Block.getId(state) << 20) | (long) (light & 0xFF) << 12 | insert
+        int continuing = light >>> 8 & 0b111111; // step 207
+        long key = ((long) Block.getId(state) << 20) | (long) (light & 0xFF) << 12 | (long) continuing << 6 | insert
                 | (glow ? Long.MIN_VALUE : 0L);
         List<BakedQuad>[] lists = seeThroughCache.get(key);
         if (lists == null) {
-            lists = build(state, insert, 0, glow, rand, renderType, true, light & 0xFF);
+            lists = build(state, insert, 0, glow, rand, renderType, true, light & 0xFF, continuing);
             List<BakedQuad>[] earlier = seeThroughCache.putIfAbsent(key, lists);
             if (earlier != null) {
                 lists = earlier;
@@ -550,7 +552,8 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
 
     @SuppressWarnings("unchecked")
     private List<BakedQuad>[] build(BlockState state, int insert, int capped, boolean glow, RandomSource rand,
-                                    @Nullable RenderType renderType, boolean seeThrough, int lightFloor) {
+                                    @Nullable RenderType renderType, boolean seeThrough, int lightFloor,
+                                    int continuing) {
         boolean energy = EnergyPipeBlock.tierOf(state.getBlock()) >= 0;
         // Step 164: a powered redstone pipe's line and rings glow, always (it shows whether the line is on, so not
         // behind the energy glow setting). The powered state is its own block state, so it has its own cached quads.
@@ -626,7 +629,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
                     BakedQuad shown = glow && (tint == PipeColors.BAND_TINT || energy && tint >= 0 && tint <= 11)
                             || redstoneLit && (tint == PipeColors.LINE_TINT || tint >= 0 && tint <= 11)
                             ? glowing(quad) : quad;
-                    quads.add(seeThrough ? withLightFloor(insetFromSurface(shown), lightFloor) : shown);
+                    quads.add(seeThrough ? withLightFloor(insetFromSurface(shown, continuing), lightFloor) : shown);
                 }
             }
             int bit = 1 << i;
@@ -636,22 +639,69 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
     }
 
     /**
-     * Step 129: a pipe face lying on the block's outer surface (a pull cap's or insert arm's end) is moved EDGE_INSET
-     * inward, so it doesn't flicker against the faded cover's face in the same plane. Other quads are returned as they
-     * are.
+     * Step 207: the sides (bits by 3D data value) where this pipe's geometry carries on into a pipe it links with. The
+     * see-through pipe and its wrench outline stay EDGE_INSET inside the block surface on every other side.
      */
-    private static BakedQuad insetFromSurface(BakedQuad quad) {
-        Direction direction = quad.getDirection();
-        int axis = direction.getAxis().ordinal(); // x, y, z: the first three ints of each vertex
-        float surface = direction.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1.0F : 0.0F;
-        int[] vertices = quad.getVertices();
-        int stride = vertices.length / 4;
-        for (int v = 0; v < 4; v++) {
-            if (Math.abs(Float.intBitsToFloat(vertices[v * stride + axis]) - surface) > 1.0E-4F) {
-                return quad;
+    static int continuingSides(BlockGetter level, BlockPos pos, BlockState state) {
+        int bits = 0;
+        BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
+        for (Direction direction : DIRECTIONS) {
+            if (state.getValue(BasePipeBlock.propertyFor(direction)) != SideState.NONE && BasePipeBlock.sameNetwork(
+                    level.getBlockState(next.setWithOffset(pos, direction)).getBlock(), state.getBlock())) {
+                bits |= 1 << direction.get3DDataValue();
             }
         }
-        return movedToEdge(quad, direction);
+        return bits;
+    }
+
+    /** Step 207: the lowest / highest coordinate the see-through pipe reaches along an axis (0 x, 1 y, 2 z). */
+    static float insetLow(int axis, int continuing) {
+        return (continuing & 1 << side(axis, false)) != 0 ? 0.0F : EDGE_INSET;
+    }
+
+    static float insetHigh(int axis, int continuing) {
+        return (continuing & 1 << side(axis, true)) != 0 ? 1.0F : 1.0F - EDGE_INSET;
+    }
+
+    private static int side(int axis, boolean positive) {
+        return Direction.fromAxisAndDirection(Direction.Axis.values()[axis],
+                positive ? Direction.AxisDirection.POSITIVE : Direction.AxisDirection.NEGATIVE).get3DDataValue();
+    }
+
+    /**
+     * Step 129: the see-through pipe stays EDGE_INSET inside the block surface where it ends (a pull cap, an insert
+     * arm), so its faces there don't flicker against the faded cover's face in the same plane. Step 207: every corner is
+     * clamped into that box, not only the faces lying on the surface (a pull cap's sides still reached the surface past
+     * its moved end, so the wrench outline stuck out past the cap), except on sides where the pipe carries on into the
+     * next pipe (no split at the joint). The wrench outline is clipped to the same box (WrenchGhostRenderer). Quads
+     * already inside are returned as they are.
+     */
+    private static BakedQuad insetFromSurface(BakedQuad quad, int continuing) {
+        int[] vertices = quad.getVertices();
+        int stride = vertices.length / 4;
+        boolean inside = true;
+        for (int v = 0; v < 4 && inside; v++) {
+            for (int axis = 0; axis < 3; axis++) { // x, y, z: the first three ints of each vertex
+                float value = Float.intBitsToFloat(vertices[v * stride + axis]);
+                if (value < insetLow(axis, continuing) || value > insetHigh(axis, continuing)) {
+                    inside = false;
+                    break;
+                }
+            }
+        }
+        if (inside) {
+            return quad;
+        }
+        int[] moved = vertices.clone();
+        for (int v = 0; v < 4; v++) {
+            for (int axis = 0; axis < 3; axis++) {
+                float value = Float.intBitsToFloat(moved[v * stride + axis]);
+                moved[v * stride + axis] = Float.floatToRawIntBits(
+                        Math.clamp(value, insetLow(axis, continuing), insetHigh(axis, continuing)));
+            }
+        }
+        return new BakedQuad(moved, quad.getTintIndex(), quad.getDirection(), quad.getSprite(), quad.isShade(),
+                quad.hasAmbientOcclusion());
     }
 
     /**
@@ -678,19 +728,6 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
         }
         return changed ? new BakedQuad(vertices, quad.getTintIndex(), quad.getDirection(), quad.getSprite(),
                 quad.isShade(), quad.hasAmbientOcclusion()) : quad;
-    }
-
-    /** A copy of the quad with its coordinate along the face's axis set to the block edge minus EDGE_INSET. */
-    private static BakedQuad movedToEdge(BakedQuad quad, Direction face) {
-        int axis = face.getAxis().ordinal(); // x, y, z: the first three ints of each vertex
-        int edge = Float.floatToRawIntBits(face.getAxisDirection() == Direction.AxisDirection.POSITIVE
-                ? 1.0F - EDGE_INSET : EDGE_INSET);
-        int[] moved = quad.getVertices().clone();
-        int stride = moved.length / 4;
-        for (int v = 0; v < 4; v++) {
-            moved[v * stride + axis] = edge;
-        }
-        return new BakedQuad(moved, quad.getTintIndex(), face, quad.getSprite(), quad.isShade(), quad.hasAmbientOcclusion());
     }
 
     /**

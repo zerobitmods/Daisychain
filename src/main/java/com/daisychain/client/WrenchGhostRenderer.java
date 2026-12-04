@@ -18,6 +18,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -142,6 +144,15 @@ public final class WrenchGhostRenderer {
         VoxelShape shape;
         if (wrench) {
             shape = BasePipeBlock.outlineFor(minecraft.level, pos, state, false); // Step 146: as drawn
+            if (WrenchSeeThrough.isActive() && state.getValue(BasePipeBlock.COVER) != com.daisychain.block.CoverShape.NONE) {
+                // Step 207: a covered pipe in the see-through view stays EDGE_INSET inside the block where it ends
+                // (PipeBakedModel.insetFromSurface); clip the outline the same way so it sits on the pipe.
+                int continuing = PipeBakedModel.continuingSides(minecraft.level, pos, state);
+                shape = Shapes.join(shape, Shapes.box(PipeBakedModel.insetLow(0, continuing),
+                        PipeBakedModel.insetLow(1, continuing), PipeBakedModel.insetLow(2, continuing),
+                        PipeBakedModel.insetHigh(0, continuing), PipeBakedModel.insetHigh(1, continuing),
+                        PipeBakedModel.insetHigh(2, continuing)), BooleanOp.AND);
+            }
         } else if (state.getValue(BasePipeBlock.COVER) == com.daisychain.block.CoverShape.GHOST) {
             // Step 146: a transparent-covered pipe can't be seen without a wrench, so a lone middle box
             // floated in the air; show the whole pipe as it would be drawn.
