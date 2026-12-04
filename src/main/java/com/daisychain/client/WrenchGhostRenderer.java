@@ -7,23 +7,26 @@ import com.daisychain.item.SettingsCopierItem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.ShapeRenderer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.BlockOutlineRenderState;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.Mth;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderHighlightEvent;
+import net.neoforged.neoforge.client.event.ExtractBlockOutlineRenderStateEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
@@ -33,6 +36,10 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * drawn, as a soft see-through box with a faint edge (step 60). The black selection outline is redrawn as the pipe itself, without any ghost arms (step 58: the hologram
  * already shows the ghost, and a black copy inside it looked like stray lines).
  * Only the one pipe under the crosshair. Client only; nothing is sent to the server.
+ * <p>
+ * 26.1 (step P22): the hologram is drawn after the opaque features with Minecraft's debug filled-box and line render
+ * types (the old chained-box helpers are gone); the outline goes through a custom outline renderer added in
+ * ExtractBlockOutlineRenderStateEvent (RenderHighlightEvent is gone), drawn like vanilla's.
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
 public final class WrenchGhostRenderer {
@@ -71,10 +78,7 @@ public final class WrenchGhostRenderer {
     }
 
     @SubscribeEvent
-    public static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
-            return;
-        }
+    public static void onRenderLevelStage(RenderLevelStageEvent.AfterOpaqueFeatures event) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null || minecraft.hitResult == null
                 || minecraft.hitResult.getType() != HitResult.Type.BLOCK
@@ -99,18 +103,41 @@ public final class WrenchGhostRenderer {
         float b = off ? OFF_BLUE : BLUE;
         AABB box = GHOST_BOXES[side];
         PoseStack poseStack = event.getPoseStack();
-        Vec3 camera = event.getCamera().getPosition();
+        Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         poseStack.pushPose();
         poseStack.translate(pos.getX() - camera.x, pos.getY() - camera.y, pos.getZ() - camera.z);
-        VertexConsumer fill = buffers.getBuffer(RenderType.debugFilledBox());
-        LevelRenderer.addChainedFilledBoxVertices(poseStack, fill, box.minX, box.minY, box.minZ,
-                box.maxX, box.maxY, box.maxZ, r, g, b, FILL_ALPHA);
-        buffers.endBatch(RenderType.debugFilledBox());
-        VertexConsumer lines = buffers.getBuffer(RenderType.lines());
-        LevelRenderer.renderLineBox(poseStack, lines, box, r, g, b, LINE_ALPHA);
-        buffers.endBatch(RenderType.lines());
+        filledBox(poseStack.last(), buffers.getBuffer(RenderTypes.debugFilledBox()), box,
+                ARGB.colorFromFloat(FILL_ALPHA, r, g, b));
+        buffers.endBatch(RenderTypes.debugFilledBox());
+        ShapeRenderer.renderShape(poseStack, buffers.getBuffer(RenderTypes.lines()), Shapes.create(box), 0, 0, 0,
+                ARGB.colorFromFloat(LINE_ALPHA, r, g, b), lineWidth(minecraft));
+        buffers.endBatch(RenderTypes.lines());
         poseStack.popPose();
+    }
+
+    /** The six faces of a box as quads, wound outward (same order as vanilla's cuboid gizmo). */
+    private static void filledBox(PoseStack.Pose pose, VertexConsumer out, AABB box, int color) {
+        float x0 = (float) box.minX, y0 = (float) box.minY, z0 = (float) box.minZ;
+        float x1 = (float) box.maxX, y1 = (float) box.maxY, z1 = (float) box.maxZ;
+        quad(pose, out, color, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);
+        quad(pose, out, color, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+        quad(pose, out, color, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);
+        quad(pose, out, color, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
+        quad(pose, out, color, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);
+        quad(pose, out, color, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+    }
+
+    private static void quad(PoseStack.Pose pose, VertexConsumer out, int color, float ax, float ay, float az,
+                             float bx, float by, float bz, float cx, float cy, float cz, float dx, float dy, float dz) {
+        out.addVertex(pose, ax, ay, az).setColor(color);
+        out.addVertex(pose, bx, by, bz).setColor(color);
+        out.addVertex(pose, cx, cy, cz).setColor(color);
+        out.addVertex(pose, dx, dy, dz).setColor(color);
+    }
+
+    private static float lineWidth(Minecraft minecraft) {
+        return minecraft.gameRenderer.getGameRenderState().windowRenderState.appropriateLineWidth;
     }
 
     /**
@@ -124,54 +151,57 @@ public final class WrenchGhostRenderer {
      * </ul>
      */
     @SubscribeEvent
-    public static void onRenderHighlight(RenderHighlightEvent.Block event) {
+    public static void onExtractOutline(ExtractBlockOutlineRenderStateEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null || minecraft.level == null) {
+        if (minecraft.player == null) {
             return;
         }
         boolean wrench = BasePipeBlock.isHoldingWrench(minecraft.player);
         if (!wrench && !holdingCopier(minecraft.player)) {
             return;
         }
-        BlockHitResult hit = event.getTarget();
-        BlockPos pos = hit.getBlockPos();
-        BlockState state = minecraft.level.getBlockState(pos);
+        BlockState state = event.getBlockState();
         if (!(state.getBlock() instanceof BasePipeBlock)) {
             return;
         }
+        BlockPos pos = event.getBlockPos();
         VoxelShape shape;
         if (wrench) {
-            shape = BasePipeBlock.outlineFor(minecraft.level, pos, state, false); // Step 146: as drawn
+            shape = BasePipeBlock.outlineFor(event.getLevel(), pos, state, false); // Step 146: as drawn
         } else if (state.getValue(BasePipeBlock.COVER) == com.daisychain.block.CoverShape.GHOST) {
             // Step 146: a transparent-covered pipe can't be seen without a wrench, so a lone middle box
             // floated in the air; show the whole pipe as it would be drawn.
-            shape = BasePipeBlock.outlineFor(minecraft.level, pos, state, true);
-        } else if (BasePipeBlock.isCoreHit(state, pos, hit.getLocation())) {
+            shape = BasePipeBlock.outlineFor(event.getLevel(), pos, state, true);
+        } else if (BasePipeBlock.isCoreHit(state, pos, event.getHitResult().getLocation())) {
             shape = BasePipeBlock.coreOutlineFor(state); // Step 146: the middle cube as drawn
         } else {
             return;
         }
-        event.setCanceled(true);
-        Vec3 camera = event.getCamera().getPosition();
-        double ox = pos.getX() - camera.x;
-        double oy = pos.getY() - camera.y;
-        double oz = pos.getZ() - camera.z;
-        PoseStack.Pose pose = event.getPoseStack().last();
-        VertexConsumer lines = event.getMultiBufferSource().getBuffer(RenderType.lines());
-        // Same look as vanilla's outline: black at 40% along every edge of the shape.
-        shape.forAllEdges((x1, y1, z1, x2, y2, z2) -> {
-            float dx = (float) (x2 - x1);
-            float dy = (float) (y2 - y1);
-            float dz = (float) (z2 - z1);
-            float length = Mth.sqrt(dx * dx + dy * dy + dz * dz);
-            dx /= length;
-            dy /= length;
-            dz /= length;
-            lines.addVertex(pose, (float) (x1 + ox), (float) (y1 + oy), (float) (z1 + oz))
-                    .setColor(0.0F, 0.0F, 0.0F, 0.4F).setNormal(pose, dx, dy, dz);
-            lines.addVertex(pose, (float) (x2 + ox), (float) (y2 + oy), (float) (z2 + oz))
-                    .setColor(0.0F, 0.0F, 0.0F, 0.4F).setNormal(pose, dx, dy, dz);
-        });
+        event.addCustomRenderer((outline, buffers, poseStack, translucentPass, level) ->
+                drawOutline(outline, shape, buffers, poseStack, translucentPass, level));
+    }
+
+    /** Vanilla's outline (same pass, colours and width), around our shape instead of the block's. */
+    private static boolean drawOutline(BlockOutlineRenderState outline, VoxelShape shape,
+                                       MultiBufferSource.BufferSource buffers, PoseStack poseStack,
+                                       boolean translucentPass, LevelRenderState level) {
+        if (outline.isTranslucent() != translucentPass) {
+            return true; // vanilla draws nothing in this pass either
+        }
+        Vec3 camera = level.cameraRenderState.pos;
+        BlockPos pos = outline.pos();
+        double x = pos.getX() - camera.x;
+        double y = pos.getY() - camera.y;
+        double z = pos.getZ() - camera.z;
+        if (outline.highContrast()) {
+            ShapeRenderer.renderShape(poseStack, buffers.getBuffer(RenderTypes.secondaryBlockOutline()), shape, x, y,
+                    z, 0xFF000000, 7.0F);
+        }
+        int color = outline.highContrast() ? 0xFF57FFE1 : ARGB.black(102);
+        ShapeRenderer.renderShape(poseStack, buffers.getBuffer(RenderTypes.lines()), shape, x, y, z, color,
+                lineWidth(Minecraft.getInstance()));
+        buffers.endLastBatch();
+        return true;
     }
 
     /** Reads the hologram setting once per tick for BasePipeBlock.getShape (toggled with the Bloom Wrench). */
