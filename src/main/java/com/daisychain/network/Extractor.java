@@ -45,14 +45,6 @@ final class Extractor {
             Long.MIN_VALUE / 2, Long.MIN_VALUE / 2, Long.MIN_VALUE / 2};
     /** Set during a transfer when the source had items to offer (used to tell "empty" from "destinations full"). */
     boolean sawItems;
-    /**
-     * Step P12: energy pull sides (bit = side) whose source must be asked with a rolled-back take before a transfer,
-     * because it gave less than it holds the last time (a generator that gives so much per call). Starts set: the
-     * first transfer asks. Cleared when the take gives the whole amount; set again when a move gets less than asked.
-     */
-    int energyAskMask = 0b111111;
-    /** Step P12: a move in the running energy transfer got less from the source than it asked for. */
-    boolean energyShort;
     /** The pipe's settings. Same lifetime as this extractor (it unregisters when removed). */
     @Nullable
     PipeDataBlockEntity data;

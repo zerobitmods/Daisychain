@@ -68,20 +68,10 @@ final class EnergyTransfer {
             limit = (int) Math.min(limit, spare);
         }
         int offer;
-        int bit = 1 << sideIndex;
-        if ((extractor.energyAskMask & bit) != 0) {
-            // 26.1: 1.21.1's simulated extract, a take that is rolled back. Many generators give less per call than
-            // they hold, which a look can't tell, and one transfer must not take more than one call's worth from them.
-            try (Transaction trial = MoveBatch.MOVES.trial()) {
-                offer = Math.min(limit, source.extract(limit, trial)); // step 195: never past the limit
-            }
-            if (offer >= limit) {
-                extractor.energyAskMask &= ~bit; // gives the whole amount: a look will do next time (step P12)
-            }
-        } else {
-            // Step P12: this source gave the whole amount last time it was asked, so what it holds is the offer (one
-            // transaction fewer). If a move gets less, it is asked again from the next transfer on.
-            offer = (int) Math.min(limit, source.getAmountAsLong());
+        // 26.1: 1.21.1's simulated extract, a take that is rolled back. Kept for energy (step P10 dropped it for items
+        // and fluids): many generators give less per call than they hold, which a look can't tell.
+        try (Transaction trial = MoveBatch.MOVES.trial()) {
+            offer = Math.min(limit, source.extract(limit, trial)); // step 195: never past the limit
         }
         extractor.calls++;
         if (offer <= 0) {
@@ -89,13 +79,8 @@ final class EnergyTransfer {
         }
         extractor.sawItems = true; // the source has something to give
         BlockPos sourcePos = extractor.pos.relative(side);
-        extractor.energyShort = false;
-        int moved = splitEvenly(level, extractor, sideIndex, source, offer, destinations, sourcePos, allowSelfFeed,
-                fill, maxCalls, null);
-        if (extractor.energyShort) {
-            extractor.energyAskMask |= bit;
-        }
-        return moved;
+        return splitEvenly(level, extractor, sideIndex, source, offer, destinations, sourcePos, allowSelfFeed, fill,
+                maxCalls, null);
     }
 
     /** Step 84: each destination gets at most what the route to it carries in this transfer (energy pipes only). */
@@ -285,12 +270,6 @@ final class EnergyTransfer {
                     }
                     extractor.addRouteSent(destination, result);
                     movedThisPass += result;
-                    if (outer == null && extractor.energyShort) {
-                        // Step P12: the source gave less than it holds (it gives so much per call): this transfer
-                        // stops here, as if it had been asked first, and the next one asks first.
-                        sourceEmpty = true;
-                        break;
-                    }
                 }
                 position = nextPosition;
                 moved += movedThisPass;
@@ -375,7 +354,6 @@ final class EnergyTransfer {
                 int extracted = source.extract(accepted, move);
                 extractor.calls++;
                 if (extracted != accepted) {
-                    extractor.energyShort = true; // step P12: ask this source first from now on
                     if (extracted <= 0) {
                         return -1; // the source has nothing more to give (rolled back)
                     }

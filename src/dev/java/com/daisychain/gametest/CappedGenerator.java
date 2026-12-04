@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * Step P12 (game tests only): a structure block acts as a generator holding plenty of energy that gives at most
+ * Step P12 / P14 (game tests only): a structure block acts as a generator holding plenty of energy that gives at most
  * perCall FE per call (unlimited until a test sets it), like generators that limit their output per call. Counts the
  * FE taken out (committed only: its state follows the transaction it changed in).
  */
