@@ -134,6 +134,10 @@ neoForge {
             // Step P30a: Jade 26.1.12 still ships the old mod-list description key, and NeoForge's dev-only check for
             // it stops the dev game on a warning screen (quick play never opens the world). Not shown to players.
             systemProperty 'neoforge.warnings.mods.info.description.hide', 'true'
+            // Step P32: -Pvalidate_guide makes GuideME check every page of the guide at startup and log what's broken.
+            if (project.hasProperty('validate_guide')) {
+                systemProperty 'guideme.validateAtStartup', 'daisychain:guide'
+            }
             // Step 140: -Pquick_play=<world folder in run/saves> opens that world straight away; -Pdev_shot=<name>
             // turns on the dev-only screenshot run (src/dev devclient/DevShot).
             if (project.hasProperty('quick_play')) {
@@ -236,9 +240,10 @@ dependencies {
     // // (src/main/resources/assets/daisychain/guides). The guide is plain data files and no Daisychain code calls GuideME,
     // // so it is only put in the dev game (localRuntime), like JEI and Jade. To check that everything still works
     // // without it:  ./gradlew runGameTestServer -Pwithout_guideme
-    // if (!project.hasProperty('without_guideme')) {
-    //     localRuntime "maven.modrinth:guideme:${guideme_version}"
-    // }
+    // Step P32: back on 26.1 (GuideME 26.1.17-beta).
+    if (!project.hasProperty('without_guideme')) {
+        localRuntime "maven.modrinth:guideme:${guideme_version}"
+    }
     // // spark profiler, only in the dev game, to measure the stress tests (step 35). Never a dependency of Daisychain.
     // localRuntime "maven.modrinth:spark:${spark_version}"
     // // Pipez, only in the dev game so the two mods can be compared side by side (step 56). Never shipped or required.
