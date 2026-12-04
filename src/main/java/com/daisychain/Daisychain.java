@@ -24,7 +24,7 @@ public final class Daisychain {
     public static final String MOD_ID = "daisychain";
     public static final Logger LOGGER = LogUtils.getLogger();
     /** Development step this build is at. Shown by /daisychain version; bumped with every step. */
-    public static final String DEV_STEP = "P42";
+    public static final String DEV_STEP = "P43";
 
     public Daisychain(IEventBus modEventBus, ModContainer modContainer) {
         ModBlocks.register(modEventBus);
@@ -41,10 +41,12 @@ public final class Daisychain {
         modEventBus.addListener(this::commonSetup);
         com.daisychain.compat.Chemicals.register(modEventBus); // step 171: Mekanism gas, optional
         // Step 98: optional FTB Ultimine add-on, only with an Ultimine new enough to have its right-click API. Step P40:
-        // checks the classes the add-on actually uses on 26.1 (its registration event, the handler and shape types), so
-        // an Ultimine that moves one of them only switches the add-on off.
+        // checks the classes the add-on actually uses on 26.1 (its registration event and its data, the handler and
+        // shape types; P43: the list javap shows the compiled add-on links against), so an Ultimine that moves one of
+        // them only switches the add-on off.
         if (ModList.get().isLoaded("ftbultimine")
                 && classExists("dev.ftb.mods.ftbultimine.api.neoforge.FTBUltimineEvent$RegisterRightClickHandler")
+                && classExists("dev.ftb.mods.ftbultimine.api.rightclick.RegisterRightClickHandlerEvent$Data")
                 && classExists("dev.ftb.mods.ftbultimine.api.rightclick.RightClickHandler")
                 && classExists("dev.ftb.mods.ftbultimine.api.shape.ShapeContext")) {
             com.daisychain.compat.ultimine.UltimineCompat.register();
