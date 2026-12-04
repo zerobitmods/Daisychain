@@ -38,6 +38,9 @@ public final class PipeColourScreen extends Screen {
     private static final int VIEW_X = 8;
     private static final int VIEW_Y = 40;
     private static final int VIEW_SIZE = 120;
+    /** Step 208b: zoom range of the 3D view (pixels per block); 30 fits the whole T. */
+    private static final float MIN_ZOOM = 15.0F;
+    private static final float MAX_ZOOM = 90.0F;
     private static final int COL_X = 136;
     private static final int SWATCH = 14;
     private static final int SWATCH_STEP = 16;
@@ -75,6 +78,8 @@ public final class PipeColourScreen extends Screen {
     private boolean syncing;
     private float yaw = -35.0F;
     private float pitch = 28.0F;
+    /** Step 208b: scroll over the 3D view to zoom (pixels per block). */
+    private float zoom = 30.0F;
     /** What the mouse is dragging: 0 nothing, 1 the 3D view, 2 the disc, 3 the brightness bar. */
     private int dragging;
     /** Step 208: the row the wheel edits, and the wheel's hue / saturation / brightness (0-1). */
@@ -358,7 +363,7 @@ public final class PipeColourScreen extends Screen {
         PoseStack pose = graphics.pose();
         pose.pushPose();
         pose.translate(x0 + VIEW_SIZE / 2.0F, y0 + VIEW_SIZE / 2.0F, 150.0F);
-        pose.scale(30.0F, -30.0F, 30.0F);
+        pose.scale(zoom, -zoom, zoom);
         pose.mulPose(Axis.XP.rotationDegrees(pitch));
         pose.mulPose(Axis.YP.rotationDegrees(yaw));
         pose.translate(-0.5F, -0.5F, -0.5F);
@@ -373,6 +378,8 @@ public final class PipeColourScreen extends Screen {
         pose.popPose();
         graphics.disableScissor();
         if (DaisychainClientConfig.showHints()) {
+            DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.zoom")),
+                    x0 + 4, y0 + VIEW_SIZE - 21, DaisyGui.FAINT);
             DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.drag")),
                     x0 + 4, y0 + VIEW_SIZE - 11, DaisyGui.FAINT);
         }
@@ -455,6 +462,17 @@ public final class PipeColourScreen extends Screen {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        int x0 = left + VIEW_X;
+        int y0 = top + VIEW_Y;
+        if (mouseX >= x0 && mouseX < x0 + VIEW_SIZE && mouseY >= y0 && mouseY < y0 + VIEW_SIZE) {
+            zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom + (float) scrollY * 3.0F));
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override

@@ -443,6 +443,7 @@
   "screen.daisychain.colours.line": "Line",
   "screen.daisychain.colours.default": "Default",
   "screen.daisychain.colours.drag": "Drag to turn",
+  "screen.daisychain.colours.zoom": "Scroll to zoom",
   "screen.daisychain.colours.editing": "Editing: %s",
   "screen.daisychain.settings.colours": "Pipe colours...",
   "screen.daisychain.settings.other": "Other settings...",
