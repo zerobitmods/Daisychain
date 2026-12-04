@@ -1,6 +1,10 @@
 package com.daisychain.client;
 
 import com.daisychain.block.BasePipeBlock;
+import net.minecraft.client.Minecraft;
+import com.daisychain.item.FacadeItem;
+import com.daisychain.block.PipeDataBlockEntity;
+import com.daisychain.Daisychain;
 import com.daisychain.block.CoverShape;
 import com.daisychain.block.EnergyPipeBlock;
 import com.daisychain.block.SideState;
@@ -132,6 +136,10 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
             parts.add(node);
             return;
         }
+        BlockState cover = coverOf(level, pos, state);
+        if (cover != null && addCover(level, pos, cover, random, parts)) {
+            return;
+        }
         int sides = sideBits(level, pos, state);
         boolean glow = DaisychainClientConfig.energyGlow();
         long key = ((long) Block.getId(state) << 13) | (glow ? 1L << 12 : 0L) | sides;
@@ -260,6 +268,136 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
      * Step 86: the energy stripe glows: full light (lit in the dark, but lights nothing around it), no shading by face
      * direction and no ambient occlusion.
      */
+    // ---------------------------------------------------------------- covers (step 126, 26.1 step P19)
+
+    /**
+     * Step 129: added to the tint index of tinted cover quads (grass, leaves), so they don't collide with the pipe's
+     * own tint indexes (0-15). 26.1: a block's tint sources are a list indexed by tint index, so the offset is small
+     * (PipeColors registers the cover's 16 after the pipe's 16); a cover quad with a tint index of 16 or more is drawn
+     * untinted.
+     */
+    static final int COVER_TINT_OFFSET = 16;
+    static final int COVER_TINTS = 16;
+    /** Step 126: a broken cover model was logged already. */
+    private static volatile boolean warnedAboutCover;
+
+    /**
+     * The cover a pipe is wearing, from its block entity's model data (PipeDataBlockEntity.getModelData), or null.
+     * Step 126b: only while the pipe has its data block; when the last setting comes off, the block entity goes away
+     * and stale model data must not keep the cover drawn.
+     */
+    @Nullable
+    static BlockState coverOf(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        if (!(state.getBlock() instanceof BasePipeBlock) || !state.getValue(BasePipeBlock.HAS_DATA)
+                || state.getValue(BasePipeBlock.COVER) == CoverShape.NONE) {
+            return null;
+        }
+        return level.getModelData(pos).get(PipeDataBlockEntity.COVER_MODEL);
+    }
+
+    /**
+     * Step 126: a covered pipe draws its cover block's own model (its parts carry their own render layers and ambient
+     * occlusion). Step 134: the transparent cover draws nothing (until the wrench see-through step). Step 135: faces
+     * toward a neighbor pipe wearing the same cover are skipped. Returns false if the cover model threw; the pipe is
+     * then drawn plain and the error logged once.
+     */
+    private static boolean addCover(BlockAndTintGetter level, BlockPos pos, BlockState cover, RandomSource random,
+                                    List<BlockStateModelPart> parts) {
+        if (FacadeItem.isTransparent(cover)) {
+            return true;
+        }
+        int same = sameCoverSides(level, pos, cover);
+        List<BlockStateModelPart> coverParts = new ArrayList<>();
+        try {
+            Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(cover)
+                    .collectParts(level, pos, cover, random, coverParts);
+        } catch (RuntimeException e) {
+            warnCover(cover, e);
+            return false;
+        }
+        for (BlockStateModelPart part : coverParts) {
+            parts.add(new CoverPart(part, same));
+        }
+        return true;
+    }
+
+    static void warnCover(BlockState cover, RuntimeException e) {
+        if (!warnedAboutCover) {
+            warnedAboutCover = true;
+            Daisychain.LOGGER.warn("Daisychain: the model of cover {} failed, drawing the plain pipe instead", cover, e);
+        }
+    }
+
+    /**
+     * Step 135: the sides whose neighbor is a pipe wearing this same cover. Reads the neighbors' model data (safe on the
+     * meshing thread). A neighbor's cover changing re-meshes this section too.
+     */
+    private static int sameCoverSides(BlockAndTintGetter level, BlockPos pos, BlockState cover) {
+        BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
+        int sides = 0;
+        for (Direction direction : Direction.values()) {
+            next.setWithOffset(pos, direction);
+            if (coverOf(level, next, level.getBlockState(next)) == cover) {
+                sides |= 1 << direction.get3DDataValue();
+            }
+        }
+        return sides;
+    }
+
+    /** Step 129: tinted cover quads get COVER_TINT_OFFSET (allocates only when a tinted quad is there). */
+    private static List<BakedQuad> withCoverTints(List<BakedQuad> quads) {
+        List<BakedQuad> tinted = null;
+        for (int i = 0; i < quads.size(); i++) {
+            BakedQuad quad = quads.get(i);
+            int index = quad.materialInfo().tintIndex();
+            if (index < 0) {
+                continue;
+            }
+            if (tinted == null) {
+                tinted = new ArrayList<>(quads);
+            }
+            BakedQuad.MaterialInfo info = quad.materialInfo();
+            BakedQuad.MaterialInfo moved = new BakedQuad.MaterialInfo(info.sprite(), info.layer(),
+                    info.itemRenderType(), index < COVER_TINTS ? index + COVER_TINT_OFFSET : -1, info.shade(),
+                    info.lightEmission(), info.ambientOcclusion());
+            tinted.set(i, new BakedQuad(quad.position0(), quad.position1(), quad.position2(), quad.position3(),
+                    quad.packedUV0(), quad.packedUV1(), quad.packedUV2(), quad.packedUV3(), quad.direction(), moved,
+                    quad.bakedNormals(), quad.bakedColors()));
+        }
+        return tinted == null ? quads : tinted;
+    }
+
+    /** One part of the cover's model, minus the faces shared with a same-cover neighbor, tints moved up. */
+    private record CoverPart(BlockStateModelPart part, int same) implements BlockStateModelPart {
+        @Override
+        public List<BakedQuad> getQuads(@Nullable Direction direction) {
+            if (direction != null && (same & (1 << direction.get3DDataValue())) != 0) {
+                return List.of();
+            }
+            return withCoverTints(part.getQuads(direction));
+        }
+
+        @Override
+        public boolean useAmbientOcclusion() {
+            return part.useAmbientOcclusion();
+        }
+
+        @Override
+        public net.minecraft.util.TriState ambientOcclusion() {
+            return part.ambientOcclusion();
+        }
+
+        @Override
+        public Material.Baked particleMaterial() {
+            return part.particleMaterial();
+        }
+
+        @Override
+        public int materialFlags() {
+            return part.materialFlags();
+        }
+    }
+
     private static BakedQuad glowing(BakedQuad quad) {
         BakedQuad.MaterialInfo info = quad.materialInfo();
         BakedQuad.MaterialInfo lit = new BakedQuad.MaterialInfo(info.sprite(), info.layer(), info.itemRenderType(),
@@ -272,6 +410,37 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
     @Override
     public Material.Baked particleMaterial() {
         return particle;
+    }
+
+    /** Step 126: a covered pipe breaks into its cover's bits. */
+    @Override
+    public Material.Baked particleMaterial(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        BlockState cover = coverOf(level, pos, state);
+        if (cover != null && !FacadeItem.isTransparent(cover)) {
+            try {
+                return Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(cover)
+                        .particleMaterial(level, pos, cover);
+            } catch (RuntimeException e) {
+                warnCover(cover, e);
+            }
+        }
+        return particle;
+    }
+
+    /** A covered pipe has its cover's flags too (a glass cover is translucent). */
+    @Override
+    public int materialFlags(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        BlockState cover = coverOf(level, pos, state);
+        if (cover == null) {
+            return materialFlags;
+        }
+        try {
+            return materialFlags | Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(cover)
+                    .materialFlags(level, pos, cover);
+        } catch (RuntimeException e) {
+            warnCover(cover, e);
+            return materialFlags;
+        }
     }
 
     @Override

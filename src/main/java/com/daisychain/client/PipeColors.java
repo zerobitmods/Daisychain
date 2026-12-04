@@ -11,6 +11,7 @@ import com.daisychain.registry.ModItems;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.mojang.serialization.Codec;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.color.item.ItemTintSource;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -103,7 +104,6 @@ public final class PipeColors {
     }
 
     /** Tint indexes the pipe models use (0-15); 26.1 takes one tint source per index, in index order. */
-    private static final int TINT_COUNT = 16;
 
     /**
      * 26.1 port (step P16): one tint source per tint index. 26.1 multiplies the full ARGB colour in, so the RGB colours
@@ -111,8 +111,10 @@ public final class PipeColors {
      */
     @SubscribeEvent
     public static void registerBlockColors(RegisterColorHandlersEvent.BlockTintSources event) {
-        List<BlockTintSource> sources = new ArrayList<>(TINT_COUNT);
-        for (int i = 0; i < TINT_COUNT; i++) {
+        // The pipe's own tint indexes, then (step 129) the cover's, moved up by PipeBlockModel.COVER_TINT_OFFSET.
+        int count = PipeBlockModel.COVER_TINT_OFFSET + PipeBlockModel.COVER_TINTS;
+        List<BlockTintSource> sources = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
             int tintIndex = i;
             sources.add(new BlockTintSource() {
                 @Override
@@ -197,7 +199,13 @@ public final class PipeColors {
     }
 
     private static int ringColor(BlockState state, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, int tintIndex) {
-        // 26.1 port: cover tints (step 126/129, COVER_TINT_OFFSET) come back with the covers.
+        if (tintIndex >= PipeBlockModel.COVER_TINT_OFFSET) {
+            // Step 126/129: a cover quad's tint (grass, leaves, water...) is the cover block's own colour.
+            BlockState cover = level == null || pos == null ? null : PipeBlockModel.coverOf(level, pos, state);
+            BlockTintSource source = cover == null ? null : Minecraft.getInstance().getBlockColors()
+                    .getTintSource(cover, tintIndex - PipeBlockModel.COVER_TINT_OFFSET);
+            return source == null ? 0xFFFFFF : source.colorInWorld(cover, level, pos) & 0xFFFFFF;
+        }
         if (BasePipeBlock.kindOf(state).isRedstone()) {
             // Step 161: body, line and rings (0-11, the line colour like the other pipes).
             int line = state.getValue(RedstonePipeBlock.POWERED) ? REDSTONE_LINE_ON_TINT : REDSTONE_LINE_OFF_TINT;
