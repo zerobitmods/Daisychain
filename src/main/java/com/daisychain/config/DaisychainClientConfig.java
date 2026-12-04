@@ -50,18 +50,18 @@ public final class DaisychainClientConfig {
                         "costs nothing per frame either way.")
                 .translation("daisychain.configuration.energy_glow")
                 .define("energy_glow", true);
-        builder.comment("Pipe colours. Only on your screen: other players see their own. \"#rrggbb\", or empty for the",
-                "default look. Easiest from the Pipe colours screen (mod list > Daisychain > Config).").push("pipe_colours");
+        builder.comment("Pipe colors. Only on your screen: other players see their own. \"#rrggbb\", or empty for the",
+                "default look. Easiest from the Pipe colors screen (mod list > Daisychain > Config).").push("pipe_colours");
         @SuppressWarnings("unchecked")
         ForgeConfigSpec.ConfigValue<String>[] body = new ForgeConfigSpec.ConfigValue[COLOUR_KINDS.length];
         @SuppressWarnings("unchecked")
         ForgeConfigSpec.ConfigValue<String>[] line = new ForgeConfigSpec.ConfigValue[COLOUR_KINDS.length];
         for (int i = 0; i < COLOUR_KINDS.length; i++) {
             String kind = COLOUR_KINDS[i];
-            body[i] = builder.comment("The " + kind + " pipe's body colour.")
+            body[i] = builder.comment("The " + kind + " pipe's body color.")
                     .translation("daisychain.configuration." + kind + "_body")
                     .define(kind + "_body", "", DaisychainClientConfig::isColour);
-            line[i] = builder.comment("The colour of the line along the " + kind + " pipe.")
+            line[i] = builder.comment("The color of the line along the " + kind + " pipe.")
                     .translation("daisychain.configuration." + kind + "_line")
                     .define(kind + "_line", "", DaisychainClientConfig::isColour);
         }
