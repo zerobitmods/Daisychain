@@ -80,7 +80,7 @@ public enum PipeInfoProvider implements IBlockComponentProvider {
         }
         CompoundTag server = accessor.getServerData();
         if (server.contains(PipeNetworkDataProvider.STATUS)) {
-            int status = SideStatus.valid(server.getByte(PipeNetworkDataProvider.STATUS));
+            int status = SideStatus.valid(server.getByteOr(PipeNetworkDataProvider.STATUS, (byte) 0));
             tooltip.add(Component.translatable("jade.daisychain.status",
                     Component.translatable("screen.daisychain.status." + SideStatus.name(status))
                             .withStyle(style -> style.withColor(SideStatus.color(status))))
@@ -91,13 +91,13 @@ public enum PipeInfoProvider implements IBlockComponentProvider {
             // on their network, which only the server knows (PipeNetworkDataProvider).
             if (UpgradeSpeeds.available()) {
                 if (server.contains(PipeNetworkDataProvider.BEST)) {
-                    int machines = server.getInt(PipeNetworkDataProvider.MACHINES);
+                    int machines = server.getIntOr(PipeNetworkDataProvider.MACHINES, 0);
                     if (machines == 0) {
                         tooltip.add(Component.translatable("jade.daisychain.no_machines").withStyle(ChatFormatting.GRAY));
                         return;
                     }
-                    int best = server.getByte(PipeNetworkDataProvider.BEST);
-                    int slowest = server.getByte(PipeNetworkDataProvider.SLOWEST);
+                    int best = server.getByteOr(PipeNetworkDataProvider.BEST, (byte) 0);
+                    int slowest = server.getByteOr(PipeNetworkDataProvider.SLOWEST, (byte) 0);
                     tooltip.add(Component.translatable("jade.daisychain.network_speed", energySpeed(best))
                             .withStyle(ChatFormatting.GRAY));
                     if (slowest < best) {
@@ -115,7 +115,7 @@ public enum PipeInfoProvider implements IBlockComponentProvider {
         int upgrade = data == null ? 0 : data.upgradeLevel(looked);
         tooltip.add(upgradeAndSpeed(BasePipeBlock.kindOf(state), upgrade).withStyle(ChatFormatting.GRAY));
         if (server.contains(PipeNetworkDataProvider.MOVED)) {
-            tooltip.add(recentlyMoved(BasePipeBlock.kindOf(state), server.getLongArray(PipeNetworkDataProvider.MOVED))
+            tooltip.add(recentlyMoved(BasePipeBlock.kindOf(state), server.getLongArray(PipeNetworkDataProvider.MOVED).orElse(new long[0]))
                     .withStyle(ChatFormatting.GRAY));
         }
     }
@@ -145,7 +145,7 @@ public enum PipeInfoProvider implements IBlockComponentProvider {
 
     private static Component upgradeName(int level) {
         UpgradeItem item = ModItems.upgradeFor(level);
-        return item == null ? Component.translatable("jade.daisychain.no_upgrade") : item.getDescription();
+        return item == null ? Component.translatable("jade.daisychain.no_upgrade") : item.getName(item.getDefaultInstance());
     }
 
     /** "Gold Upgrade · up to 64 items/s" (universal pipes list all three resources). */

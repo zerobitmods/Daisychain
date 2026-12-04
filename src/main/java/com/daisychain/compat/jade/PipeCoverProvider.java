@@ -14,8 +14,8 @@ import snownee.jade.api.BlockAccessor;
 import snownee.jade.api.IBlockComponentProvider;
 import snownee.jade.api.ITooltip;
 import snownee.jade.api.config.IPluginConfig;
-import snownee.jade.api.ui.IElement;
-import snownee.jade.api.ui.IElementHelper;
+import snownee.jade.api.ui.Element;
+import snownee.jade.api.ui.JadeUI;
 
 import javax.annotation.Nullable;
 
@@ -54,11 +54,11 @@ public enum PipeCoverProvider implements IBlockComponentProvider {
 
     @Override
     @Nullable
-    public IElement getIcon(BlockAccessor accessor, IPluginConfig config, @Nullable IElement currentIcon) {
+    public Element getIcon(BlockAccessor accessor, IPluginConfig config, @Nullable Element currentIcon) {
         if (coverOf(accessor) == null) {
             return currentIcon;
         }
-        return IElementHelper.get().item(new ItemStack(accessor.getBlock()));
+        return JadeUI.item(new ItemStack(accessor.getBlock()));
     }
 
     @Nullable
