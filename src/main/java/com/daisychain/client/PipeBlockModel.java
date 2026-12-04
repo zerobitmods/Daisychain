@@ -486,25 +486,36 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
                 quad.bakedColors());
     }
 
-    /** Step 129: a face lying on the block surface moved EDGE_INSET inward; other quads are returned as they are. */
+    /**
+     * Step 129: the see-through pipe stays EDGE_INSET inside the block surface, so its faces there don't flicker
+     * against the faded cover. Step P27b: every corner is clamped into that inset box (1.21.1 moved only the faces
+     * lying on the surface, so a pull cap's sides still reached the surface past its moved end); the pipe as drawn is
+     * then exactly the wrench outline clipped to the same box (WrenchGhostRenderer). Quads fully inside are returned
+     * as they are.
+     */
     private static BakedQuad insetFromSurface(BakedQuad quad) {
-        Direction face = quad.direction();
-        int axis = face.getAxis().ordinal();
-        boolean positive = face.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-        float surface = positive ? 1.0F : 0.0F;
         Vector3fc[] corners = {quad.position0(), quad.position1(), quad.position2(), quad.position3()};
+        boolean inside = true;
         for (Vector3fc corner : corners) {
-            if (Math.abs(corner.get(axis) - surface) > 1.0E-4F) {
-                return quad;
+            for (int axis = 0; axis < 3; axis++) {
+                float value = corner.get(axis);
+                if (value < EDGE_INSET || value > 1.0F - EDGE_INSET) {
+                    inside = false;
+                }
             }
         }
-        float edge = positive ? 1.0F - EDGE_INSET : EDGE_INSET;
+        if (inside) {
+            return quad;
+        }
         Vector3f[] moved = new Vector3f[4];
         for (int i = 0; i < 4; i++) {
-            moved[i] = new Vector3f(corners[i]).setComponent(axis, edge);
+            moved[i] = new Vector3f(corners[i]);
+            for (int axis = 0; axis < 3; axis++) {
+                moved[i].setComponent(axis, Math.clamp(moved[i].get(axis), EDGE_INSET, 1.0F - EDGE_INSET));
+            }
         }
         return new BakedQuad(moved[0], moved[1], moved[2], moved[3], quad.packedUV0(), quad.packedUV1(),
-                quad.packedUV2(), quad.packedUV3(), face, quad.materialInfo(), quad.bakedNormals(),
+                quad.packedUV2(), quad.packedUV3(), quad.direction(), quad.materialInfo(), quad.bakedNormals(),
                 quad.bakedColors());
     }
 
