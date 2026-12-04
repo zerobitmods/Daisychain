@@ -28,6 +28,12 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.model.DynamicBlockStateModel;
 import net.neoforged.neoforge.client.model.block.CustomUnbakedBlockStateModel;
 
+import net.minecraft.world.level.LightLayer;
+
+import org.joml.Vector3f;
+
+import org.joml.Vector3fc;
+
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
@@ -137,11 +143,23 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
             return;
         }
         BlockState cover = coverOf(level, pos, state);
+        boolean glow = DaisychainClientConfig.energyGlow();
+        if (cover != null && WrenchSeeThrough.drawSeeThrough(pos)) {
+            // Step 129: wrench in hand: the pipe inside (no end caps; covered neighbors show their pipe too). The
+            // faded cover on top is drawn by the overlay, not in the chunk mesh (step 129c).
+            int light = state.getValue(BasePipeBlock.COVER) == CoverShape.SOLID ? lightFloor(level, pos) : 0;
+            parts.add(seeThroughPart(state, sideBits(level, pos, state) & 0b111111, glow, light));
+            return;
+        }
         if (cover != null && addCover(level, pos, cover, random, parts)) {
             return;
         }
         int sides = sideBits(level, pos, state);
-        boolean glow = DaisychainClientConfig.energyGlow();
+        if (sides >>> 6 != 0 && WrenchSeeThrough.drawSeeThrough(pos)) {
+            // Step 146: wrench in hand, so the covered neighbor shows its pipe; a cap would be a wall across the joint.
+            // drawSeeThrough records the section, so it's redrawn with its caps when the wrench goes away.
+            sides &= 0b111111;
+        }
         long key = ((long) Block.getId(state) << 13) | (glow ? 1L << 12 : 0L) | sides;
         Part part = cache.get(key);
         if (part == null) {
@@ -396,6 +414,94 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
         public int materialFlags() {
             return part.materialFlags();
         }
+    }
+
+    // ---------------------------------------------------------------- wrench see-through (step 129, 26.1 step P20)
+
+    /** Step 129: pipe faces on the block surface sit this far inside, so they don't flicker against the faded cover. */
+    private static final float EDGE_INSET = 1.0F / 128.0F;
+    /** Step 129: see-through pipe parts by (state id << 20 | light floor << 12 | insert sides, top bit = glow). */
+    private final ConcurrentHashMap<Long, Part> seeThroughCache = new ConcurrentHashMap<>();
+    /** WrenchSeeThrough.generation() when seeThroughCache was last cleared. */
+    private volatile int seeThroughGeneration;
+
+    /** Step 129: the pipe inside a see-through cover. Cached until the wrench goes away. */
+    private Part seeThroughPart(BlockState state, int insert, boolean glow, int light) {
+        int generation = WrenchSeeThrough.generation();
+        if (generation != seeThroughGeneration) {
+            seeThroughCache.clear();
+            seeThroughGeneration = generation;
+        }
+        long key = ((long) Block.getId(state) << 20) | (long) light << 12 | insert | (glow ? Long.MIN_VALUE : 0L);
+        Part part = seeThroughCache.get(key);
+        if (part == null) {
+            Part plain = build(state, insert, 0, glow);
+            @SuppressWarnings("unchecked")
+            List<BakedQuad>[] lists = new List[plain.lists().length];
+            for (int i = 0; i < lists.length; i++) {
+                List<BakedQuad> quads = new ArrayList<>(plain.lists()[i].size());
+                for (BakedQuad quad : plain.lists()[i]) {
+                    quads.add(withLightFloor(insetFromSurface(quad), light));
+                }
+                lists[i] = quads;
+            }
+            part = new Part(lists, plain.particle(), plain.flags());
+            Part earlier = seeThroughCache.putIfAbsent(key, part);
+            if (earlier != null) {
+                part = earlier;
+            }
+        }
+        return part;
+    }
+
+    /**
+     * Step 129: the brightest block or sky light of the six neighbors (0-15). An opaque cover blocks light, so its own
+     * spot is dark. 26.1: quads carry no baked light any more, so the floor goes in as light emission (block light);
+     * it doesn't dim at night like sky light did, which is fine for a view that's only up while a wrench is held.
+     */
+    private static int lightFloor(BlockAndTintGetter level, BlockPos pos) {
+        BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
+        int light = 0;
+        for (Direction direction : Direction.values()) {
+            next.setWithOffset(pos, direction);
+            light = Math.max(light, Math.max(level.getBrightness(LightLayer.BLOCK, next),
+                    level.getBrightness(LightLayer.SKY, next)));
+        }
+        return light;
+    }
+
+    private static BakedQuad withLightFloor(BakedQuad quad, int light) {
+        BakedQuad.MaterialInfo info = quad.materialInfo();
+        if (info.lightEmission() >= light) {
+            return quad;
+        }
+        BakedQuad.MaterialInfo lit = new BakedQuad.MaterialInfo(info.sprite(), info.layer(), info.itemRenderType(),
+                info.tintIndex(), info.shade(), light, info.ambientOcclusion());
+        return new BakedQuad(quad.position0(), quad.position1(), quad.position2(), quad.position3(), quad.packedUV0(),
+                quad.packedUV1(), quad.packedUV2(), quad.packedUV3(), quad.direction(), lit, quad.bakedNormals(),
+                quad.bakedColors());
+    }
+
+    /** Step 129: a face lying on the block surface moved EDGE_INSET inward; other quads are returned as they are. */
+    private static BakedQuad insetFromSurface(BakedQuad quad) {
+        Direction face = quad.direction();
+        int axis = face.getAxis().ordinal();
+        boolean positive = face.getAxisDirection() == Direction.AxisDirection.POSITIVE;
+        float surface = positive ? 1.0F : 0.0F;
+        Vector3fc[] corners = {quad.position0(), quad.position1(), quad.position2(), quad.position3()};
+        for (Vector3fc corner : corners) {
+            if (Math.abs(corner.get(axis) - surface) > 1.0E-4F) {
+                return quad;
+            }
+        }
+        float edge = positive ? 1.0F - EDGE_INSET : EDGE_INSET;
+        Vector3f[] moved = new Vector3f[4];
+        for (int i = 0; i < 4; i++) {
+            moved[i] = new Vector3f(corners[i]).setComponent(axis, edge);
+        }
+        return new BakedQuad(moved[0], moved[1], moved[2], moved[3], quad.packedUV0(), quad.packedUV1(),
+                quad.packedUV2(), quad.packedUV3(), face, quad.materialInfo(), quad.bakedNormals(),
+                quad.bakedColors());
     }
 
     private static BakedQuad glowing(BakedQuad quad) {

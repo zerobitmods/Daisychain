@@ -95,7 +95,6 @@ sourceSets {
             exclude 'com/daisychain/client/PipeBakedModel.java'
             exclude 'com/daisychain/client/WrenchCoverOverlay.java'
             exclude 'com/daisychain/client/WrenchGhostRenderer.java'
-            exclude 'com/daisychain/client/WrenchSeeThrough.java'
             exclude 'com/daisychain/compat/jade/**'
             exclude 'com/daisychain/compat/jei/**'
             exclude 'com/daisychain/compat/ultimine/**'

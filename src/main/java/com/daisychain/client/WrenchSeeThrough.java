@@ -74,7 +74,7 @@ public final class WrenchSeeThrough {
         boolean holding = level != null && minecraft.player != null && BasePipeBlock.isHoldingWrench(minecraft.player);
         if (holding == active) {
             if (active) {
-                WrenchCoverOverlay.tick(minecraft, level); // step 129c
+                // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.tick(minecraft, level); // step 129c
             }
             return;
         }
@@ -82,15 +82,15 @@ public final class WrenchSeeThrough {
         if (level == null) {
             SEE_THROUGH_SECTIONS.clear();
             generation++;
-            WrenchCoverOverlay.stop();
+            // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.stop();
             return;
         }
         if (holding) {
             remeshCoveredPipes(minecraft, level);
-            WrenchCoverOverlay.start();
-            WrenchCoverOverlay.tick(minecraft, level);
+            // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.start();
+            // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.tick(minecraft, level);
         } else {
-            WrenchCoverOverlay.stop();
+            // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.stop();
             generation++;
             remeshRecorded(minecraft.levelRenderer);
         }
@@ -101,7 +101,7 @@ public final class WrenchSeeThrough {
         active = false;
         SEE_THROUGH_SECTIONS.clear();
         generation++;
-        WrenchCoverOverlay.stop();
+        // PORT-CLIENT (P21, faded-cover overlay): WrenchCoverOverlay.stop();
     }
 
     /** Wrench in: re-mesh every section within render distance that has a covered pipe. */
@@ -109,8 +109,8 @@ public final class WrenchSeeThrough {
         LevelRenderer renderer = minecraft.levelRenderer;
         ChunkPos center = minecraft.player.chunkPosition();
         int radius = minecraft.options.getEffectiveRenderDistance() + 1;
-        for (int x = center.x - radius; x <= center.x + radius; x++) {
-            for (int z = center.z - radius; z <= center.z + radius; z++) {
+        for (int x = center.x() - radius; x <= center.x() + radius; x++) {
+            for (int z = center.z() - radius; z <= center.z() + radius; z++) {
                 LevelChunk chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
                 if (chunk == null) {
                     continue;
