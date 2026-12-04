@@ -27,7 +27,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ExtractBlockOutlineRenderStateEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
  * While the player holds a wrench, sneaks (step 66) and looks at a pipe, shows the ghost arm ("hologram") of the one side being looked at
@@ -37,8 +36,8 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * already shows the ghost, and a black copy inside it looked like stray lines).
  * Only the one pipe under the crosshair. Client only; nothing is sent to the server.
  * <p>
- * 26.1 (step P22): the hologram is drawn after the opaque features with Minecraft's debug quads (both sides, P24) and
- * line render types (the old chained-box helpers are gone); the outline goes through a custom outline renderer added in
+ * 26.1 (step P22): the hologram is drawn after the translucent blocks (from WrenchCoverOverlay, step P25) with
+ * Minecraft's debug quads (both sides, P24) and line render types (the old chained-box helpers are gone); the outline goes through a custom outline renderer added in
  * ExtractBlockOutlineRenderStateEvent (RenderHighlightEvent is gone), drawn like vanilla's.
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
@@ -77,8 +76,11 @@ public final class WrenchGhostRenderer {
         return ghosts & bit;
     }
 
-    @SubscribeEvent
-    public static void onRenderLevelStage(RenderLevelStageEvent.AfterOpaqueFeatures event) {
+    /**
+     * Draws the ghost arm, if any. Called by WrenchCoverOverlay after its faded covers and redrawn neighbor faces
+     * (step P25: drawn before them, those opaque redrawn faces painted over the fill wherever they were behind it).
+     */
+    static void draw(PoseStack poseStack, Vec3 camera, MultiBufferSource.BufferSource buffers) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null || minecraft.hitResult == null
                 || minecraft.hitResult.getType() != HitResult.Type.BLOCK
@@ -102,9 +104,6 @@ public final class WrenchGhostRenderer {
         float g = off ? OFF_GREEN : GREEN;
         float b = off ? OFF_BLUE : BLUE;
         AABB box = GHOST_BOXES[side];
-        PoseStack poseStack = event.getPoseStack();
-        Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
-        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         poseStack.pushPose();
         poseStack.translate(pos.getX() - camera.x, pos.getY() - camera.y, pos.getZ() - camera.z);
         // Step P24: debug quads draw both sides of each face (no culling), so the box reads as filled from any

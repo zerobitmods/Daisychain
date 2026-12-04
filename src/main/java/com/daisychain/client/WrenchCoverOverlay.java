@@ -22,6 +22,8 @@ import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.BlockModelLighter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -33,7 +35,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
@@ -41,6 +45,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.lighting.LevelLightEngine;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -102,13 +108,14 @@ public final class WrenchCoverOverlay {
     private static RenderType depth;
 
     /**
-     * The quads to draw: block position, quad, color (ARGB, alpha = fade), packed light, and the side a neighbor face
-     * is lifted toward (3D data value + 1; 0 = not lifted).
+     * The quads to draw: block position, quad, per-vertex color (ARGB, alpha = fade) and packed light (4 each, step
+     * P25: the redrawn neighbor faces have smooth light), and the side a neighbor face is lifted toward (3D data value
+     * + 1; 0 = not lifted).
      */
     private static final List<BakedQuad> QUADS = new ArrayList<>();
     private static long[] positions = new long[256];
-    private static int[] colors = new int[256];
-    private static int[] lights = new int[256];
+    private static int[] colors = new int[1024];
+    private static int[] lights = new int[1024];
     private static byte[] lifts = new byte[256];
     /** Step 129d: the neighbors of opaque-covered pipes at the last build (position, state), to spot changes. */
     private static long[] neighborPositions = new long[64];
@@ -124,6 +131,7 @@ public final class WrenchCoverOverlay {
 
     private static final RandomSource RANDOM = RandomSource.create();
     private static final QuadInstance INSTANCE = new QuadInstance();
+    private static final BlockModelLighter LIGHTER = new BlockModelLighter();
     private static final BlockPos.MutableBlockPos POS = new BlockPos.MutableBlockPos();
 
     private WrenchCoverOverlay() {
@@ -263,7 +271,7 @@ public final class WrenchCoverOverlay {
         if (!(pipe.getBlock() instanceof BasePipeBlock) || pipe.getValue(BasePipeBlock.COVER) != CoverShape.SOLID) {
             return;
         }
-        int light = openSpotLight(level, pos);
+        OpenSpots view = new OpenSpots(level);
         for (Direction direction : DIRECTIONS) {
             BlockPos next = pos.relative(direction);
             if (!level.isLoaded(next)) {
@@ -287,10 +295,11 @@ public final class WrenchCoverOverlay {
                         int index = quad.materialInfo().tintIndex();
                         int rgb = index >= 0 && index < tints.size()
                                 ? tints.get(index).colorInWorld(neighbor, level, next) & 0xFFFFFF : 0xFFFFFF;
-                        if (quad.materialInfo().shade()) {
-                            rgb = shaded(rgb, level.cardinalLighting().byFace(quad.direction()));
-                        }
-                        add(next, quad, 0xFF000000 | rgb, light, face.get3DDataValue() + 1);
+                        // Step P25: vanilla's smooth lighting and corner shading, as the chunk mesh would draw this
+                        // face if the covered spots were open (see OpenSpots), so it blends into the floor around it.
+                        LIGHTER.prepareQuadAmbientOcclusion(view, neighbor, next, quad, INSTANCE);
+                        INSTANCE.multiplyColor(0xFF000000 | rgb);
+                        add(next, quad, INSTANCE, face.get3DDataValue() + 1);
                     }
                 }
             } catch (RuntimeException e) {
@@ -329,18 +338,89 @@ public final class WrenchCoverOverlay {
     }
 
     private static void add(BlockPos pos, BakedQuad quad, int color, int light, int lift) {
+        int i = grow(pos, quad, lift);
+        java.util.Arrays.fill(colors, i * 4, i * 4 + 4, color);
+        java.util.Arrays.fill(lights, i * 4, i * 4 + 4, light);
+    }
+
+    private static void add(BlockPos pos, BakedQuad quad, QuadInstance instance, int lift) {
+        int i = grow(pos, quad, lift);
+        for (int v = 0; v < 4; v++) {
+            colors[i * 4 + v] = instance.getColor(v);
+            lights[i * 4 + v] = instance.getLightCoords(v);
+        }
+    }
+
+    private static int grow(BlockPos pos, BakedQuad quad, int lift) {
         int i = QUADS.size();
         if (i == positions.length) {
             positions = java.util.Arrays.copyOf(positions, i * 2);
-            colors = java.util.Arrays.copyOf(colors, i * 2);
-            lights = java.util.Arrays.copyOf(lights, i * 2);
+            colors = java.util.Arrays.copyOf(colors, i * 8);
+            lights = java.util.Arrays.copyOf(lights, i * 8);
             lifts = java.util.Arrays.copyOf(lifts, i * 2);
         }
         QUADS.add(quad);
         positions[i] = pos.asLong();
-        colors[i] = color;
-        lights[i] = light;
         lifts[i] = (byte) lift;
+        return i;
+    }
+
+    /**
+     * Step P25: the level as the chunk mesh would see it if opaque covers let light through: every spot holding a
+     * solid-covered pipe reports the light it would have if it were open ({@link #openSpotLight}); blocks, shapes and
+     * everything else are the real ones, so corner shading matches the faces around (they treat the covered pipe as a
+     * solid block too).
+     */
+    private record OpenSpots(ClientLevel level) implements BlockAndTintGetter {
+        @Override
+        public int getBrightness(LightLayer layer, BlockPos pos) {
+            BlockState state = level.getBlockState(pos);
+            if (state.getBlock() instanceof BasePipeBlock && state.getValue(BasePipeBlock.COVER) == CoverShape.SOLID) {
+                int open = openSpotLight(level, pos);
+                return layer == LightLayer.SKY ? LightCoordsUtil.sky(open) : LightCoordsUtil.block(open);
+            }
+            return level.getBrightness(layer, pos);
+        }
+
+        @Override
+        public CardinalLighting cardinalLighting() {
+            return level.cardinalLighting();
+        }
+
+        @Override
+        public int getBlockTint(BlockPos pos, ColorResolver color) {
+            return level.getBlockTint(pos, color);
+        }
+
+        @Override
+        public LevelLightEngine getLightEngine() {
+            return level.getLightEngine();
+        }
+
+        @Override
+        public @org.jspecify.annotations.Nullable BlockEntity getBlockEntity(BlockPos pos) {
+            return level.getBlockEntity(pos);
+        }
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            return level.getBlockState(pos);
+        }
+
+        @Override
+        public FluidState getFluidState(BlockPos pos) {
+            return level.getFluidState(pos);
+        }
+
+        @Override
+        public int getHeight() {
+            return level.getHeight();
+        }
+
+        @Override
+        public int getMinY() {
+            return level.getMinY();
+        }
     }
 
     /** The brightest block and sky light of the six neighbors (the cover's own spot is dark if it's opaque). */
@@ -364,32 +444,38 @@ public final class WrenchCoverOverlay {
     private static int openSpotLight(ClientLevel level, BlockPos pos) {
         int block = 0;
         int sky = 0;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (Direction direction : DIRECTIONS) {
-            POS.setWithOffset(pos, direction);
-            block = Math.max(block, level.getBrightness(LightLayer.BLOCK, POS));
-            sky = Math.max(sky, level.getBrightness(LightLayer.SKY, POS));
+            at.setWithOffset(pos, direction);
+            block = Math.max(block, level.getBrightness(LightLayer.BLOCK, at));
+            sky = Math.max(sky, level.getBrightness(LightLayer.SKY, at));
         }
-        POS.setWithOffset(pos, Direction.UP);
-        int skyAbove = level.getBrightness(LightLayer.SKY, POS);
+        at.setWithOffset(pos, Direction.UP);
+        int skyAbove = level.getBrightness(LightLayer.SKY, at);
         return LightCoordsUtil.pack(Math.max(block - 1, 0), skyAbove == 15 ? 15 : Math.max(sky - 1, 0));
     }
 
     @SubscribeEvent
     static void onRenderLevelStage(RenderLevelStageEvent.AfterTranslucentBlocks event) {
-        if (QUADS.isEmpty() || !WrenchSeeThrough.isActive()) {
-            return;
-        }
-        if (faded == null) {
-            faded = type(FADED_PIPELINE, "faded_cover");
-            depth = type(DEPTH_PIPELINE, "faded_cover_depth");
-        }
         Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
         PoseStack pose = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-        draw(pose, camera, buffers.getBuffer(faded));
-        buffers.endBatch(faded);
-        draw(pose, camera, buffers.getBuffer(depth));
-        buffers.endBatch(depth);
+        boolean overlay = !QUADS.isEmpty() && WrenchSeeThrough.isActive();
+        if (overlay) {
+            if (faded == null) {
+                faded = type(FADED_PIPELINE, "faded_cover");
+                depth = type(DEPTH_PIPELINE, "faded_cover_depth");
+            }
+            draw(pose, camera, buffers.getBuffer(faded));
+            buffers.endBatch(faded);
+        }
+        // Step P25: the sneak-wrench ghost arm goes over the faded covers and redrawn faces, before the depth pass
+        // (which would hide it inside a covered block).
+        WrenchGhostRenderer.draw(pose, camera, buffers);
+        if (overlay) {
+            draw(pose, camera, buffers.getBuffer(depth));
+            buffers.endBatch(depth);
+        }
     }
 
     private static void draw(PoseStack pose, Vec3 camera, VertexConsumer out) {
@@ -407,8 +493,10 @@ public final class WrenchCoverOverlay {
                 z += toward.getStepZ() * FACE_LIFT;
             }
             pose.translate(x, y, z);
-            INSTANCE.setColor(colors[i]);
-            INSTANCE.setLightCoords(lights[i]);
+            for (int v = 0; v < 4; v++) {
+                INSTANCE.setColor(v, colors[i * 4 + v]);
+                INSTANCE.setLightCoords(v, lights[i * 4 + v]);
+            }
             out.putBakedQuad(pose.last(), QUADS.get(i), INSTANCE);
             pose.popPose();
         }
