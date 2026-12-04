@@ -421,6 +421,30 @@ public final class DaisychainGameTests {
         });
     }
 
+    /**
+     * Step P39: a pipe re-checks its arms after a neighbor update only when the block that sent it has a block entity
+     * (as 1.21.1 checked the changed neighbor). Pipe beside a chest: an update from redstone dust schedules nothing, an
+     * update from a chest schedules the re-check.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 20)
+    public static void onlyBlockEntityUpdatesRecheckArms(GameTestHelper helper) {
+        helper.setBlock(A, ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        helper.setBlock(A.east(), Blocks.CHEST.defaultBlockState());
+        helper.runAfterDelay(5, () -> {
+            ServerLevel level = helper.getLevel();
+            BlockPos pipe = helper.absolutePos(A);
+            Block pipeBlock = helper.getBlockState(A).getBlock();
+            helper.assertTrue(!level.getBlockTicks().hasScheduledTick(pipe, pipeBlock), "Setup: a re-check is already due");
+            level.neighborChanged(pipe, Blocks.REDSTONE_WIRE, null);
+            helper.assertTrue(!level.getBlockTicks().hasScheduledTick(pipe, pipeBlock),
+                    "An update from redstone dust scheduled an arm re-check (the chest beside the pipe didn't change)");
+            level.neighborChanged(pipe, Blocks.CHEST, null);
+            helper.assertTrue(level.getBlockTicks().hasScheduledTick(pipe, pipeBlock),
+                    "An update from a chest didn't schedule an arm re-check");
+            helper.succeed();
+        });
+    }
+
     private static void switchTable(GameTestHelper helper, BlockPos table, boolean open) {
         SwitchableInventory.set(table, open);
         helper.getLevel().invalidateCapabilities(table); // no block update, as Mekanism does

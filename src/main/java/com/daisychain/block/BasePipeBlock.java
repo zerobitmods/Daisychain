@@ -556,8 +556,11 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         // Step 111: a block entity next to us said it changed (Mekanism does this on 1.20.1 when a side's config changes;
         // other mods too). Its block state may be the same, so updateShape never runs: re-check the arms next tick.
         // 26.1 port: the changed neighbor's position isn't passed any more, so any neighbor with a block entity counts
-        // (six block reads; the tick is scheduled at most once).
-        if (level instanceof ServerLevel serverLevel) {
+        // (six block reads; the tick is scheduled at most once). Step P39: only when the block that sent the update has
+        // a block entity (vanilla passes the sender's block), as 1.21.1 checked the changed neighbor; redstone dust, a
+        // growing crop or a cauldron beside a pipe that touches a chest no longer schedule a re-check.
+        if (level instanceof ServerLevel serverLevel && neighborBlock instanceof EntityBlock
+                && !(neighborBlock instanceof BasePipeBlock)) {
             for (Direction direction : Direction.values()) {
                 BlockState neighborState = level.getBlockState(pos.relative(direction));
                 if (neighborState.hasBlockEntity() && !(neighborState.getBlock() instanceof BasePipeBlock)) {
