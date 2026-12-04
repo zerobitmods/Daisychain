@@ -1,6 +1,8 @@
 package com.daisychain.client;
 
 import com.daisychain.Daisychain;
+import com.daisychain.block.BasePipeBlock;
+import com.daisychain.block.CoverShape;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.item.FacadeItem;
 import com.mojang.blaze3d.pipeline.BlendFunction;
@@ -34,6 +36,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -63,14 +66,22 @@ import java.util.Optional;
  * without it clouds, rain and particles drawn later painted over the faded covers wherever sky was behind them).
  * Only while a wrench is held.
  * <p>
- * Not ported yet: step 129d's redrawn neighbor faces (the floor or wall touching an opaque-covered pipe looks as it
- * does in the chunk mesh, dark or missing, while the wrench is out).
+ * Step 129d: the faces of blocks touching an opaque-covered pipe (the floor under it, a wall beside it) were either
+ * missing (the cover hides them in the chunk mesh) or dark (lit from the covered spot, where the cover blocks all
+ * light). With the cover faded both showed. The overlay also draws those faces, opaque, lit with the brightest light
+ * around the pipe and lifted 1/512 of a block toward the pipe so they sit in front of the chunk mesh's copy; the faded
+ * covers blend over them. Those neighbor blocks are checked every {@link #VERIFY_TICKS} ticks, so breaking or placing
+ * one next to a covered pipe rebuilds. (Ported to 26.1 in step P23.)
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
 public final class WrenchCoverOverlay {
     private static final Logger LOGGER = LogUtils.getLogger();
     /** Shortest gap between two rebuilds. Mass facade apply changes many pipes at once: one rebuild, not one each. */
     private static final int REBUILD_TICKS = 5;
+    /** Step 129d: how often the blocks next to opaque-covered pipes are checked for changes. */
+    private static final int VERIFY_TICKS = 10;
+    /** Step 129d: how far a redrawn neighbor face is moved toward the pipe (in front of the chunk mesh's copy). */
+    private static final float FACE_LIFT = 1.0F / 512.0F;
     private static final Direction[] DIRECTIONS = Direction.values();
 
     /** Faded faces: blended, depth tested, no depth writing. */
@@ -90,11 +101,20 @@ public final class WrenchCoverOverlay {
     private static RenderType faded;
     private static RenderType depth;
 
-    /** The quads to draw: block position, quad, color (ARGB, alpha = fade), packed light. */
+    /**
+     * The quads to draw: block position, quad, color (ARGB, alpha = fade), packed light, and the side a neighbor face
+     * is lifted toward (3D data value + 1; 0 = not lifted).
+     */
     private static final List<BakedQuad> QUADS = new ArrayList<>();
     private static long[] positions = new long[256];
     private static int[] colors = new int[256];
     private static int[] lights = new int[256];
+    private static byte[] lifts = new byte[256];
+    /** Step 129d: the neighbors of opaque-covered pipes at the last build (position, state), to spot changes. */
+    private static long[] neighborPositions = new long[64];
+    private static BlockState[] neighborStates = new BlockState[64];
+    private static int neighborCount;
+    private static int verifyIn;
 
     private static ClientLevel builtLevel;
     private static boolean dirty;
@@ -136,6 +156,8 @@ public final class WrenchCoverOverlay {
         QUADS.clear();
         builtLevel = null;
         dirty = false;
+        neighborCount = 0;
+        java.util.Arrays.fill(neighborStates, null);
     }
 
     /** Every client tick while a wrench is held (WrenchSeeThrough). */
@@ -144,6 +166,12 @@ public final class WrenchCoverOverlay {
         if (changes != seenChanges || level != builtLevel) {
             seenChanges = changes;
             dirty = true;
+        }
+        if (--verifyIn <= 0) {
+            verifyIn = VERIFY_TICKS;
+            if (!dirty && neighborsChanged(level)) {
+                dirty = true;
+            }
         }
         if (cooldown > 0) {
             cooldown--;
@@ -159,6 +187,7 @@ public final class WrenchCoverOverlay {
     private static void rebuild(Minecraft minecraft, ClientLevel level) {
         builtLevel = level;
         QUADS.clear();
+        neighborCount = 0;
         ChunkPos center = minecraft.player.chunkPosition();
         int radius = minecraft.options.getEffectiveRenderDistance() + 1;
         for (int x = center.x() - radius; x <= center.x() + radius; x++) {
@@ -169,6 +198,7 @@ public final class WrenchCoverOverlay {
                 }
                 for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
                     if (blockEntity instanceof PipeDataBlockEntity data && data.hasCover() && !data.isRemoved()) {
+                        addNeighborFaces(minecraft, level, data.getBlockPos());
                         addCover(minecraft, level, data.getBlockPos());
                     }
                 }
@@ -210,11 +240,9 @@ public final class WrenchCoverOverlay {
                         int rgb = index >= 0 && index < tints.size()
                                 ? tints.get(index).colorInWorld(cover, level, pos) & 0xFFFFFF : 0xFFFFFF;
                         if (!hologram && quad.materialInfo().shade()) {
-                            float shade = level.cardinalLighting().byFace(quad.direction());
-                            rgb = (int) ((rgb >> 16 & 255) * shade) << 16 | (int) ((rgb >> 8 & 255) * shade) << 8
-                                    | (int) ((rgb & 255) * shade);
+                            rgb = shaded(rgb, level.cardinalLighting().byFace(quad.direction()));
                         }
-                        add(pos, quad, alpha << 24 | rgb, light);
+                        add(pos, quad, alpha << 24 | rgb, light, 0);
                     }
                 }
             }
@@ -226,17 +254,93 @@ public final class WrenchCoverOverlay {
         }
     }
 
-    private static void add(BlockPos pos, BakedQuad quad, int color, int light) {
+    /**
+     * Step 129d: for a pipe with an opaque cover, adds the face of each block touching it (the face toward the pipe),
+     * opaque and lit as if the cover let light through. Records every neighbor's state so changes trigger a rebuild.
+     */
+    private static void addNeighborFaces(Minecraft minecraft, ClientLevel level, BlockPos pos) {
+        BlockState pipe = level.getBlockState(pos);
+        if (!(pipe.getBlock() instanceof BasePipeBlock) || pipe.getValue(BasePipeBlock.COVER) != CoverShape.SOLID) {
+            return;
+        }
+        int light = lightAround(level, pos);
+        for (Direction direction : DIRECTIONS) {
+            BlockPos next = pos.relative(direction);
+            if (!level.isLoaded(next)) {
+                continue;
+            }
+            BlockState neighbor = level.getBlockState(next);
+            remember(next.asLong(), neighbor);
+            if (neighbor.isAir() || neighbor.getBlock() instanceof BasePipeBlock
+                    || neighbor.getRenderShape() != RenderShape.MODEL) {
+                continue;
+            }
+            Direction face = direction.getOpposite(); // the neighbor's face that looks at the pipe
+            try {
+                List<BlockStateModelPart> parts = new ArrayList<>();
+                RANDOM.setSeed(neighbor.getSeed(next));
+                minecraft.getModelManager().getBlockStateModelSet().get(neighbor).collectParts(level, next, neighbor,
+                        RANDOM, parts);
+                List<BlockTintSource> tints = minecraft.getBlockColors().getTintSources(neighbor);
+                for (BlockStateModelPart part : parts) {
+                    for (BakedQuad quad : part.getQuads(face)) {
+                        int index = quad.materialInfo().tintIndex();
+                        int rgb = index >= 0 && index < tints.size()
+                                ? tints.get(index).colorInWorld(neighbor, level, next) & 0xFFFFFF : 0xFFFFFF;
+                        if (quad.materialInfo().shade()) {
+                            rgb = shaded(rgb, level.cardinalLighting().byFace(quad.direction()));
+                        }
+                        add(next, quad, 0xFF000000 | rgb, light, face.get3DDataValue() + 1);
+                    }
+                }
+            } catch (RuntimeException e) {
+                if (!warned) {
+                    warned = true;
+                    LOGGER.warn("Daisychain: couldn't redraw the block face at {}; skipping it", next, e);
+                }
+            }
+        }
+    }
+
+    private static int shaded(int rgb, float shade) {
+        return (int) ((rgb >> 16 & 255) * shade) << 16 | (int) ((rgb >> 8 & 255) * shade) << 8
+                | (int) ((rgb & 255) * shade);
+    }
+
+    private static void remember(long position, BlockState state) {
+        if (neighborCount == neighborPositions.length) {
+            neighborPositions = java.util.Arrays.copyOf(neighborPositions, neighborCount * 2);
+            neighborStates = java.util.Arrays.copyOf(neighborStates, neighborCount * 2);
+        }
+        neighborPositions[neighborCount] = position;
+        neighborStates[neighborCount] = state;
+        neighborCount++;
+    }
+
+    /** Step 129d: true if a block next to an opaque-covered pipe changed (or unloaded) since the last build. */
+    private static boolean neighborsChanged(ClientLevel level) {
+        for (int i = 0; i < neighborCount; i++) {
+            POS.set(neighborPositions[i]);
+            if (!level.isLoaded(POS) || level.getBlockState(POS) != neighborStates[i]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void add(BlockPos pos, BakedQuad quad, int color, int light, int lift) {
         int i = QUADS.size();
         if (i == positions.length) {
             positions = java.util.Arrays.copyOf(positions, i * 2);
             colors = java.util.Arrays.copyOf(colors, i * 2);
             lights = java.util.Arrays.copyOf(lights, i * 2);
+            lifts = java.util.Arrays.copyOf(lifts, i * 2);
         }
         QUADS.add(quad);
         positions[i] = pos.asLong();
         colors[i] = color;
         lights[i] = light;
+        lifts[i] = (byte) lift;
     }
 
     /** The brightest block and sky light of the six neighbors (the cover's own spot is dark if it's opaque). */
@@ -274,8 +378,16 @@ public final class WrenchCoverOverlay {
         for (int i = 0; i < QUADS.size(); i++) {
             long at = positions[i];
             pose.pushPose();
-            pose.translate((float) (BlockPos.getX(at) - camera.x), (float) (BlockPos.getY(at) - camera.y),
-                    (float) (BlockPos.getZ(at) - camera.z));
+            float x = (float) (BlockPos.getX(at) - camera.x);
+            float y = (float) (BlockPos.getY(at) - camera.y);
+            float z = (float) (BlockPos.getZ(at) - camera.z);
+            if (lifts[i] != 0) {
+                Direction toward = DIRECTIONS[lifts[i] - 1];
+                x += toward.getStepX() * FACE_LIFT;
+                y += toward.getStepY() * FACE_LIFT;
+                z += toward.getStepZ() * FACE_LIFT;
+            }
+            pose.translate(x, y, z);
             INSTANCE.setColor(colors[i]);
             INSTANCE.setLightCoords(lights[i]);
             out.putBakedQuad(pose.last(), QUADS.get(i), INSTANCE);
