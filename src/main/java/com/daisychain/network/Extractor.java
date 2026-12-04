@@ -200,16 +200,18 @@ final class Extractor {
             Long.MIN_VALUE / 2, Long.MIN_VALUE / 2, Long.MIN_VALUE / 2};
     /**
      * 26.1 port (step P6): the three arrays above, put back when the transaction that pushed energy in is rolled back,
-     * so a cancelled push doesn't use up the side's speed.
+     * so a cancelled push doesn't use up the side's speed. Step P37: also energy's turn in the even split (roundRobin),
+     * so a cancelled push doesn't move whose turn it is (a block checking how much a side takes rolls back its push).
      */
     final SnapshotJournal<long[]> energyBudget = new SnapshotJournal<>() {
         @Override
         protected long[] createSnapshot() {
-            long[] copy = new long[18];
+            long[] copy = new long[24];
             for (int i = 0; i < 6; i++) {
                 copy[i] = energyWindowStart[i];
                 copy[6 + i] = energyUsed[i];
                 copy[12 + i] = energyPushTick[i];
+                copy[18 + i] = roundRobin[PipeKind.ENERGY_RES * 6 + i];
             }
             return copy;
         }
@@ -220,6 +222,7 @@ final class Extractor {
                 energyWindowStart[i] = copy[i];
                 energyUsed[i] = (int) copy[6 + i];
                 energyPushTick[i] = copy[12 + i];
+                roundRobin[PipeKind.ENERGY_RES * 6 + i] = (int) copy[18 + i];
             }
         }
     };

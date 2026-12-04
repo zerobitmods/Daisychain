@@ -141,6 +141,59 @@ public final class TransactionPushTests {
         });
     }
 
+    /**
+     * Step P37: the same line with a second bell beside the second pipe, pull side limited to 1,001 FE per transfer, so
+     * every push splits 501 / 500 and the extra FE takes turns between the bells. Push and commit; next time, push in a
+     * transaction that is rolled back, then push and commit: the extra FE must go to the other bell, as if the
+     * cancelled push never happened (1.21.1's simulated push didn't move the turn either).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 60)
+    public static void rolledBackPushKeepsTheTurn(GameTestHelper helper) {
+        line(helper);
+        BlockPos secondBell = FIRST.east().north();
+        helper.setBlock(secondBell, Blocks.BELL.defaultBlockState());
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(FIRST.east()));
+        if (!(helper.getLevel().getBlockEntity(helper.absolutePos(FIRST)) instanceof PipeDataBlockEntity data)) {
+            throw new IllegalStateException("Setup: no pipe data at the first pipe");
+        }
+        data.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_BATCH, 1_001, PipeKind.ENERGY_RES);
+        int[] firstExtra = {-1};
+        helper.runAfterDelay(10, () -> firstExtra[0] = extraGoesTo(helper, secondBell, false));
+        helper.runAfterDelay(20, () -> {
+            extraGoesTo(helper, secondBell, true);
+            int second = extraGoesTo(helper, secondBell, false);
+            helper.assertTrue(second != firstExtra[0], "The extra FE went to bell " + second + " twice in a row: the "
+                    + "rolled-back push in between took a turn");
+            helper.succeed();
+        });
+    }
+
+    /** One push of 4,000 FE (committed or rolled back); returns which bell got the extra FE (0 = first, 1 = second). */
+    private static int extraGoesTo(GameTestHelper helper, BlockPos secondBell, boolean rollBack) {
+        DrainingSink first = bell(helper);
+        DrainingSink second = DrainingSink.of(helper.getLevel().getBlockEntity(helper.absolutePos(secondBell)));
+        first.settle();
+        second.settle();
+        long firstBefore = first.received;
+        long secondBefore = second.received;
+        int moved;
+        try (Transaction transaction = Transaction.openRoot()) {
+            moved = input(helper).insert(DrainingSink.CAPACITY, transaction);
+            if (!rollBack) {
+                transaction.commit();
+            }
+        }
+        helper.assertTrue(moved == 1_001, "Setup: the pull side took " + moved + " FE, not its 1,001 FE batch");
+        if (rollBack) {
+            return -1;
+        }
+        long toFirst = first.received - firstBefore;
+        long toSecond = second.received - secondBefore;
+        helper.assertTrue(toFirst + toSecond == 1_001 && Math.abs(toFirst - toSecond) == 1,
+                "Setup: the bells got " + toFirst + " and " + toSecond + " FE, not 501 and 500");
+        return toFirst > toSecond ? 0 : 1;
+    }
+
     private static final BlockPos FIRST = new BlockPos(2, 1, 2);
     private static final BlockPos BELL = new BlockPos(4, 1, 2);
 
