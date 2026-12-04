@@ -179,6 +179,11 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
      * in getModelData.
      */
     private static int sideBits(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        if (level == BlockAndTintGetter.EMPTY) {
+            // Step P35b: a pipe drawn outside any world (the colour screen's preview) has no neighbours to read; every
+            // arm would count as an insert side and grow a ring. Plain linked arms, as 1.21.1 drew it.
+            return 0;
+        }
         int bits = 0;
         BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
         for (Direction direction : DIRECTIONS) {

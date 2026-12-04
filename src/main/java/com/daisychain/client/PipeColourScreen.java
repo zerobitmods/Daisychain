@@ -256,7 +256,9 @@ public final class PipeColourScreen extends Screen {
         pose.pushPose();
         pose.translate(dx, dy, dz);
         PipePreview.block(state, BlockAndTintGetter.EMPTY, BlockPos.ZERO, pose, buffers,
-                tint -> tint == PipeColors.BODY_TINT ? bodyTint : tint == PipeColors.LINE_TINT ? lineTint
+                // Step P35b: rings (tints 0-11) are the line colour too (step 155), so they follow the picked line.
+                tint -> tint == PipeColors.BODY_TINT ? bodyTint
+                        : tint == PipeColors.LINE_TINT || tint >= 0 && tint < PipeColors.BAND_TINT ? lineTint
                         : 0xFF000000 | PipeColors.color(state, null, null, tint));
         pose.popPose();
     }
