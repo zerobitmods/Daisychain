@@ -5,13 +5,12 @@ import com.daisychain.menu.PullSideMenu;
 import com.daisychain.net.SetFilterGhostPayload;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.runtime.IJeiRuntime;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.Optional;
@@ -46,7 +45,7 @@ final class JeiShiftClick {
 
     private static void onPress(ScreenEvent.MouseButtonPressed.Pre event) {
         IJeiRuntime jei = runtime;
-        if (jei == null || event.getButton() != 0 || !Screen.hasShiftDown()
+        if (jei == null || event.getButton() != 0 || !net.minecraft.client.Minecraft.getInstance().hasShiftDown()
                 || !(event.getScreen() instanceof PullSideScreen screen)) {
             return;
         }
@@ -66,7 +65,7 @@ final class JeiShiftClick {
         swallowRelease = event.getButton();
         int slot = firstEmptyFilterSlot(menu);
         if (slot >= 0) {
-            PacketDistributor.sendToServer(new SetFilterGhostPayload(menu.containerId, (byte) slot, stack));
+            ClientPacketDistributor.sendToServer(new SetFilterGhostPayload(menu.containerId, (byte) slot, stack));
         }
     }
 

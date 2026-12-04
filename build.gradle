@@ -89,7 +89,6 @@ sourceSets {
         java {
             // 26.1 client steps (P16 on): each client file comes back with its own step.
             exclude 'com/daisychain/client/PipeBakedModel.java'
-            exclude 'com/daisychain/compat/jei/**'
             exclude 'com/daisychain/compat/ultimine/**'
         }
     }
@@ -210,12 +209,12 @@ dependencies {
     // 26.1 port (step P1): the optional mods below are parked until their 26.1.2 versions are wired in, one at a time
     // (JEI, Jade, GuideME, FTB Ultimine, spark). Mekanism has no 26.1 release yet, so gas pipes are left out of this
     // line until it ships (decided 2026-12-03). Pipez stays out of the 26.1 dev game.
-    // // JEI (optional): Daisychain compiles against its API, but players don't need JEI installed.
-    // // The full JEI only goes into localRuntime, so it's there when you run ./gradlew runClient and is never a
-    // // dependency of the released mod.
-    // compileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
-    // compileOnly "mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}"
-    // localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
+    // JEI (optional): Daisychain compiles against its API, but players don't need JEI installed.
+    // The full JEI only goes into localRuntime, so it's there when you run ./gradlew runClient and is never a
+    // dependency of the released mod. Step P31: back on 26.1 (JEI 29.54).
+    compileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
+    compileOnly "mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}"
+    localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
 
     // Jade (optional): pipe side info when you look at a pipe. Compile against it; in the dev game for testing.
     // Step P30: back on 26.1 (Jade 26.1.12).

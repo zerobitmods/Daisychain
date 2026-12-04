@@ -15,7 +15,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,7 +50,7 @@ final class FilterGhostHandler implements IGhostIngredientHandler<PullSideScreen
 
                 @Override
                 public void accept(I dropped) {
-                    PacketDistributor.sendToServer(new SetFilterGhostPayload(menu.containerId, (byte) filterSlot, sent));
+                    ClientPacketDistributor.sendToServer(new SetFilterGhostPayload(menu.containerId, (byte) filterSlot, sent));
                 }
             });
         }

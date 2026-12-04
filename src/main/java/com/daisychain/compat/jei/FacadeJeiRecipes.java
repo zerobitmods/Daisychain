@@ -15,16 +15,19 @@ import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.api.recipe.category.extensions.vanilla.crafting.ICraftingCategoryExtension;
 import mezz.jei.api.registration.IRecipeRegistration;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.display.SlotDisplay;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.common.Tags;
 
@@ -49,8 +52,8 @@ import java.util.Set;
 final class FacadeJeiRecipes implements ICraftingCategoryExtension<FacadeRecipe> {
     static final FacadeJeiRecipes INSTANCE = new FacadeJeiRecipes();
 
-    private static final Identifier TRANSPARENT_EXAMPLE =
-            Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "jei/transparent_facade");
+    private static final ResourceKey<Recipe<?>> TRANSPARENT_EXAMPLE = ResourceKey.create(Registries.RECIPE,
+            Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "jei/transparent_facade"));
 
     /** Facades are different JEI entries per cover; a facade without one is its own entry too. */
     static final ISubtypeInterpreter<ItemStack> SUBTYPES = new ISubtypeInterpreter<>() {
@@ -58,12 +61,6 @@ final class FacadeJeiRecipes implements ICraftingCategoryExtension<FacadeRecipe>
         @Nullable
         public Object getSubtypeData(ItemStack stack, UidContext context) {
             return FacadeItem.coverOf(stack);
-        }
-
-        @Override
-        public String getLegacyStringSubtypeInfo(ItemStack stack, UidContext context) {
-            BlockState cover = FacadeItem.coverOf(stack);
-            return cover == null ? "" : BuiltInRegistries.BLOCK.getKey(cover.getBlock()).toString();
         }
     };
 
@@ -127,11 +124,28 @@ final class FacadeJeiRecipes implements ICraftingCategoryExtension<FacadeRecipe>
         }
         if (DaisychainConfig.transparentFacadesAllowed()) {
             List<RecipeHolder<CraftingRecipe>> example = List.of(
-                    new RecipeHolder<>(TRANSPARENT_EXAMPLE, new FacadeRecipe(CraftingBookCategory.MISC)));
+                    new RecipeHolder<>(TRANSPARENT_EXAMPLE, FacadeRecipe.INSTANCE));
             registration.addRecipes(RecipeTypes.CRAFTING, example);
             infoOn.add(FacadeItem.of(FacadeItem.transparentCover(), 1));
         }
         registration.addItemStackInfo(infoOn, Component.translatable("jei.daisychain.facade.info"));
+    }
+
+    /**
+     * Step P31 (26.1): JEI asks for the grid as slot displays. Our setRecipe below draws the page itself; this is the
+     * same content for JEI's other uses: the block slot (every cover block, or the colourless glass panes) and a pipe.
+     */
+    @Override
+    public List<SlotDisplay> getIngredients(RecipeHolder<FacadeRecipe> recipe) {
+        SlotDisplay pipe = new SlotDisplay.ItemSlotDisplay(ModItems.ITEM_PIPE.get().builtInRegistryHolder());
+        if (TRANSPARENT_EXAMPLE.equals(recipe.id())) {
+            return List.of(new SlotDisplay.TagSlotDisplay(Tags.Items.GLASS_PANES_COLORLESS), pipe);
+        }
+        List<SlotDisplay> blocks = new ArrayList<>();
+        for (ItemStack block : examples().blocks()) {
+            blocks.add(new SlotDisplay.ItemSlotDisplay(block.getItem().builtInRegistryHolder()));
+        }
+        return List.of(new SlotDisplay.Composite(List.copyOf(blocks)), pipe);
     }
 
     @Override
@@ -140,7 +154,11 @@ final class FacadeJeiRecipes implements ICraftingCategoryExtension<FacadeRecipe>
         List<ItemStack> inputs;
         List<ItemStack> outputs;
         if (TRANSPARENT_EXAMPLE.equals(recipe.id())) {
-            inputs = List.of(Ingredient.of(Tags.Items.GLASS_PANES_COLORLESS).getItems());
+            List<ItemStack> panes = new ArrayList<>();
+            for (Holder<Item> pane : BuiltInRegistries.ITEM.getTagOrEmpty(Tags.Items.GLASS_PANES_COLORLESS)) {
+                panes.add(new ItemStack(pane));
+            }
+            inputs = panes;
             outputs = List.of(FacadeItem.of(FacadeItem.transparentCover(), FacadeRecipe.COUNT));
         } else {
             Examples all = examples();
