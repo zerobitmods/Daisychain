@@ -25,6 +25,46 @@ public final class TransactionPushTests {
     }
 
     /**
+     * Step P12: a generator next to a pull side, four lecterns (counting sinks) as destinations. The generator first
+     * gives whatever it is asked, so the pipe stops asking it first (one transaction fewer per transfer) and offers what
+     * it holds. Then it starts giving at most 1,000 FE per call: from then on no tick may take more than 1,000 FE from
+     * it, as when the pipe asks first (one call's worth per transfer, as on 1.21.1), and energy still moves.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 120)
+    public static void cappedGeneratorNeverGivesMoreThanOneCall(GameTestHelper helper) {
+        BlockPos generatorPos = new BlockPos(1, 1, 2);
+        helper.setBlock(generatorPos, Blocks.STRUCTURE_BLOCK.defaultBlockState());
+        helper.setBlock(FIRST, ModBlocks.energyPipes()[0].defaultBlockState());
+        helper.setBlock(FIRST.east(), ModBlocks.energyPipes()[0].defaultBlockState());
+        BlockPos[] sinks = {FIRST.north(), FIRST.south(), FIRST.east().north(), FIRST.east().south()};
+        for (BlockPos sink : sinks) {
+            helper.setBlock(sink, Blocks.LECTERN.defaultBlockState());
+        }
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(FIRST));
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(FIRST.east()));
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(FIRST), 1 << Direction.WEST.get3DDataValue());
+        CappedGenerator generator = CappedGenerator.of(helper.getLevel().getBlockEntity(helper.absolutePos(generatorPos)));
+        long[] last = {0};
+        long[] takenAtCap = {-1};
+        helper.onEachTick(() -> {
+            long delta = generator.taken - last[0];
+            last[0] = generator.taken;
+            if (takenAtCap[0] >= 0 && delta > 1_000) {
+                helper.fail("One tick took " + delta + " FE from a generator that gives 1,000 FE per call");
+            }
+            if (takenAtCap[0] < 0 && helper.getTick() >= 40) {
+                helper.assertTrue(generator.taken > 0, "Setup: nothing was taken before the cap");
+                generator.perCall = 1_000;
+                takenAtCap[0] = generator.taken;
+            }
+        });
+        helper.runAfterDelay(100, () -> {
+            helper.assertTrue(generator.taken > takenAtCap[0], "Nothing was taken after the cap");
+            helper.succeed();
+        });
+    }
+
+    /**
      * Stone | pipe pulling from it | pipe | bell (DrainingSink, 4,000 FE of room). In one transaction: push 4,000 FE into
      * the pull side, put 4,000 FE straight into the bell, commit. Whatever the pipe accepted must reach the bell.
      */
