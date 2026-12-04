@@ -27,7 +27,8 @@ final class StressTestMixed {
     private StressTestMixed() {
     }
 
-    static int build(CommandSourceStack source) {
+    /** tanks: test tanks at the fluid networks' ends instead of cauldrons (2026-12-03). */
+    static int build(CommandSourceStack source, boolean tanks) {
         ServerLevel level = source.getLevel();
         BlockPos feet = BlockPos.containing(source.getPosition());
         int stride = LENGTH + 4;
@@ -39,19 +40,19 @@ final class StressTestMixed {
         int sideZ = top + itemRows * 2 + GAP + sideRows;
 
         int[] items = StressTest.buildBlock(level, feet.offset(0, 0, top + itemRows), ITEM_NETWORKS, LENGTH,
-                ModBlocks.ITEM_PIPE.get(), false, false, false, false, UPGRADE);
+                ModBlocks.ITEM_PIPE.get(), false, false, false, false, false, UPGRADE);
         int[] fluids = StressTest.buildBlock(level, feet.offset(-sideWidth / 2 - 2, 0, sideZ), SIDE_NETWORKS, LENGTH,
-                ModBlocks.FLUID_PIPE.get(), true, false, false, false, UPGRADE);
+                ModBlocks.FLUID_PIPE.get(), true, tanks, false, false, false, UPGRADE);
         int[] universal = StressTest.buildBlock(level, feet.offset(sideWidth / 2 + 2, 0, sideZ), SIDE_NETWORKS, LENGTH,
-                ModBlocks.UNIVERSAL_PIPE.get(), false, false, false, false, UPGRADE);
+                ModBlocks.UNIVERSAL_PIPE.get(), false, false, false, false, false, UPGRADE);
 
         int total = ITEM_NETWORKS + 2 * SIDE_NETWORKS;
         int notTicking = items[2] + fluids[2] + universal[2];
         int width = Math.max(items[0], sideWidth * 2 + 4);
         String message = String.format(Locale.ROOT,
-                "Built %,d networks around you (%,d item, %d fluid, %d universal; diamond, length %d), %d x %d blocks, "
+                "Built %,d networks around you (%,d item, %d fluid%s, %d universal; diamond, length %d), %d x %d blocks, "
                         + "2 below you.",
-                total, ITEM_NETWORKS, SIDE_NETWORKS, SIDE_NETWORKS, LENGTH, width, depth);
+                total, ITEM_NETWORKS, SIDE_NETWORKS, tanks ? " with tanks" : "", SIDE_NETWORKS, LENGTH, width, depth);
         source.sendSuccess(() -> Component.literal(message), true);
         if (notTicking == 0) {
             source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
