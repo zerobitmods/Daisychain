@@ -112,6 +112,12 @@ public final class WrenchCoverOverlay {
             .withShaderDefine("ALPHA_CUTOUT", 0.1F)
             .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true, -1.0F, -10.0F))
             .build();
+    /**
+     * Step P26b: how far each redrawn neighbor face reaches past its block's edges (in its own plane). It and the
+     * chunk mesh's faces beside it are placed with different math, so their shared edges didn't meet exactly and
+     * pixel cracks showed the sky through the floor. Overlapping by 1/256 block (1/16 of a texture pixel) closes them.
+     */
+    private static final float FACE_OVERLAP = 1.0F / 256.0F;
     private static RenderType neighborFaces;
     private static RenderType faded;
     private static RenderType depth;
@@ -501,6 +507,14 @@ public final class WrenchCoverOverlay {
             pose.pushPose();
             pose.translate((float) (BlockPos.getX(at) - camera.x), (float) (BlockPos.getY(at) - camera.y),
                     (float) (BlockPos.getZ(at) - camera.z));
+            if (kind == 1) {
+                Direction.Axis normal = QUADS.get(i).direction().getAxis();
+                float grow = 1.0F + 2.0F * FACE_OVERLAP;
+                pose.translate(0.5F, 0.5F, 0.5F);
+                pose.scale(normal == Direction.Axis.X ? 1.0F : grow, normal == Direction.Axis.Y ? 1.0F : grow,
+                        normal == Direction.Axis.Z ? 1.0F : grow);
+                pose.translate(-0.5F, -0.5F, -0.5F);
+            }
             for (int v = 0; v < 4; v++) {
                 INSTANCE.setColor(v, colors[i * 4 + v]);
                 INSTANCE.setLightCoords(v, lights[i * 4 + v]);
