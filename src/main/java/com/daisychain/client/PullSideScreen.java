@@ -1615,7 +1615,30 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     /** No vanilla title or "Inventory" label (spec); just the markers on filter entries. */
     @Override
     protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        // 26.1 draws labels before the slots, so the badges moved to extractContents (above the item icons).
+    }
+
+    @Override
+    public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractContents(graphics, mouseX, mouseY, partialTick);
+        graphics.nextStratum(); // above the item icons and their counts; the carried item still goes on top
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(leftPos, topPos);
         drawMatchMarkers(graphics);
+        graphics.pose().popMatrix();
+    }
+
+    /**
+     * 26.1: AbstractContainerScreen no longer hands the mouse wheel to its widgets (it only offers it to the
+     * hovered slot, for bundles), so the number buttons are asked here.
+     */
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
+            return true;
+        }
+        return getChildAt(mouseX, mouseY).filter(child -> child.mouseScrolled(mouseX, mouseY, scrollX, scrollY))
+                .isPresent();
     }
 
     /**
@@ -1652,7 +1675,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
      */
     private void drawMatchMarkers(GuiGraphicsExtractor graphics) {
         graphics.pose().pushMatrix();
-        graphics.pose().translate(0, 0); // above the item icons
         for (int i = 0; i < menu.slots.size(); i++) {
             if (!PullSideMenu.isFilterSlot(i)) {
                 continue;

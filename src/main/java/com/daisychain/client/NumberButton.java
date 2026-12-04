@@ -91,7 +91,7 @@ final class NumberButton extends AbstractButton {
         double mouseX = event.x();
         double mouseY = event.y();
         int button = event.button();
-        if (button == 0 && event.hasControlDown() && active && visible && isMouseOver(mouseX, mouseY)) {
+        if (button == 0 && event.hasControlDownWithQuirk() && active && visible && isMouseOver(mouseX, mouseY)) {
             playDownSound(Minecraft.getInstance().getSoundManager());
             onEdit.run();
             return true;
