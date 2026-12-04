@@ -449,7 +449,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         // Only what a number or simple math needs: digits, + - * / ( ) and spaces.
         numberEditor.setFilter(text -> text.chars().allMatch(c -> "0123456789+-*/() ".indexOf(c) >= 0));
         numberEditor.visible = false;
-        numberEditor.setResponder(text -> numberEditor.setTextColor(0xE0E0E0));
+        numberEditor.setResponder(text -> numberEditor.setTextColor(0xFFE0E0E0));
         editingSetting = -1;
         editingButton = null;
         pendingEditSetting = -1;
@@ -923,7 +923,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         numberEditor.setY(button.getY() + 3);
         numberEditor.setWidth(button.getWidth() - 8);
         numberEditor.setValue(Integer.toString(value));
-        numberEditor.setTextColor(0xE0E0E0);
+        numberEditor.setTextColor(0xFFE0E0E0);
         numberEditor.moveCursorToEnd(false);
         numberEditor.setHighlightPos(0);
         numberEditor.visible = true;
@@ -943,7 +943,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             java.util.OptionalLong typed = NumberExpression.evaluate(numberEditor.getValue());
             PipeDataBlockEntity data = data();
             if (typed.isEmpty()) {
-                numberEditor.setTextColor(0xFF5555);
+                numberEditor.setTextColor(0xFFFF5555);
                 return;
             }
             if (editingSetting >= ENTRY_EDIT) {
