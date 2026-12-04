@@ -1,6 +1,9 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "daisychain:item/facade"
+    "type": "daisychain:facade",
+    "placeholder": {
+      "type": "minecraft:model",
+      "model": "daisychain:item/facade"
+    }
   }
 }

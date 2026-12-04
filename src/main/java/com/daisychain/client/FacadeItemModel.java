@@ -3,238 +3,213 @@ package com.daisychain.client;
 import com.daisychain.Daisychain;
 import com.daisychain.item.FacadeItem;
 import com.daisychain.registry.ModItems;
-import com.mojang.blaze3d.vertex.PoseStack;
+import com.google.common.base.Suppliers;
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.color.block.BlockColors;
+import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.Sheets;
-import net.minecraft.client.renderer.block.model.BakedQuad;
-import net.minecraft.client.renderer.block.model.ItemOverrides;
-import net.minecraft.client.renderer.block.model.ItemTransforms;
-import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.item.CuboidItemModelWrapper;
+import net.minecraft.client.renderer.item.ItemModel;
+import net.minecraft.client.renderer.item.ItemModelResolver;
+import net.minecraft.client.renderer.item.ItemModels;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.item.ModelRenderProperties;
+import net.minecraft.client.resources.model.ModelBaker;
+import net.minecraft.client.resources.model.ResolvableModel;
+import net.minecraft.client.resources.model.ResolvedModel;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.RenderTypeHelper;
-import net.neoforged.neoforge.client.event.ModelEvent;
-import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.event.RegisterItemDecorationsEvent;
-import net.neoforged.neoforge.client.model.BakedModelWrapper;
-import net.neoforged.neoforge.client.model.data.ModelData;
+import net.neoforged.neoforge.client.event.RegisterItemModelsEvent;
+import org.joml.Matrix4fc;
+import org.joml.Vector3fc;
+import org.jspecify.annotations.Nullable;
 
-import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * Facades step 2 (step 126a, zerobit's icon "D"): a facade item looks like its cover block with a pipe end showing in
  * the middle of every face (models/item/facade_pipe_ends.json over the block's own model), in the inventory and in the
  * hand. In inventory slots a small daisy in the top-right corner marks it as a facade (top-right because the stack
- * count sits bottom-right; step 126b/c: 5x5 white petals around one yellow pixel, one pixel in from the slot edges). A facade with no block keeps the flat placeholder icon.
+ * count sits bottom-right; step 126b/c: 5x5 white petals around one yellow pixel, one pixel in from the slot edges). A
+ * facade with no block keeps the flat placeholder icon.
  * <p>
- * One combined model is made per cover block the first time it's drawn and kept until the next resource reload, so
- * drawing a facade allocates nothing. Client only.
+ * Step P28 (26.1): an item model type of its own ("daisychain:facade", items/facade.json). Two layers: the cover's
+ * block quads (block atlas, its tints as the layer's tint colours) and the pipe ends (item atlas). Display settings are
+ * stone's (the plain full-block ones). One cover's quads are made the first time it's drawn and kept until the next
+ * resource reload (each reload bakes a new model), so drawing a facade allocates nothing. Client only.
  */
 @EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
-public final class FacadeItemModel extends BakedModelWrapper<BakedModel> {
-    private static final ModelResourceLocation PIPE_ENDS = ModelResourceLocation.standalone(
-            Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "item/facade_pipe_ends"));
-    private static final ModelResourceLocation FACADE = ModelResourceLocation.inventory(
-            Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "facade"));
+public final class FacadeItemModel implements ItemModel {
+    private static final Identifier TYPE = Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "facade");
+    private static final Identifier PIPE_ENDS = Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "item/facade_pipe_ends");
+    /** A plain full block's display settings (hand, GUI, ground). */
+    private static final Identifier DISPLAY = Identifier.withDefaultNamespace("block/stone");
     private static final Identifier DAISY =
             Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "textures/gui/facade_daisy.png");
+    /** A cover whose model failed: the placeholder is drawn. */
+    private static final Cover BROKEN = new Cover(List.of(), new int[0], () -> new Vector3fc[0], null, false);
     private static volatile boolean warned;
 
-    private final BakedModel pipeEnds;
-    private final Map<BlockState, BakedModel> byCover = new ConcurrentHashMap<>();
-    private final ItemOverrides overrides = new ItemOverrides() {
-        @Override
-        public BakedModel resolve(BakedModel model, ItemStack stack, @Nullable ClientLevel level,
-                                  @Nullable LivingEntity entity, int seed) {
-            BlockState cover = FacadeItem.coverOf(stack);
-            if (cover == null) {
-                return originalModel; // empty facade: the placeholder
-            }
-            BakedModel made = byCover.get(cover);
-            if (made == null) {
-                made = combine(cover);
-                BakedModel earlier = byCover.putIfAbsent(cover, made);
-                if (earlier != null) {
-                    made = earlier;
-                }
-            }
-            return made;
-        }
-    };
+    private final ItemModel placeholder;
+    private final List<BakedQuad> pipeEnds;
+    private final Supplier<Vector3fc[]> pipeEndsExtents;
+    private final ModelRenderProperties display;
+    private final Matrix4fc transformation;
+    private final Map<BlockState, Cover> byCover = new ConcurrentHashMap<>();
 
-    private FacadeItemModel(BakedModel placeholder, BakedModel pipeEnds) {
-        super(placeholder);
+    private FacadeItemModel(ItemModel placeholder, List<BakedQuad> pipeEnds, ModelRenderProperties display,
+                            Matrix4fc transformation) {
+        this.placeholder = placeholder;
         this.pipeEnds = pipeEnds;
+        this.pipeEndsExtents = Suppliers.memoize(() -> CuboidItemModelWrapper.computeExtents(pipeEnds));
+        this.display = display;
+        this.transformation = transformation;
+    }
+
+    /** One cover's quads, tint colours (by tint index), outline points for the GUI and particle sprite. */
+    private record Cover(List<BakedQuad> quads, int[] tints, Supplier<Vector3fc[]> extents,
+                         Material.@Nullable Baked particle, boolean animated) {
     }
 
     @Override
-    public ItemOverrides getOverrides() {
-        return overrides;
+    public void update(ItemStackRenderState output, ItemStack item, ItemModelResolver resolver,
+                       ItemDisplayContext displayContext, @Nullable ClientLevel level, @Nullable ItemOwner owner,
+                       int seed) {
+        BlockState cover = FacadeItem.coverOf(item);
+        Cover made = cover == null ? BROKEN : byCover.computeIfAbsent(cover, FacadeItemModel::combine);
+        if (made == BROKEN) {
+            placeholder.update(output, item, resolver, displayContext, level, owner, seed);
+            return;
+        }
+        output.appendModelIdentityElement(this);
+        output.appendModelIdentityElement(cover); // a different cover is a different picture (GUI item cache)
+        ItemStackRenderState.LayerRenderState block = output.newLayer();
+        block.setExtents(made.extents());
+        block.setLocalTransform(transformation);
+        display.applyToLayer(block, displayContext);
+        if (made.particle() != null) {
+            block.setParticleMaterial(made.particle());
+        }
+        if (made.tints().length > 0) {
+            IntList tints = block.tintLayers();
+            for (int tint : made.tints()) {
+                tints.add(tint);
+            }
+        }
+        block.prepareQuadList().addAll(made.quads());
+        if (made.animated()) {
+            output.setAnimated();
+        }
+        // The pipe ends are on the item atlas, the cover on the block atlas: one layer each.
+        ItemStackRenderState.LayerRenderState ends = output.newLayer();
+        ends.setExtents(pipeEndsExtents);
+        ends.setLocalTransform(transformation);
+        display.applyToLayer(ends, displayContext);
+        ends.prepareQuadList().addAll(pipeEnds);
     }
 
-    /** The cover block's model with the pipe ends on top; the placeholder if the cover's model breaks. */
-    private BakedModel combine(BlockState cover) {
+    /** The cover's quads from all its parts and faces with its default tints; BROKEN if its model fails. */
+    private static Cover combine(BlockState cover) {
         try {
-            BakedModel block = Minecraft.getInstance().getBlockRenderer().getBlockModel(cover);
-            @SuppressWarnings("unchecked")
-            List<BakedQuad>[] quads = new List[7];
-            for (int i = 0; i < 7; i++) {
-                Direction face = i < 6 ? Direction.from3DDataValue(i) : null;
-                List<BakedQuad> list = new ArrayList<>(block.getQuads(cover, face, RandomSource.create(42), ModelData.EMPTY, null));
-                list.addAll(pipeEnds.getQuads(null, face, RandomSource.create(42), ModelData.EMPTY, null));
-                quads[i] = List.copyOf(list);
+            Minecraft minecraft = Minecraft.getInstance();
+            BlockStateModel model = minecraft.getModelManager().getBlockStateModelSet().get(cover);
+            List<BlockStateModelPart> parts = new ArrayList<>();
+            model.collectParts(BlockAndTintGetter.EMPTY, BlockPos.ZERO, cover, RandomSource.create(42), parts);
+            List<BakedQuad> quads = new ArrayList<>();
+            for (BlockStateModelPart part : parts) {
+                for (Direction face : Direction.values()) {
+                    quads.addAll(part.getQuads(face));
+                }
+                quads.addAll(part.getQuads(null));
             }
-            boolean translucent = block.getRenderTypes(cover, RandomSource.create(42), ModelData.EMPTY)
-                    .contains(RenderType.translucent());
-            ItemTransforms transforms = block.getTransforms();
-            if (transforms == ItemTransforms.NO_TRANSFORMS) {
-                // A modded model without block display settings: borrow stone's so it isn't drawn huge or flat.
-                transforms = Minecraft.getInstance().getBlockRenderer().getBlockModel(Blocks.STONE.defaultBlockState())
-                        .getTransforms();
+            boolean animated = false;
+            for (BakedQuad quad : quads) {
+                animated |= (quad.materialInfo().flags() & BakedQuad.FLAG_ANIMATED) != 0;
             }
-            return new Combined(block, quads, transforms, translucent);
+            List<BlockTintSource> sources = minecraft.getBlockColors().getTintSources(cover);
+            int[] tints = new int[sources.size()];
+            for (int i = 0; i < tints.length; i++) {
+                tints[i] = ARGB.opaque(sources.get(i).color(cover));
+            }
+            List<BakedQuad> all = List.copyOf(quads);
+            return new Cover(all, tints, Suppliers.memoize(() -> CuboidItemModelWrapper.computeExtents(all)),
+                    model.particleMaterial(BlockAndTintGetter.EMPTY, BlockPos.ZERO, cover), animated);
         } catch (RuntimeException e) {
             if (!warned) {
                 warned = true;
                 Daisychain.LOGGER.warn("Daisychain: couldn't build the facade icon for {}; showing the plain one", cover, e);
             }
-            return originalModel;
+            return BROKEN;
         }
     }
 
-    /** One cover's facade icon. Everything is worked out once in {@link #combine}. */
-    private static final class Combined extends BakedModelWrapper<BakedModel> {
-        private final List<BakedQuad>[] quads;
-        private final ItemTransforms transforms;
-        private final List<RenderType> solidTypes;
-        private final List<RenderType> fabulousTypes;
-        private final List<BakedModel> passes;
+    /** items/facade.json: {"type": "daisychain:facade", "placeholder": (the empty facade's item model)}. */
+    public record Unbaked(ItemModel.Unbaked placeholder) implements ItemModel.Unbaked {
+        public static final MapCodec<Unbaked> MAP_CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+                ItemModels.CODEC.fieldOf("placeholder").forGetter(Unbaked::placeholder)).apply(i, Unbaked::new));
 
-        Combined(BakedModel block, List<BakedQuad>[] quads, ItemTransforms transforms, boolean translucent) {
-            super(block);
-            this.quads = quads;
-            this.transforms = transforms;
-            this.solidTypes = List.of(translucent
-                    ? RenderTypeHelper.getEntityRenderType(RenderType.translucent(), false) : Sheets.cutoutBlockSheet());
-            this.fabulousTypes = List.of(translucent
-                    ? RenderTypeHelper.getEntityRenderType(RenderType.translucent(), true) : Sheets.cutoutBlockSheet());
-            this.passes = List.of(this);
+        @Override
+        public void resolveDependencies(ResolvableModel.Resolver resolver) {
+            placeholder.resolveDependencies(resolver);
+            resolver.markDependency(PIPE_ENDS);
+            resolver.markDependency(DISPLAY);
         }
 
         @Override
-        public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource rand) {
-            return quads[side == null ? 6 : side.get3DDataValue()];
+        public ItemModel bake(ItemModel.BakingContext context, Matrix4fc transformation) {
+            ModelBaker baker = context.blockModelBaker();
+            ResolvedModel ends = baker.getModel(PIPE_ENDS);
+            List<BakedQuad> endQuads = ends.bakeTopGeometry(ends.getTopTextureSlots(), baker, BlockModelRotation.IDENTITY)
+                    .getAll();
+            ResolvedModel display = baker.getModel(DISPLAY);
+            return new FacadeItemModel(placeholder.bake(context, transformation), List.copyOf(endQuads),
+                    ModelRenderProperties.fromResolvedModel(baker, display, display.getTopTextureSlots()), transformation);
         }
 
         @Override
-        public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource rand,
-                                        ModelData data, @Nullable RenderType renderType) {
-            return quads[side == null ? 6 : side.get3DDataValue()];
-        }
-
-        @Override
-        public boolean isGui3d() {
-            return true;
-        }
-
-        @Override
-        public boolean usesBlockLight() {
-            return true;
-        }
-
-        @Override
-        public boolean isCustomRenderer() {
-            return false;
-        }
-
-        @Override
-        public ItemOverrides getOverrides() {
-            return ItemOverrides.EMPTY;
-        }
-
-        @Override
-        public ItemTransforms getTransforms() {
-            return transforms;
-        }
-
-        @Override
-        public BakedModel applyTransform(ItemDisplayContext context, PoseStack poseStack, boolean leftHand) {
-            transforms.getTransform(context).apply(leftHand, poseStack);
-            return this; // not the block's model: that one has no pipe ends
-        }
-
-        @Override
-        public List<RenderType> getRenderTypes(ItemStack stack, boolean fabulous) {
-            return fabulous ? fabulousTypes : solidTypes;
-        }
-
-        @Override
-        public List<BakedModel> getRenderPasses(ItemStack stack, boolean fabulous) {
-            return passes;
+        public MapCodec<Unbaked> type() {
+            return MAP_CODEC;
         }
     }
 
     // ---------------------------------------------------------------- registration
 
     @SubscribeEvent
-    public static void registerParts(ModelEvent.RegisterAdditional event) {
-        event.register(PIPE_ENDS);
+    public static void registerModelType(RegisterItemModelsEvent event) {
+        event.register(TYPE, Unbaked.MAP_CODEC);
     }
 
-    @SubscribeEvent
-    public static void useFacadeModel(ModelEvent.ModifyBakingResult event) {
-        Map<ModelResourceLocation, BakedModel> models = event.getModels();
-        BakedModel placeholder = models.get(FACADE);
-        BakedModel ends = models.get(PIPE_ENDS);
-        if (placeholder == null || ends == null) {
-            Daisychain.LOGGER.warn("Daisychain: facade item models are missing; facades show the plain icon");
-            return;
-        }
-        models.put(FACADE, new FacadeItemModel(placeholder, ends));
-    }
-
-    /** Tinted covers (grass, leaves) get their block's default tint in the icon. */
-    @SubscribeEvent
-    public static void registerItemColors(RegisterColorHandlersEvent.Item event) {
-        BlockColors blockColors = event.getBlockColors();
-        event.register((stack, tintIndex) -> {
-            BlockState cover = tintIndex < 0 ? null : FacadeItem.coverOf(stack);
-            if (cover == null) {
-                return -1;
-            }
-            int color = blockColors.getColor(cover, null, null, tintIndex);
-            return color == -1 ? -1 : 0xFF000000 | color;
-        }, ModItems.FACADE.get());
-    }
-
-    /** The daisy badge, inventory slots only (top-right, one pixel in, above the item, same layer as the count). */
+    /** The daisy badge, inventory slots only (top-right, one pixel in, drawn after the item like the count). */
     @SubscribeEvent
     public static void registerDecorations(RegisterItemDecorationsEvent event) {
         event.register(ModItems.FACADE.get(), (graphics, font, stack, x, y) -> {
             if (FacadeItem.coverOf(stack) == null) {
                 return false;
             }
-            graphics.pose().pushPose();
-            graphics.pose().translate(0.0F, 0.0F, 200.0F);
-            graphics.blit(DAISY, x + 10, y + 1, 0.0F, 0.0F, 5, 5, 16, 16); // step 126b: 5x5, one pixel in from the edges
-            graphics.pose().popPose();
+            graphics.blit(DAISY, x + 10, y + 1, 0, 0, 5, 5, 16, 16); // step 126b: 5x5, one pixel in from the edges
             return false;
         });
     }
