@@ -407,8 +407,9 @@ public final class ItemFilter {
      * is empty or the value is out of range: batch 0 (Max) .. MAX_BATCH, keep and fill 0 (Off) .. MAX_STOCK.
      */
     public boolean setNumber(int slot, int which, int value) {
-        if (slot < 0 || slot >= SIZE || which < BATCH || which > FILL || entries[slot].isEmpty()) {
-            return false;
+        if (slot < 0 || slot >= SIZE || which < BATCH || which > FILL || entries[slot].isEmpty()
+                || MissingGhost.isGhost(entries[slot])) {
+            return false; // step P44: a missing entry is kept exactly as saved
         }
         if (!validNumber(which, value, unitsOf(entries[slot])) || numbers[which][slot] == value) {
             return false;
@@ -429,8 +430,8 @@ public final class ItemFilter {
      * isn't possible for it (DATA without stored data, TAG without a tag), or an identical entry already exists.
      */
     public boolean setMatch(int slot, MatchMode mode, @Nullable Identifier tagId) {
-        if (slot < 0 || slot >= SIZE || entries[slot].isEmpty()) {
-            return false;
+        if (slot < 0 || slot >= SIZE || entries[slot].isEmpty() || MissingGhost.isGhost(entries[slot])) {
+            return false; // step P44: a missing entry is kept exactly as saved
         }
         if (mode == MatchMode.DATA && !hasData(entries[slot])) {
             return false;
@@ -540,6 +541,9 @@ public final class ItemFilter {
             // Rebuilt from its name only. Not checked against Mekanism, so entries survive a game without it.
             return ChemicalGhost.of(ChemicalGhost.idOf(stack));
         }
+        if (MissingGhost.isGhost(stack)) {
+            return ItemStack.EMPTY; // step P44: only made by load, never listed by a player
+        }
         ItemStack ghost = stack.copyWithCount(1);
         ghost.remove(ModDataComponents.FILTER_MATCH.get());
         ghost.remove(ModDataComponents.FILTER_NUMBERS.get());
@@ -554,8 +558,8 @@ public final class ItemFilter {
         if (FluidGhost.isGhost(stack)) {
             return FluidGhost.hasData(stack);
         }
-        if (ChemicalGhost.isGhost(stack)) {
-            return false; // chemicals carry no data of their own
+        if (ChemicalGhost.isGhost(stack) || MissingGhost.isGhost(stack)) {
+            return false; // chemicals carry no data of their own; a missing entry is never matched
         }
         return !stack.getComponentsPatch().isEmpty();
     }
@@ -600,6 +604,10 @@ public final class ItemFilter {
                 continue;
             }
             entryCount++;
+            if (MissingGhost.isGhost(entry)) {
+                display[i] = entry.copy(); // step P44: counts (the filter stays on) but matches nothing
+                continue;
+            }
             String value = "";
             if (chemicalEntry[i]) {
                 // Looked up once here, never per transfer. Without Mekanism (or a chemical it no longer has) the entry
@@ -673,12 +681,18 @@ public final class ItemFilter {
 
     /**
      * Writes the entries as a list of {Slot, Item, Mode, Tag, Batch, Keep, Fill} (numbers only when set).
-     * Items from removed mods are skipped on load.
+     * Step P44: an entry whose item can't be read is kept as a missing entry and written back exactly as it was saved.
      */
     public ListTag save(HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         for (int i = 0; i < SIZE; i++) {
             if (entries[i].isEmpty()) {
+                continue;
+            }
+            CompoundTag missing = MissingGhost.entryOf(entries[i]);
+            if (missing != null) {
+                missing.putByte("Slot", (byte) i);
+                list.add(missing);
                 continue;
             }
             CompoundTag entry = new CompoundTag();
@@ -733,6 +747,9 @@ public final class ItemFilter {
                     entry.getIntOr(StackNbt.VERSION_KEY, StackNbt.VERSION_1_21_1));
             ItemStack ghost = ghostOf(StackNbt.parseItem(registries, item), registries);
             if (ghost.isEmpty()) {
+                // Step P44: the item can't be read (its mod was removed...). Kept as a missing entry that matches
+                // nothing, so an Allow filter doesn't turn into "everything passes"; saved back unchanged.
+                entries[slot] = entry.getCompoundOrEmpty("Item").isEmpty() ? ItemStack.EMPTY : MissingGhost.of(entry.copy());
                 continue;
             }
             entries[slot] = ghost;

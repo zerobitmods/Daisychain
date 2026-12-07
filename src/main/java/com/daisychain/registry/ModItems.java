@@ -6,6 +6,7 @@ import com.daisychain.item.BloomWrenchItem;
 import com.daisychain.item.EnergyPipeItem;
 import com.daisychain.item.FacadeItem;
 import com.daisychain.item.ChemicalGhostItem;
+import com.daisychain.item.MissingGhostItem;
 import com.daisychain.item.FluidGhostItem;
 import com.daisychain.item.SettingsCopierItem;
 import com.daisychain.item.UpgradeItem;
@@ -57,6 +58,10 @@ public final class ModItems {
 
     /** Step 178: a Mekanism chemical listed in a filter (like FLUID_GHOST: never a real item, not in the creative tab). */
     public static final DeferredItem<ChemicalGhostItem> CHEMICAL_GHOST = ITEMS.registerItem("chemical", ChemicalGhostItem::new,
+            properties -> properties.stacksTo(1));
+
+    /** Step P44 (port of 209): a filter entry whose item can't be read any more (MissingGhost; never a real item). */
+    public static final DeferredItem<MissingGhostItem> MISSING_GHOST = ITEMS.registerItem("missing", MissingGhostItem::new,
             properties -> properties.stacksTo(1));
 
     /** Step 125: a pipe cover; which block it shows is in the daisychain:facade data component. */

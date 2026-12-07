@@ -1398,7 +1398,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
         if (button == 0 && !event.hasShiftDown() && hoveredSlot != null
                 && PullSideMenu.isFilterSlot(hoveredSlot.index) && hoveredSlot.hasItem()
-                && menu.getCarried().isEmpty()) {
+                && menu.getCarried().isEmpty()
+                && !com.daisychain.filter.MissingGhost.isGhost(hoveredSlot.getItem())) { // step P44: nothing to set
             openEntry(PullSideMenu.filterSlotOf(hoveredSlot.index));
             return true;
         }
@@ -1440,6 +1441,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             lines.add(Component.translatable(insert ? "screen.daisychain.upgrade_parked"
                     : "screen.daisychain.upgrade_unused_energy").withStyle(ChatFormatting.GRAY));
             return lines;
+        }
+        if (hoveredSlot != null && PullSideMenu.isFilterSlot(hoveredSlot.index)
+                && com.daisychain.filter.MissingGhost.isGhost(stack)) {
+            return lines; // step P44: a missing entry has no match or numbers; its own lines say how to remove it
         }
         if (hoveredSlot != null && PullSideMenu.isFilterSlot(hoveredSlot.index)) {
             FilterMatch match = stack.get(ModDataComponents.FILTER_MATCH.get());
