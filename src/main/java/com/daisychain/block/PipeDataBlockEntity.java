@@ -1017,6 +1017,12 @@ public final class PipeDataBlockEntity extends BlockEntity {
             NetworkManager manager = NetworkManager.getExisting(serverLevel);
             if (manager != null) {
                 manager.setExtractor(worldPosition, 0, null);
+                if (!chunkUnloading) {
+                    // Step P45: 26.1 runs no removal hook when a block goes with flags lacking 1 (another mod,
+                    // /setblock strict). The settings going away still lands here, so the network is dropped. A plain
+                    // pipe has no block entity and stays a known gap until the network's next rebuild.
+                    manager.onPipeChanged(worldPosition);
+                }
             }
         }
     }

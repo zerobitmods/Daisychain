@@ -92,6 +92,43 @@ public final class ReviewLeftoverTests {
         });
     }
 
+    // ---------------------------------------------------------------- step P45
+
+    /**
+     * Chest A -> pipes x 1..3 -> chest B. The middle pipe has settings (a cover) and is removed with no neighbor or
+     * shape updates (flags 2 | 16, as another mod or /setblock strict can do). 26.1 runs no removal hook for that, so
+     * the network kept routing across the gap. The pipe's settings going away now drops the network: B stops filling.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void silentlyRemovedPipeWithSettingsSplitsNetwork(GameTestHelper helper) {
+        BlockPos b = A.east(4);
+        BlockPos middle = A.east(2);
+        chest(helper, A, new ItemStack(Items.COBBLESTONE, 64), new ItemStack(Items.DIRT, 64));
+        chest(helper, b);
+        for (int i = 1; i <= 3; i++) {
+            helper.setBlock(A.east(i), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        }
+        for (int i = 1; i <= 3; i++) {
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(A.east(i)));
+        }
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(A.east()), 1 << Direction.WEST.get3DDataValue());
+        BasePipeBlock.ensureData(helper.getLevel(), helper.absolutePos(middle));
+        data(helper, middle).setCover(Blocks.STONE.defaultBlockState());
+        int[] bBefore = new int[1];
+        helper.runAfterDelay(40, () -> {
+            helper.assertTrue(count(helper, b) > 0, "Setup: chest B got nothing before the removal");
+            helper.getLevel().setBlock(helper.absolutePos(middle), Blocks.AIR.defaultBlockState(),
+                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            bBefore[0] = count(helper, b);
+        });
+        helper.runAfterDelay(120, () -> {
+            helper.assertBlockPresent(Blocks.AIR, middle);
+            helper.assertTrue(count(helper, b) == bBefore[0],
+                    "Chest B kept filling across the removed pipe: " + bBefore[0] + " -> " + count(helper, b));
+            helper.succeed();
+        });
+    }
+
     // ---------------------------------------------------------------- step 118 (review R12)
 
     /**
