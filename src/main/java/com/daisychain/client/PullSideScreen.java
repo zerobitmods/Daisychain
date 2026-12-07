@@ -1425,6 +1425,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                     : "screen.daisychain.upgrade_unused_energy").withStyle(ChatFormatting.GRAY));
             return lines;
         }
+        if (hoveredSlot != null && PullSideMenu.isFilterSlot(hoveredSlot.index)
+                && com.daisychain.filter.MissingGhost.isGhost(stack)) {
+            return lines; // step 209b: a missing entry has no match or numbers; its own lines say how to remove it
+        }
         if (hoveredSlot != null && PullSideMenu.isFilterSlot(hoveredSlot.index)) {
             FilterMatch match = stack.get(ModDataComponents.FILTER_MATCH.get());
             MatchMode mode = match == null ? MatchMode.ITEM : match.matchMode();
