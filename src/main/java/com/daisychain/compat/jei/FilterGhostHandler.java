@@ -87,7 +87,8 @@ final class FilterGhostHandler implements IGhostIngredientHandler<PullSideScreen
             return FluidGhost.of(fluid, minecraft.level.registryAccess());
         }
         ItemStack item = ingredient.getItemStack().orElse(ItemStack.EMPTY);
-        return item.isEmpty() || FluidGhost.isGhost(item) || ChemicalGhost.isGhost(item) ? ItemStack.EMPTY
+        return item.isEmpty() || FluidGhost.isGhost(item) || ChemicalGhost.isGhost(item)
+                || com.daisychain.filter.MissingGhost.isGhost(item) ? ItemStack.EMPTY
                 : item.copyWithCount(1);
     }
 }

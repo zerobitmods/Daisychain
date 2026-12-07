@@ -6,6 +6,7 @@ import com.daisychain.item.BloomWrenchItem;
 import com.daisychain.item.EnergyPipeItem;
 import com.daisychain.item.FacadeItem;
 import com.daisychain.item.ChemicalGhostItem;
+import com.daisychain.item.MissingGhostItem;
 import com.daisychain.item.FluidGhostItem;
 import com.daisychain.item.SettingsCopierItem;
 import com.daisychain.item.UpgradeItem;
@@ -58,6 +59,10 @@ public final class ModItems {
     /** Step F102 (port of 178): a Mekanism chemical listed in a filter (like FLUID_GHOST: never a real item). */
     public static final RegistryObject<ChemicalGhostItem> CHEMICAL_GHOST = ITEMS.register("chemical",
             () -> new ChemicalGhostItem(new Item.Properties().stacksTo(1)));
+
+    /** Step F129 (port of 209): a filter entry whose item can't be read any more (MissingGhost; never a real item). */
+    public static final RegistryObject<MissingGhostItem> MISSING_GHOST = ITEMS.register("missing",
+            () -> new MissingGhostItem(new Item.Properties().stacksTo(1)));
 
     /** Step F53: a pipe cover; which block it shows is in the item's NBT (ModDataComponents.FACADE). */
     public static final RegistryObject<FacadeItem> FACADE = ITEMS.register("facade",
