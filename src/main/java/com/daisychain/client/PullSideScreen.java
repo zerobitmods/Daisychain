@@ -1381,7 +1381,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
         if (button == 0 && !hasShiftDown() && hoveredSlot != null
                 && PullSideMenu.isFilterSlot(hoveredSlot.index) && hoveredSlot.hasItem()
-                && menu.getCarried().isEmpty()) {
+                && menu.getCarried().isEmpty()
+                && !com.daisychain.filter.MissingGhost.isGhost(hoveredSlot.getItem())) { // step 209: nothing to set
             openEntry(PullSideMenu.filterSlotOf(hoveredSlot.index));
             return true;
         }
