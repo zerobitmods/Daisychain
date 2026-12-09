@@ -53,7 +53,7 @@ public final class DevShot {
                 if (at == 0) {
                     run(minecraft, "tp @p " + v[0] + " " + v[1] + " " + v[2] + " facing " + v[3] + " " + v[4] + " " + v[5]);
                 } else if (at == 90) {
-                    Screenshot.grab(minecraft.gameDirectory, NAME + "-" + i + ".png", minecraft.getMainRenderTarget(),
+                    Screenshot.grab(minecraft.gameDirectory, NAME + "-" + i + ".png", minecraft.getMainRenderTarget(), 1,
                             message -> { });
                 }
             } else if (ticks >= 20 && i == views.length && at == 10) {
@@ -71,16 +71,16 @@ public final class DevShot {
             }
             case 200 -> run(minecraft, NAME.contains("bare") ? "item replace entity @p weapon.mainhand with air"
                     : "item replace entity @p weapon.mainhand with daisychain:bloom_wrench");
-            case 300 -> Screenshot.grab(minecraft.gameDirectory, NAME + "-rows12.png", minecraft.getMainRenderTarget(),
+            case 300 -> Screenshot.grab(minecraft.gameDirectory, NAME + "-rows12.png", minecraft.getMainRenderTarget(), 1,
                     message -> { });
             case 310 -> run(minecraft, "tp @p 8 -56 0 facing 8 -59 8");
-            case 410 -> Screenshot.grab(minecraft.gameDirectory, NAME + "-rows34.png", minecraft.getMainRenderTarget(),
+            case 410 -> Screenshot.grab(minecraft.gameDirectory, NAME + "-rows34.png", minecraft.getMainRenderTarget(), 1,
                     message -> { });
             case 420 -> {
                 minecraft.options.hideGui = false; // F3 screen: shows which renderer is active (Sodium adds lines)
-                minecraft.getDebugOverlay().toggleOverlay();
+                minecraft.debugEntries.setOverlayVisible(true); // 26.1: F3 lives in debugEntries
             }
-            case 440 -> Screenshot.grab(minecraft.gameDirectory, NAME + "-f3.png", minecraft.getMainRenderTarget(),
+            case 440 -> Screenshot.grab(minecraft.gameDirectory, NAME + "-f3.png", minecraft.getMainRenderTarget(), 1,
                     message -> { });
             case 460 -> minecraft.stop();
             default -> {

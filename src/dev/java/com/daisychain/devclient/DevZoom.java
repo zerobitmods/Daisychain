@@ -20,7 +20,7 @@ import org.lwjgl.glfw.GLFW;
 public final class DevZoom {
 
     public static final KeyMapping ZOOM = new KeyMapping("Zoom (dev)", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, "key.categories.misc");
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, KeyMapping.Category.MISC);
 
     private static double factor = 4.0;
 
@@ -35,7 +35,7 @@ public final class DevZoom {
     @SubscribeEvent
     public static void onFov(ViewportEvent.ComputeFov event) {
         if (ZOOM.isDown()) {
-            event.setFOV(event.getFOV() / factor);
+            event.setFOV((float) (event.getFOV() / factor));
         } else {
             factor = 4.0;
         }

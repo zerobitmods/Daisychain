@@ -85,7 +85,7 @@ base {
 sourceSets {
     dev {
         // 26.1 port, temporary (step P4 on): the gas and chemical tests stay out until Mekanism ships for 26.1 (with
-        // the gas pipes), and the dev client tools until their own step. The pipe colour tests are back since P35.
+        // the gas pipes). The pipe colour tests are back since P35, the dev client tools since P48.
         java {
             exclude 'com/daisychain/gametest/GasPipeTests.java'
             exclude 'com/daisychain/gametest/ChemicalFilterTests.java'
@@ -93,7 +93,6 @@ sourceSets {
             exclude 'com/daisychain/gametest/GasTestCapabilities.java'
             exclude 'com/daisychain/gametest/MekanismTestKit.java'
             exclude 'com/daisychain/gametest/MekanismEnergyTests.java'
-            exclude 'com/daisychain/devclient/**'
         }
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
