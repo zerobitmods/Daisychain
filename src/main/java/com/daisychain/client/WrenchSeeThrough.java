@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Facades step 4 (step 129): while the player holds a wrench in the main hand, covered pipes are drawn see-through
- * (the pipe, plus its cover faded; see {@link PipeBakedModel}). Step 129c: the faded covers are drawn by
+ * (the pipe, plus its cover faded; see {@link PipeBlockModel}). Step 129c: the faded covers are drawn by
  * {@link WrenchCoverOverlay}; the chunk meshes hold only the pipes. The look is baked into chunk meshes, so nothing is done
  * per frame: when the wrench goes into or out of the hand, the chunk sections holding covered pipes are re-meshed.
  * <ul>
@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class WrenchSeeThrough {
     /** True while the local player holds a wrench. Read by chunk meshing threads. */
     private static volatile boolean active;
-    /** Bumped each time the wrench goes away, so PipeBakedModel drops its see-through quads. */
+    /** Bumped each time the wrench goes away, so PipeBlockModel drops its see-through quads. */
     private static volatile int generation;
     /** Sections (SectionPos.asLong) meshed with see-through covers since the wrench came out. */
     private static final Set<Long> SEE_THROUGH_SECTIONS = ConcurrentHashMap.newKeySet();

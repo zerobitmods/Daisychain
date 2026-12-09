@@ -28,7 +28,7 @@ import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsE
  * Step 151: pipes make their own break and hit particles, in the pipe's colors. Minecraft's own multiply every block
  * particle by the block's tint 0, which on a pipe is the down side's pull ring (dark), and since the thin pipes the
  * item / fluid / universal textures are stored tint-ready, so the particles came out in the wrong colors. Here the
- * particle (the body texture, PipeBakedModel.getParticleIcon) gets the pipe's body color, the player's own pipe colors
+ * particle (the body texture, PipeBlockModel.particleMaterial) gets the pipe's body color, the player's own pipe colors
  * included; a covered pipe breaks into its cover's bits in the cover's own color. Same spread and counts as Minecraft's.
  * Client only; runs when a pipe breaks or is being mined, never per frame.
  */

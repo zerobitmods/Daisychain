@@ -67,7 +67,7 @@ public final class PipeColors {
     public static final int CAP_TINT = 14;
     /**
      * Step 146: tint index of the middle line of item / fluid / universal pipes (their body uses BODY_TINT).
-     * Not BAND_TINT: PipeBakedModel draws every BAND_TINT quad full-bright (the energy glow).
+     * Not BAND_TINT: PipeBlockModel draws every BAND_TINT quad full-bright (the energy glow).
      */
     public static final int LINE_TINT = 15;
 
@@ -77,7 +77,7 @@ public final class PipeColors {
      */
     public static final int REDSTONE_BODY_TINT = 0x823B3B;
     public static final int REDSTONE_LINE_OFF_TINT = 0x3C1311;
-    /** Step 162: the line while the pipe is powered, #F53020; step 164 draws it full-bright (PipeBakedModel). */
+    /** Step 162: the line while the pipe is powered, #F53020; step 164 draws it full-bright (PipeBlockModel). */
     public static final int REDSTONE_LINE_ON_TINT = 0xFF3221;
     /**
      * Step 171: gas pipe colours (look E), as tints of the item pipe's textures like the redstone pipe's: plum body

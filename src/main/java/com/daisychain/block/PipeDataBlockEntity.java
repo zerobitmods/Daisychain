@@ -960,7 +960,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
     }
 
     /**
-     * Facades step 2 (step 126): the cover handed to the pipe's model (client/PipeBakedModel) when its chunk section is
+     * Facades step 2 (step 126): the cover handed to the pipe's model (client/PipeBlockModel) when its chunk section is
      * drawn. Lives here, not in the client package, because this class is loaded on servers too.
      */
     public static final ModelProperty<BlockState> COVER_MODEL = new ModelProperty<>();

@@ -83,14 +83,6 @@ base {
 // in src/main, is part of the mod in every run below (runClient, runServer, runGameTestServer, IntelliJ), and is never
 // put in the jar that players download (the jar is built from src/main only).
 sourceSets {
-    // 26.1 port, temporary (steps P2 on): client drawing and the optional-mod add-ons are left out of the compile until
-    // their own port steps. Each line goes when its code is ported.
-    main {
-        java {
-            // 26.1 client steps (P16 on): each client file comes back with its own step.
-            exclude 'com/daisychain/client/PipeBakedModel.java'
-        }
-    }
     dev {
         // 26.1 port, temporary (step P4 on): the gas and chemical tests stay out until Mekanism ships for 26.1 (with
         // the gas pipes), and the dev client tools until their own step. The pipe colour tests are back since P35.

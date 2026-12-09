@@ -1702,7 +1702,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     }
 
     /**
-     * Step 146: insert sides, as PipeBakedModel.sideBits finds them: a connected (not pulling) side whose
+     * Step 146: insert sides, as PipeBlockModel.sideBits finds them: a connected (not pulling) side whose
      * neighbor isn't a pipe. Not in the block state, so it's read from the neighbors (only for the outline).
      */
     private static int insertMask(BlockGetter level, BlockPos pos, BlockState state) {
@@ -1738,7 +1738,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     private static final VoxelShape[][] OUTLINE_CACHE = new VoxelShape[1 << 12][];
     /**
      * Step 146: the outline as drawn, for renderers. caps: false while the wrench shows covered pipes (then a
-     * pipe doesn't end its arms toward them, PipeBakedModel).
+     * pipe doesn't end its arms toward them, PipeBlockModel).
      */
     public static VoxelShape outlineFor(BlockGetter level, BlockPos pos, BlockState state, boolean caps) {
         if (!(state.getBlock() instanceof BasePipeBlock)) {
@@ -1749,7 +1749,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     }
 
     /**
-     * Step 146: link arms that end like a dead end, as PipeBakedModel.sideBits finds them (step 128): this
+     * Step 146: link arms that end like a dead end, as PipeBlockModel.sideBits finds them (step 128): this
      * pipe uncovered, the neighbor a covered pipe, the side not pulling.
      */
     private static int capMask(BlockGetter level, BlockPos pos, BlockState state) {
@@ -1809,7 +1809,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     }
 
     /**
-     * Step 146: the outline as PipeBakedModel draws the pipe (6 px tube 5..11, 1 px edge notches; the 0.75 px
+     * Step 146: the outline as PipeBlockModel draws the pipe (6 px tube 5..11, 1 px edge notches; the 0.75 px
      * middle-line groove is left out). Middle cube: PipeCoreShapes (generated from the models' own rules), or solid
      * for a pipe that would be a dead end / lone pipe without its one block side (the *_END / *_LONE pieces). Arms: link / dead end = notched tube; pull
      * = 8x8 plate 0..1.5, ring set in 0.5 px 1.5..2.5, solid block 2.5..5; insert (P3) = solid cap 0..1.5, ring
@@ -1883,7 +1883,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     }
 
     /**
-     * Same as the model (client/PipeBakedModel, step 55): the 6 px core plus an arm per connection. Pull sides add the
+     * Same as the model (client/PipeBlockModel, step 55): the 6 px core plus an arm per connection. Pull sides add the
      * 8x8 cap. Step 146: everything else the model draws stays inside the tube, so this covers it too: a dead
      * end (its end block is tube-wide), inserts (whether a side is an insert isn't in the block state; the P3 insert's
      * groove is set in, not out), the *_END / *_LONE pieces (they fill the core) and a lone pipe (the 6 px cube).
