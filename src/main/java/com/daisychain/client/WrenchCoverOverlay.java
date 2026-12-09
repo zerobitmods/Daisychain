@@ -156,6 +156,11 @@ public final class WrenchCoverOverlay {
         event.registerPipeline(FADED_PIPELINE);
         event.registerPipeline(DEPTH_PIPELINE);
         event.registerPipeline(NEIGHBOR_PIPELINE);
+        if (net.neoforged.fml.ModList.get().isLoaded("iris")) { // step P51: shader packs draw them too
+            com.daisychain.compat.iris.IrisCompat.translucentBlocks(FADED_PIPELINE);
+            com.daisychain.compat.iris.IrisCompat.cutoutBlocks(DEPTH_PIPELINE);
+            com.daisychain.compat.iris.IrisCompat.cutoutBlocks(NEIGHBOR_PIPELINE);
+        }
     }
 
     private static RenderType type(RenderPipeline pipeline, String name) {

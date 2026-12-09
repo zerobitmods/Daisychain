@@ -132,6 +132,11 @@ neoForge {
             if (project.hasProperty('quick_play')) {
                 programArguments.addAll '--quickPlaySingleplayer', project.property('quick_play').toString()
             }
+            // Step P51: -Pno_gl_validation turns off the dev game's GL validation (dev runs only; players never have it).
+            // Iris 1.11.4 shaders trip it (Iris issues #3137 / #3347), so this lets the pipes be checked under shaders.
+            if (project.hasProperty('no_gl_validation')) {
+                systemProperty 'neoforge.disableGlValidation', 'true'
+            }
             if (project.hasProperty('dev_shot')) {
                 systemProperty 'daisychain.devShot', project.property('dev_shot').toString()
                 if (project.hasProperty('dev_shot_views')) {
@@ -212,6 +217,9 @@ dependencies {
     // Jade (optional): pipe side info when you look at a pipe. Compile against it; in the dev game for testing.
     // Step P30: back on 26.1 (Jade 26.1.12).
     compileOnly "maven.modrinth:jade:${jade_version}"
+    // Step P51: Iris, compile only, for the pipeline API the optional Iris add-on (compat/iris) calls. Not in the dev game
+    // by default (drop the jars into run/mods to check shaders), never required.
+    compileOnly("maven.modrinth:iris:${iris_version}") { transitive = false }
     localRuntime "maven.modrinth:jade:${jade_version}"
     // // Mekanism + Mekanism Generators, only so energy pipes can be tested in ./gradlew runClient (step 29a).
     // // localRuntime: present in the dev game, never a dependency of Daisychain itself.
