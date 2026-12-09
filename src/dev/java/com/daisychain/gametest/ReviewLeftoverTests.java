@@ -129,6 +129,38 @@ public final class ReviewLeftoverTests {
         });
     }
 
+    /**
+     * Step P50 (guard): the same, but the middle pipe is plain (no settings, no block entity), so nothing tells the
+     * network. It may keep moving across the gap until its next rebuild (the known 26.1 limit); no item may be lost or
+     * made: the two chests always hold 128 together.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void silentlyRemovedPlainPipeLosesNothing(GameTestHelper helper) {
+        BlockPos b = A.east(4);
+        BlockPos middle = A.east(2);
+        chest(helper, A, new ItemStack(Items.COBBLESTONE, 64), new ItemStack(Items.DIRT, 64));
+        chest(helper, b);
+        for (int i = 1; i <= 3; i++) {
+            helper.setBlock(A.east(i), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        }
+        for (int i = 1; i <= 3; i++) {
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(A.east(i)));
+        }
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(A.east()), 1 << Direction.WEST.get3DDataValue());
+        helper.runAfterDelay(40, () -> {
+            helper.assertTrue(count(helper, b) > 0, "Setup: chest B got nothing before the removal");
+            helper.assertTrue(helper.getLevel().getBlockEntity(helper.absolutePos(middle)) == null,
+                    "Setup: the middle pipe has a block entity");
+            helper.getLevel().setBlock(helper.absolutePos(middle), Blocks.AIR.defaultBlockState(),
+                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        });
+        helper.runAfterDelay(120, () -> {
+            int total = count(helper, A) + count(helper, b);
+            helper.assertTrue(total == 128, "Chests hold " + total + " items (should be 128)");
+            helper.succeed();
+        });
+    }
+
     // ---------------------------------------------------------------- step 118 (review R12)
 
     /**
