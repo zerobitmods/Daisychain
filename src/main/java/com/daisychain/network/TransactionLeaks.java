@@ -49,6 +49,19 @@ public final class TransactionLeaks {
         undoneBatches++;
     }
 
+    /** Step P61, for the tests: shared group roots opened, committed and rolled back since the server started. */
+    public static int groupsOpened() {
+        return MoveBatch.groupsOpened;
+    }
+
+    public static int groupsCommitted() {
+        return MoveBatch.groupsCommitted;
+    }
+
+    public static int groupsRolledBack() {
+        return MoveBatch.groupsRolledBack;
+    }
+
     public static int closedAfterTransfer() {
         return afterTransfer;
     }

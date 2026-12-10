@@ -79,11 +79,21 @@ final class ItemTransfer {
         if (source == null) {
             return 0;
         }
+        BlockPos sourcePos = extractor.pos.relative(side);
+        MoveBatch batch = MoveBatch.MOVES;
+        if (batch.pure) {
+            // Step P61: moves may share the group root only while every handler asked is a plain vanilla container's.
+            TrustCache trust = extractor.sourceTrust(side);
+            if (trust.trusted(level, sourcePos, source)) {
+                batch.sourceTrust = trust;
+            } else {
+                batch.leavePure(); // before the source is asked anything
+            }
+        }
         int slots = source.size();
         if (slots <= 0) {
             return 0;
         }
-        BlockPos sourcePos = extractor.pos.relative(side);
         int sideIndex = side.get3DDataValue();
         boolean overrides = filter != null && !deny && filter.hasOverrides();
         boolean anyKeep = keep > 0 || (overrides && filter.hasKeepOverride());
@@ -172,6 +182,10 @@ final class ItemTransfer {
                             allowSelfFeed, limit, itemFill, maxCounted, maxCalls)
                     : sendInOrder(level, extractor, source, slot, offer, destinations, sourcePos,
                             allowSelfFeed, farthestFirst, limit, itemFill, maxCounted, maxCalls);
+            if (MoveBatch.MOVES.groupAborted) {
+                extractor.sawItems = true; // the source has items (they went back to it): no backing off as if empty
+                break; // step P61: the shared root was rolled back; what this transfer counted is stale now
+            }
             if (movedFromSlot > 0) {
                 extractor.sawItems = true; // the source gives (step P10: known from the move itself)
             } else {
@@ -395,7 +409,8 @@ final class ItemTransfer {
         int moved = 0;
         for (int step = 0; step < count && remaining > 0 && extractor.calls < maxCalls; step++) {
             PipeNetwork.Endpoint destination = ordered.get(step);
-            ResourceHandler<ItemResource> target = usableTarget(level, destination, sourcePos, allowSelfFeed, offer);
+            ResourceHandler<ItemResource> target = usableTarget(level, destination, source, sourcePos, allowSelfFeed,
+                    offer);
             if (target == null) {
                 continue;
             }
@@ -410,7 +425,7 @@ final class ItemTransfer {
                 }
             }
             int result = tryMove(level, extractor, source, slot, toSend, target, destination, maxCalls);
-            if (result == SOURCE_CHANGED) {
+            if (result == SOURCE_CHANGED || MoveBatch.MOVES.groupAborted) {
                 return moved > 0 ? moved : -1;
             }
             if (result == 0) {
@@ -461,8 +476,8 @@ final class ItemTransfer {
             }
             int result = splitGroup(level, extractor, sideIndex, source, slot, offer, destinations, groupStart, groupEnd,
                     sourcePos, allowSelfFeed, remaining, fill, maxCounted, maxCalls);
-            if (result < 0) {
-                return moved > 0 ? moved : -1;
+            if (result < 0 || MoveBatch.MOVES.groupAborted) {
+                return moved > 0 ? moved : -1; // step P61: a rolled-back shared root ends the transfer here too
             }
             moved += result;
             remaining -= result;
@@ -522,7 +537,8 @@ final class ItemTransfer {
                 if (share <= 0) {
                     continue;
                 }
-                ResourceHandler<ItemResource> target = destination.itemHandler(level);
+                ResourceHandler<ItemResource> target = trustChecked(level, destination, source,
+                        destination.itemHandler(level));
                 if (target == null) {
                     continue;
                 }
@@ -535,7 +551,7 @@ final class ItemTransfer {
                 }
                 int result = tryMove(level, extractor, source, slot, offer.copyWithCount(share), target,
                         destination, maxCalls);
-                if (result == SOURCE_CHANGED) {
+                if (result == SOURCE_CHANGED || MoveBatch.MOVES.groupAborted) {
                     extractor.roundRobin[RESOURCE * 6 + sideIndex] = nextPosition;
                     return moved > 0 ? moved : -1;
                 }
@@ -567,15 +583,32 @@ final class ItemTransfer {
      * refuses this item.
      */
     @Nullable
-    private static ResourceHandler<ItemResource> usableTarget(ServerLevel level, PipeNetwork.Endpoint destination, BlockPos sourcePos,
-                                             boolean allowSelfFeed, ItemStack item) {
+    private static ResourceHandler<ItemResource> usableTarget(ServerLevel level, PipeNetwork.Endpoint destination,
+                                                              ResourceHandler<ItemResource> source, BlockPos sourcePos,
+                                                              boolean allowSelfFeed, ItemStack item) {
         if (!allowSelfFeed && destination.targetPos().equals(sourcePos)) {
             return null;
         }
         if (!destination.accepts(item)) {
             return null;
         }
-        return destination.itemHandler(level);
+        return trustChecked(level, destination, source, destination.itemHandler(level));
+    }
+
+    /**
+     * Step P61: target, after leaving the shared group root if the move from source to it can't run there: target isn't
+     * a plain vanilla container's, or it is the source itself (a move inside one container can change the slot it takes
+     * from). Before anything else asks target, so no other mod's handler runs inside the group.
+     */
+    @Nullable
+    private static ResourceHandler<ItemResource> trustChecked(ServerLevel level, PipeNetwork.Endpoint destination,
+                                                              ResourceHandler<ItemResource> source,
+                                                              @Nullable ResourceHandler<ItemResource> target) {
+        MoveBatch batch = MoveBatch.MOVES;
+        if (target != null && batch.pure && (target == source || !destination.itemTrusted(level, target))) {
+            batch.leavePure();
+        }
+        return target;
     }
 
     /**
@@ -632,6 +665,9 @@ final class ItemTransfer {
         boolean outOfCalls = false;
         boolean retried = false;
         for (int asked = 0; asked < rounds && left > 0; asked++) {
+            if (MoveBatch.MOVES.groupAborted) {
+                break; // step P61: the shared root was rolled back (by the retry below's failed move): no more moves
+            }
             int s;
             long bit = 0L;
             if (hinted) {
@@ -663,12 +699,23 @@ final class ItemTransfer {
             int in;
             boolean commitThrew;
             MoveBatch batch = MoveBatch.MOVES;
-            TransactionContext move = batch.begin(false);
+            // Step P61: the source and this target were checked when they were first asked (transfer, trustChecked).
+            boolean pair = batch.pure;
+            TransactionContext move = batch.begin(pair);
             boolean kept = false;
             boolean dirty = true; // step P59: until the destination is seen to take none
             try {
                 try {
                     in = target.insert(s, resource, left, move);
+                    if (pair && in > 0 && MoveBatch.failInto != null && destination.targetPos().equals(MoveBatch.failInto)) {
+                        // Step P61, tests only: a plain container throws after taking items, later in a group.
+                        if (MoveBatch.failSkip > 0) {
+                            MoveBatch.failSkip--;
+                        } else if (batch.groupMoves > 0) {
+                            MoveBatch.failInto = null;
+                            throw new IllegalStateException("test: a plain container threw after taking items");
+                        }
+                    }
                 } catch (RuntimeException e) {
                     HandlerFailures.destination(level, destination, "items", e); // step 185: rolled back
                     return moved;
@@ -723,6 +770,9 @@ final class ItemTransfer {
             } finally {
                 if (!kept) {
                     if (dirty) {
+                        if (pair) {
+                            destination.revokeItemTrust(); // step P61: it did what a plain container can't
+                        }
                         batch.abortMove();
                     } else {
                         batch.drop();

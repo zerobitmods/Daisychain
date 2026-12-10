@@ -51,6 +51,7 @@ public final class DevGameTests {
             FacadeMassTests.class,
             FacadeOutlineTests.class,
             FacadeTests.class,
+            GroupTests.class,
             HandlerFailureTests.class,
             LeakTests.class,
             MissingEntryTests.class,

@@ -50,10 +50,13 @@ public final class TrustCache {
             return false;
         }
         if (handler != this.handler) {
-            this.handler = handler;
             BlockEntity found = level.getBlockEntity(pos);
-            trusted = found != null && provable(found, handler);
+            boolean plainType = found != null && plainType(found, handler);
+            trusted = plainType && stillPlain(found);
             container = trusted ? found : null;
+            // A plain chest still waiting for its loot (or one that is half of a double chest) may be plain later with
+            // the same handler: proved again next time instead of being remembered as untrusted.
+            this.handler = plainType && !trusted ? null : handler;
         }
         if (!trusted) {
             return false;
@@ -78,14 +81,14 @@ public final class TrustCache {
         trusted = false;
     }
 
-    private static boolean provable(BlockEntity be, ResourceHandler<ItemResource> handler) {
+    private static boolean plainType(BlockEntity be, ResourceHandler<ItemResource> handler) {
         Class<?> type = be.getClass();
         // Exact classes only: a subclass (another mod's chest) may change how slots behave.
         boolean plain = type == ChestBlockEntity.class || type == TrappedChestBlockEntity.class
                 || type == BarrelBlockEntity.class || type == HopperBlockEntity.class
                 || type == DispenserBlockEntity.class || type == DropperBlockEntity.class;
         // A double chest's handler is a combination NeoForge builds per ask, never the one kept wrapper: not proved.
-        return plain && stillPlain(be) && handler == VanillaContainerWrapper.of((Container) be);
+        return plain && handler == VanillaContainerWrapper.of((Container) be);
     }
 
     private static boolean stillPlain(BlockEntity be) {

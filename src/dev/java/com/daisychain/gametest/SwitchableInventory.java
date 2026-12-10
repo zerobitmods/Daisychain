@@ -1,5 +1,6 @@
 package com.daisychain.gametest;
 
+import com.daisychain.network.NetworkManager;
 import com.daisychain.Daisychain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -23,6 +24,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @EventBusSubscriber(modid = Daisychain.MOD_ID)
 public final class SwitchableInventory {
     private static final Map<BlockPos, ResourceHandler<ItemResource>> OPEN = new ConcurrentHashMap<>();
+    /** Step P61: lookups of a table's capability, and those made while the pipes' shared root was open. */
+    static int asked;
+    static int askedInGroup;
 
     private SwitchableInventory() {
     }
@@ -48,6 +52,12 @@ public final class SwitchableInventory {
             return;
         }
         event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.ENCHANTING_TABLE,
-                (table, side) -> OPEN.get(table.getBlockPos()));
+                (table, side) -> {
+                    asked++;
+                    if (NetworkManager.groupOpenForTest()) {
+                        askedInGroup++; // step P61: another mod's capability code ran inside the shared root
+                    }
+                    return OPEN.get(table.getBlockPos());
+                });
     }
 }

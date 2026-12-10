@@ -642,6 +642,28 @@ public final class PipeNetwork {
             return true;
         }
 
+        /**
+         * Step P61: whether handler (this destination's item handler, just read) is a plain vanilla container's
+         * (TrustCache). A few field reads once proved.
+         */
+        boolean itemTrusted(ServerLevel level, ResourceHandler<ItemResource> handler) {
+            TargetCaps c = caps;
+            TrustCache trust = c.itemTrust;
+            if (trust == null) {
+                trust = new TrustCache();
+                c.itemTrust = trust;
+            }
+            return trust.trusted(level, targetPos, handler);
+        }
+
+        /** Step P61: a move into this destination went wrong inside a shared root: it isn't trusted any more. */
+        void revokeItemTrust() {
+            TrustCache trust = caps.itemTrust;
+            if (trust != null) {
+                trust.revoke();
+            }
+        }
+
         /** The face of the target block that touches the pipe. */
         public Direction targetSide() {
             return side.getOpposite();
@@ -655,9 +677,18 @@ public final class PipeNetwork {
             }
             TargetCaps c = caps;
             if (c.item == null) {
-                c.item = BlockCapabilityCache.create(Capabilities.Item.BLOCK, level, targetPos, side.getOpposite());
+                // Step P61 (review): told when NeoForge invalidates it, so the next read is known to ask the mod again.
+                c.item = BlockCapabilityCache.create(Capabilities.Item.BLOCK, level, targetPos, side.getOpposite(),
+                        () -> true, () -> c.itemMayAsk = true);
+                c.itemMayAsk = true;
             }
-            return c.item.getCapability();
+            if (!c.itemMayAsk) {
+                return c.item.getCapability();
+            }
+            MoveBatch.flushGroup(); // step P61: a read that asks the block's mod again runs with no shared root open
+            ResourceHandler<ItemResource> handler = c.item.getCapability();
+            c.itemMayAsk = false;
+            return handler;
         }
 
         /** The target's energy storage (energy pipes), cached. Null if it has none or its chunk isn't loaded. */
@@ -723,6 +754,8 @@ public final class PipeNetwork {
     static final class TargetCaps {
         @Nullable
         BlockCapabilityCache<ResourceHandler<ItemResource>, Direction> item;
+        /** Step P61 (review): the item cache is new or was invalidated, so its next read asks the block's mod again. */
+        boolean itemMayAsk = true;
         @Nullable
         BlockCapabilityCache<ResourceHandler<FluidResource>, Direction> fluid;
         @Nullable
@@ -737,6 +770,9 @@ public final class PipeNetwork {
         long failedUntil;
         @Nullable
         Object failedTarget;
+        /** Step P61: whether the item handler is a plain vanilla container's (made on first ask). */
+        @Nullable
+        TrustCache itemTrust;
         /** Valid networks with an endpoint using these. */
         int users;
         /** Game time when users last dropped to 0. */

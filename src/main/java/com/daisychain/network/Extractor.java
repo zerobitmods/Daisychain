@@ -48,6 +48,10 @@ final class Extractor {
     int holdRecheck;
     /** Step P58: transfers of this pipe rolled back whole for a leak (only ever counted on a leak). */
     int undoneBatches;
+    /** Step P61: per side, whether the item handler pulled from is a plain vanilla container's (made on first ask). */
+    final TrustCache[] sourceTrust = new TrustCache[6];
+    /** Step P61, for the tests: this pipe's moves never share a root across transfers. */
+    boolean groupingOff;
     final int[] sideBackoff = {1, 1, 1, 1, 1, 1};
     final long[] sideLastRun = {Long.MIN_VALUE / 2, Long.MIN_VALUE / 2, Long.MIN_VALUE / 2,
             Long.MIN_VALUE / 2, Long.MIN_VALUE / 2, Long.MIN_VALUE / 2};
@@ -294,6 +298,27 @@ final class Extractor {
                 || Loaded.chunk(level, (pos.getX() + side.getStepX()) >> 4, (pos.getZ() + side.getStepZ()) >> 4) != null;
     }
 
+    /**
+     * Step P61 (review): per side, the capability caches that may ask the block's mod again on their next read (new,
+     * or invalidated by NeoForge since the last read). Such a read runs the mod's code, which must never happen inside
+     * the shared root, so the root is committed first. Caches that were read since stay quiet: no commit in steady state.
+     */
+    private int itemMayAsk = 0x3F;
+    private int fluidMayAsk = 0x3F;
+    private int energyMayAsk = 0x3F;
+    private int chemicalMayAsk = 0x3F;
+
+    /** Step P61: the trust record of the item handler on this side (made on first ask). */
+    TrustCache sourceTrust(Direction side) {
+        int i = side.get3DDataValue();
+        TrustCache trust = sourceTrust[i];
+        if (trust == null) {
+            trust = new TrustCache();
+            sourceTrust[i] = trust;
+        }
+        return trust;
+    }
+
     /** The item handler of the block on this side (26.1 step P8: used directly, no legacy view), cached. */
     @Nullable
     ResourceHandler<ItemResource> source(ServerLevel level, Direction side) {
@@ -304,10 +329,20 @@ final class Extractor {
         BlockCapabilityCache<ResourceHandler<ItemResource>, Direction> cache = sourceCaches[i];
         if (cache == null) {
             cache = BlockCapabilityCache.create(Capabilities.Item.BLOCK, level, pos.relative(side), side.getOpposite(),
-                    this::isRegistered, () -> sourceChanged(i));
+                    this::isRegistered, () -> {
+                        itemMayAsk |= 1 << i;
+                        sourceChanged(i);
+                    });
             sourceCaches[i] = cache;
+            itemMayAsk |= 1 << i;
         }
-        return cache.getCapability();
+        if ((itemMayAsk & (1 << i)) == 0) {
+            return cache.getCapability();
+        }
+        MoveBatch.flushGroup();
+        ResourceHandler<ItemResource> handler = cache.getCapability();
+        itemMayAsk &= ~(1 << i);
+        return handler;
     }
 
     /** The fluid handler of the block on this side (fluid pipes), cached. Null if it has none or isn't loaded. */
@@ -320,10 +355,20 @@ final class Extractor {
         BlockCapabilityCache<ResourceHandler<FluidResource>, Direction> cache = fluidSourceCaches[i];
         if (cache == null) {
             cache = BlockCapabilityCache.create(Capabilities.Fluid.BLOCK, level, pos.relative(side),
-                    side.getOpposite(), this::isRegistered, () -> sourceChanged(i));
+                    side.getOpposite(), this::isRegistered, () -> {
+                        fluidMayAsk |= 1 << i;
+                        sourceChanged(i);
+                    });
             fluidSourceCaches[i] = cache;
+            fluidMayAsk |= 1 << i;
         }
-        return cache.getCapability(); // 26.1 step P9: used directly, no legacy view
+        if ((fluidMayAsk & (1 << i)) == 0) {
+            return cache.getCapability(); // 26.1 step P9: used directly, no legacy view
+        }
+        MoveBatch.flushGroup();
+        ResourceHandler<FluidResource> handler = cache.getCapability();
+        fluidMayAsk &= ~(1 << i);
+        return handler;
     }
 
     /**
@@ -338,14 +383,23 @@ final class Extractor {
         int i = side.get3DDataValue();
         Object cache = chemicalSourceCaches[i];
         if (cache == null) {
-            cache = Chemicals.newCache(level, pos.relative(side), side.getOpposite(), this::isRegistered,
-                    this::wakeIdleSides);
+            cache = Chemicals.newCache(level, pos.relative(side), side.getOpposite(), this::isRegistered, () -> {
+                chemicalMayAsk |= 1 << i;
+                wakeIdleSides();
+            });
             if (cache == null) {
                 return null;
             }
             chemicalSourceCaches[i] = cache;
+            chemicalMayAsk |= 1 << i;
         }
-        return Chemicals.handler(cache);
+        if ((chemicalMayAsk & (1 << i)) == 0) {
+            return Chemicals.handler(cache);
+        }
+        MoveBatch.flushGroup();
+        Object handler = Chemicals.handler(cache);
+        chemicalMayAsk &= ~(1 << i);
+        return handler;
     }
 
     /** The energy storage of the block on this side (energy pipes), cached. Null if it has none or isn't loaded. */
@@ -358,10 +412,20 @@ final class Extractor {
         BlockCapabilityCache<EnergyHandler, Direction> cache = energySourceCaches[i];
         if (cache == null) {
             cache = BlockCapabilityCache.create(Capabilities.Energy.BLOCK, level, pos.relative(side),
-                    side.getOpposite(), this::isRegistered, () -> sourceChanged(i));
+                    side.getOpposite(), this::isRegistered, () -> {
+                        energyMayAsk |= 1 << i;
+                        sourceChanged(i);
+                    });
             energySourceCaches[i] = cache;
+            energyMayAsk |= 1 << i;
         }
-        return cache.getCapability(); // 26.1 step P9: used directly, no legacy view
+        if ((energyMayAsk & (1 << i)) == 0) {
+            return cache.getCapability(); // 26.1 step P9: used directly, no legacy view
+        }
+        MoveBatch.flushGroup();
+        EnergyHandler handler = cache.getCapability();
+        energyMayAsk &= ~(1 << i);
+        return handler;
     }
 
     /** Caches stop reporting once this pipe no longer has pulling sides (removed from the manager). */
@@ -428,15 +492,21 @@ final class Extractor {
         }
         // Still the block that leaked. A capability cache reports one change and then waits to be read again, and a
         // held side reads none: read them here (no transaction, nothing asked of the block's storage), so the next
-        // change, a replacement without a block update included, is heard.
+        // change, a replacement without a block update included, is heard. Step P61: with no shared root open (these
+        // reads may ask the block's mod again).
+        MoveBatch.flushGroup();
+        int bit = 1 << side;
         if (sourceCaches[side] != null) {
             sourceCaches[side].getCapability();
+            itemMayAsk &= ~bit;
         }
         if (fluidSourceCaches[side] != null) {
             fluidSourceCaches[side].getCapability();
+            fluidMayAsk &= ~bit;
         }
         if (energySourceCaches[side] != null) {
             energySourceCaches[side].getCapability();
+            energyMayAsk &= ~bit;
         }
         return false;
     }

@@ -187,6 +187,47 @@ public final class NetworkManager {
         return MANAGERS.computeIfAbsent(level, NetworkManager::new);
     }
 
+    /**
+     * Step P61, for the tests: the pipe at pos never shares a root across transfers (so a test can run the same layout
+     * both ways side by side).
+     */
+    public static void setGroupingOffForTest(ServerLevel level, BlockPos pos, boolean off) {
+        Extractor extractor = get(level).extractorsByPos.get(pos.asLong());
+        if (extractor == null) {
+            throw new IllegalStateException("No pulling pipe at " + pos);
+        }
+        extractor.groupingOff = off;
+    }
+
+    /**
+     * Step P61, for the tests: the next move in a shared root into the block at pos (absolute) throws right after the
+     * block took the items, as if the game's own code had thrown there.
+     */
+    public static void failNextGroupedMoveIntoForTest(@Nullable BlockPos pos) {
+        failGroupedMoveIntoForTest(pos, 0);
+    }
+
+    /** Step P61, for the tests: like failNextGroupedMoveIntoForTest, after letting skip grouped moves into pos through. */
+    public static void failGroupedMoveIntoForTest(@Nullable BlockPos pos, int skip) {
+        MoveBatch.failInto = pos;
+        MoveBatch.failSkip = skip;
+    }
+
+    /** Step P61, for the tests: whether the failure set by failNextGroupedMoveIntoForTest hasn't happened yet. */
+    public static boolean groupedFailPendingForTest() {
+        return MoveBatch.failInto != null;
+    }
+
+    /** Step P61, for the tests: ends the pause on shared roots that a failed group starts, so later tests can group. */
+    public static void endGroupPauseForTest() {
+        MoveBatch.MOVES.groupOffUntil = 0L;
+    }
+
+    /** Step P61, for the tests: whether the pipes' shared root is open right now. */
+    public static boolean groupOpenForTest() {
+        return MoveBatch.MOVES.groupOpen();
+    }
+
     /** Like get, but never creates a manager (used during unload/shutdown). */
     @Nullable
     public static NetworkManager getExisting(ServerLevel level) {
@@ -464,8 +505,8 @@ public final class NetworkManager {
      * lost between the push and the commit (P5 sent the energy on at commit time, when the room could already be gone).
      */
     public int receivePushedEnergy(BlockPos pos, Direction side, int maxReceive, TransactionContext transaction) {
-        if (maxReceive <= 0) {
-            return 0;
+        if (maxReceive <= 0 || MoveBatch.MOVES.groupOpen()) {
+            return 0; // step P61: never inside the pipes' shared root (only possible from a capability lookup in it)
         }
         Extractor extractor = pushTarget(pos, side);
         if (extractor == null) {
@@ -529,6 +570,7 @@ public final class NetworkManager {
             return null;
         }
         if (!extractor.poweredKnown && signalReadable(extractor.pos)) {
+            MoveBatch.flushGroup(); // step P61: reading the signal runs the neighbours' own code
             extractor.lastPowered = level.hasNeighborSignal(extractor.pos);
             extractor.poweredKnown = true;
         }
@@ -764,6 +806,9 @@ public final class NetworkManager {
         nanoBudget = (long) (DaisychainConfig.MAX_MILLISECONDS_PER_TICK.getAsDouble() * 1_000_000.0);
         tickCalls = 0;
         outOfBudget = false;
+        // Step P61: a shared root's commit lands where it is flushed; keep it small when the time limit is small.
+        MoveBatch.MOVES.now = now;
+        MoveBatch.MOVES.groupCap = (int) Math.max(8, Math.min(MoveBatch.MAX_GROUP_MOVES, nanoBudget / 40_000L));
         resortNanos = 0;
         resortBudget = nanoBudget / 4;
 
@@ -1016,6 +1061,9 @@ public final class NetworkManager {
         MoveBatch batch = MoveBatch.MOVES;
         batch.off = extractor.batchOffUntil > level.getGameTime(); // step P10: after a batch commit threw
         batch.undoneWhole = false;
+        // Step P61: only item moves share a root across transfers (between plain vanilla containers), and not while
+        // /daisychain lag times each transfer by itself.
+        batch.startTransfer(resource == PipeKind.ITEMS && lagProbe == null && !extractor.groupingOff);
         int moved = 0;
         try {
             LagProbe probe = lagProbe;
@@ -1046,6 +1094,9 @@ public final class NetworkManager {
                 extractor.busy = false; // step P56: even if finishing threw
             }
         }
+        if (batch.groupMoves >= batch.groupCap) {
+            MoveBatch.flushGroup(); // step P61: a shared root holds at most groupCap moves
+        }
         // Step P56: a batch rolled back whole for a leak moved nothing, whatever the moves counted.
         if (batch.undoneWhole) {
             extractor.undoneBatches++;
@@ -1060,7 +1111,8 @@ public final class NetworkManager {
     /** Step P10: commits the transfer's batch of moves. Safe to call twice (the second call finds nothing open). */
     private void finishBatch(MoveBatch batch, Extractor extractor, Direction direction) {
         RuntimeException commitError = batch.finish();
-        boolean stillOpen = MoveBatch.mayCloseStale && Transaction.getLifecycle() != Transaction.Lifecycle.NONE;
+        // Step P61: the shared group root may stay open after a transfer; only something else open counts.
+        boolean stillOpen = MoveBatch.mayCloseStale && batch.somethingLeftOpen();
         if (stillOpen || batch.staleClosed) {
             // Step P56: one thread-local read per transfer. A transaction is still open after this transfer (a block's
             // commit callback, or a handler called outside a move, opened it and never closed it), or one was found
@@ -1068,7 +1120,7 @@ public final class NetworkManager {
             // by move can't name this kind of block either, and would only pay more for it).
             batch.staleClosed = false;
             if (stillOpen) {
-                TransactionLeaks.closeLeaks(-1);
+                batch.closeLeftOpen();
                 TransactionLeaks.countAfterTransfer();
             }
             HandlerFailures.leftOverAfterTransfer(extractor, direction);
@@ -1186,6 +1238,7 @@ public final class NetworkManager {
             peakBindNanos += bindTime;
         }
         if (!extractor.poweredKnown && signalReadable(extractor.pos)) {
+            MoveBatch.flushGroup(); // step P61: reading the signal runs the neighbours' own code
             extractor.lastPowered = level.hasNeighborSignal(extractor.pos);
             extractor.poweredKnown = true;
         }
@@ -1211,10 +1264,13 @@ public final class NetworkManager {
             if (heldUntil != 0) {
                 // Step P58: the block it pulls from left a transaction open: left alone (HandlerFailures.LEAK_HOLD_TICKS)
                 // until then, or until another block takes its place (looked at only after a change was signalled).
-                if (now < heldUntil && ((extractor.holdRecheck & bit) == 0 || !extractor.sourceReplaced(level, side))) {
-                    // A look that couldn't happen yet (its block's chunk isn't loaded) is tried again a second later.
-                    next = Math.min(next, (extractor.holdRecheck & bit) != 0 ? now + 20 : heldUntil);
-                    continue;
+                if (now < heldUntil) {
+                    boolean recheck = (extractor.holdRecheck & bit) != 0;
+                    if (!recheck || !extractor.sourceReplaced(level, side)) {
+                        // A look that couldn't happen yet (its block's chunk isn't loaded) is tried again a second later.
+                        next = Math.min(next, recheck ? now + 20 : heldUntil);
+                        continue;
+                    }
                 }
                 extractor.endHold(side);
             }

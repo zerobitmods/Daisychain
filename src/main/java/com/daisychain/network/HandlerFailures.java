@@ -54,6 +54,16 @@ final class HandlerFailures {
         }
     }
 
+    /**
+     * Step P61: something went wrong in the root that moves between plain vanilla containers share across transfers.
+     * applied: its commit callback threw after everything was applied; otherwise the whole group was rolled back (nothing
+     * of it moved). Either way the pipes move transfer by transfer, as before, for QUARANTINE_TICKS.
+     */
+    static void groupFailed(RuntimeException e, boolean applied) {
+        warn(applied ? "finishing moves between plain containers (everything moved is where it should be)"
+                : "moving between plain containers (those moves were undone)", e);
+    }
+
     /** Step P58: a destination left a transaction of its own open: skipped for LEAK_HOLD_TICKS. */
     static void destinationLeaked(ServerLevel level, PipeNetwork.Endpoint destination, String resource) {
         destination.hold(level, level.getGameTime() + LEAK_HOLD_TICKS);

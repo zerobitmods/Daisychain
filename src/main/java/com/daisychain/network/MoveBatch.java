@@ -1,5 +1,6 @@
 package com.daisychain.network;
 
+import net.minecraft.core.BlockPos;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
@@ -73,20 +74,195 @@ final class MoveBatch {
     private MoveBatch() {
     }
 
+    // ---------------------------------------------------------------- step P61: one root shared across transfers
+
+    /** Most moves one shared root holds before it is committed (fewer when the tick's time limit is small). */
+    static final int MAX_GROUP_MOVES = 128;
     /**
-     * Step P59: starts one move whose source and destination are both trusted (step P61 lets such moves share one root
-     * across transfers). For now the same as {@link #begin()}.
+     * Step P61: the root that moves between trusted handlers (TrustCache) share across transfers, or null. Opened by the
+     * first such move, committed by {@link #flushGroup}: before any other mod's handler is asked anything, when it holds
+     * {@link #groupCap} moves, when the time limit runs out, before a network is rebuilt, at the end of the pipes' tick.
+     * Nothing but NeoForge's and the game's own code runs inside it, which records every change, so it can be rolled
+     * back whole if that code throws ({@link #abortMove}).
+     */
+    @Nullable
+    private Transaction group;
+    /** Step P61: moves kept in {@link #group}. */
+    int groupMoves;
+    /** Step P61: moves a group may hold, set each tick from the time limit (NetworkManager). */
+    int groupCap = MAX_GROUP_MOVES;
+    /** Step P61: the move in progress runs in {@link #group} itself, with no transaction of its own. */
+    private boolean unnested;
+    /**
+     * Step P61: this transfer has asked only trusted handlers so far, so its moves between trusted pairs may still use
+     * the group. Set when a transfer starts ({@link #startTransfer}), cleared for good by {@link #leavePure}.
+     */
+    boolean pure;
+    /** Step P61: game time now (NetworkManager sets it each tick). */
+    long now;
+    /** Step P61: after a group was rolled back or its commit threw, no group until this game time. */
+    long groupOffUntil;
+    /**
+     * Step P61 (review): the group was rolled back during the current transfer. What that transfer counted (Keep, Fill,
+     * Max stock, slot memory) may include moves that are now undone, so it stops; the next transfer counts again.
+     */
+    boolean groupAborted;
+    /** Step P61: the current source's trust, revoked if a move from it goes wrong in a group. */
+    @Nullable
+    TrustCache sourceTrust;
+    /** Step P61, tests only: the next move in a group into the block at this position throws after its insert. */
+    @Nullable
+    static BlockPos failInto;
+    /** Step P61, tests only: grouped inserts into failInto let through before the one that throws. */
+    static int failSkip;
+    /** Step P61: counters for the tests (roots opened for groups, groups committed, groups rolled back). */
+    static int groupsOpened;
+    static int groupsCommitted;
+    static int groupsRolledBack;
+
+    /**
+     * Step P61: a transfer starts. It may use the group if allowed (no lag probe running, grouping not switched off after
+     * a failure, its side not committing move by move); otherwise the group is committed now, so nothing of it is open
+     * while other handlers run.
+     */
+    void startTransfer(boolean mayGroup) {
+        // A pause longer than a pause can be is from another world (the game time went back): over.
+        pure = mayGroup && !off && (now >= groupOffUntil || groupOffUntil - now > HandlerFailures.QUARANTINE_TICKS);
+        sourceTrust = null;
+        groupAborted = false;
+        if (!pure) {
+            flush();
+        }
+    }
+
+    /**
+     * Step P61: this transfer is about to ask a handler that isn't trusted (or a trusted one in a way a group can't hold):
+     * the group is committed first, and the rest of the transfer moves in its own root, as before.
+     */
+    void leavePure() {
+        if (pure) {
+            pure = false;
+            flush();
+        }
+    }
+
+    /**
+     * Step P59: starts one move. Step P61: a move between two trusted handlers (trustedPair, checked by the caller) in a
+     * transfer still {@link #pure} runs in the shared group root itself: no transaction is opened for it. Any other move
+     * leaves the group first ({@link #leavePure}) and runs as before.
      */
     TransactionContext begin(boolean trustedPair) {
+        if (trustedPair && pure && root == null && move == null && !sourceLeaked) {
+            if (group == null) {
+                group = openRoot();
+                groupsOpened++;
+            }
+            unnested = true;
+            leaked = false;
+            return group;
+        }
+        leavePure();
         return begin();
     }
 
     /**
-     * Step P59: commits the moves the trusted pairs of several transfers share (step P61). Called at every point where
-     * the pipes' tick must not leave them open: the time budget running out, a network being rebuilt, the end of the
-     * pipes' tick. Nothing to commit yet.
+     * Step P59: commits the moves of trusted pairs that several transfers share (step P61). Called at every point where
+     * the pipes' tick must not leave them open: the time limit running out, a network being rebuilt, the end of the
+     * pipes' tick. Never throws.
      */
     static void flushGroup() {
+        MOVES.flush();
+    }
+
+    private void flush() {
+        Transaction g = group;
+        if (g == null) {
+            return;
+        }
+        if (unnested) {
+            abortGroup(); // a move was still in progress (only after a throw in our own code): roll the group back
+            return;
+        }
+        group = null;
+        groupMoves = 0;
+        try {
+            g.commit();
+            groupsCommitted++;
+        } catch (RuntimeException e) {
+            groupOffUntil = now + HandlerFailures.QUARANTINE_TICKS;
+            pure = false; // the pause starts now: the rest of this transfer opens no new group
+            if (e instanceof IllegalStateException && TransactionLeaks.closeLeaks(g.depth())) {
+                // Something left a transaction open on top of the group (only a capability lookup can run other code in
+                // there): what it did was rolled back with it, and the group is rolled back too.
+                try {
+                    TransactionLeaks.closeQuietly(g);
+                } catch (RuntimeException ignored) {
+                    // closed anyway
+                }
+                groupsRolledBack++;
+                groupAborted = true;
+                HandlerFailures.groupFailed(e, false);
+            } else {
+                // A container's commit callback threw: NeoForge applied every change first, so everything moved.
+                groupsCommitted++;
+                HandlerFailures.groupFailed(e, true);
+            }
+        }
+    }
+
+    /**
+     * Step P61: rolls the whole group back (every move in it, from every transfer since it opened) and switches groups
+     * off for a while. Only after NeoForge's or the game's own code threw, or did what it can't do, inside it.
+     */
+    private void abortGroup() {
+        Transaction g = group;
+        group = null;
+        groupMoves = 0;
+        unnested = false;
+        pure = false;
+        groupAborted = true;
+        groupOffUntil = now + HandlerFailures.QUARANTINE_TICKS;
+        if (g != null) {
+            groupsRolledBack++;
+            try {
+                TransactionLeaks.closeQuietly(g);
+            } catch (RuntimeException ignored) {
+                // closed anyway
+            }
+        }
+    }
+
+    /** Step P61: whether the shared group root is open right now. */
+    boolean groupOpen() {
+        return group != null;
+    }
+
+    /**
+     * Step P61: after a transfer, whether a transaction is still open that isn't the group (anything at all when there
+     * is no group, else anything on top of it). One thread-local read.
+     */
+    boolean somethingLeftOpen() {
+        Transaction g = group;
+        if (g == null) {
+            return Transaction.getLifecycle() != Transaction.Lifecycle.NONE;
+        }
+        try {
+            return Transaction.getCurrentOpenedTransaction() != g;
+        } catch (IllegalStateException closing) {
+            return true;
+        }
+    }
+
+    /** Step P61: closes what {@link #somethingLeftOpen} found; a group with something on top of it is rolled back. */
+    void closeLeftOpen() {
+        if (group != null) {
+            TransactionLeaks.closeLeaks(group.depth());
+            abortGroup();
+            HandlerFailures.groupFailed(new IllegalStateException("a transaction was left open on top of the group"),
+                    false);
+        } else {
+            TransactionLeaks.closeLeaks(-1);
+        }
     }
 
     /** Starts one move; everything the move changes goes into the returned transaction. */
@@ -124,6 +300,11 @@ final class MoveBatch {
      * {@link #leaked} is set (returns false).
      */
     boolean keep() {
+        if (unnested) {
+            unnested = false; // step P61: final when the group is committed
+            groupMoves++;
+            return false;
+        }
         if (inRoot) {
             inRoot = false;
             // Step P56: once per transfer: the source may have left a transaction open on top of root in this first move
@@ -166,11 +347,24 @@ final class MoveBatch {
      * took none). The same for now; step P61 tells them apart for moves that share a root across transfers.
      */
     void abortMove() {
+        if (unnested) {
+            // Step P61: it has no transaction of its own, so the whole group goes back (every move in it).
+            if (sourceTrust != null) {
+                sourceTrust.revoke();
+            }
+            abortGroup();
+            HandlerFailures.groupFailed(new IllegalStateException("a move between plain containers went wrong"), false);
+            return;
+        }
         drop();
     }
 
     /** Rolls back the move in progress (and only it). */
     void drop() {
+        if (unnested) {
+            unnested = false; // step P61: the destination took none, so nothing changed
+            return;
+        }
         if (inRoot) {
             inRoot = false;
             Transaction t = root;
@@ -190,6 +384,7 @@ final class MoveBatch {
      * of its own. Close it right away (try-with-resources).
      */
     Transaction trial() {
+        leavePure(); // step P61: a trial is a root of its own (or nested in this transfer's), never in the group
         if (sourceLeaked) {
             throw STOP; // step P58
         }
@@ -247,7 +442,7 @@ final class MoveBatch {
         try {
             return Transaction.openRoot();
         } catch (IllegalStateException e) {
-            if (!mayCloseStale || root != null || move != null || !TransactionLeaks.closeLeaks(-1)) {
+            if (!mayCloseStale || group != null || root != null || move != null || !TransactionLeaks.closeLeaks(-1)) {
                 throw e;
             }
             staleClosed = true;
@@ -278,6 +473,9 @@ final class MoveBatch {
      */
     @Nullable
     RuntimeException finish() {
+        if (unnested) {
+            abortGroup(); // step P61: a move in the group was left in progress (a throw in our own code)
+        }
         Transaction m = move;
         move = null;
         Transaction t = root;
