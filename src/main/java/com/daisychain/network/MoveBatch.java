@@ -73,6 +73,22 @@ final class MoveBatch {
     private MoveBatch() {
     }
 
+    /**
+     * Step P59: starts one move whose source and destination are both trusted (step P61 lets such moves share one root
+     * across transfers). For now the same as {@link #begin()}.
+     */
+    TransactionContext begin(boolean trustedPair) {
+        return begin();
+    }
+
+    /**
+     * Step P59: commits the moves the trusted pairs of several transfers share (step P61). Called at every point where
+     * the pipes' tick must not leave them open: the time budget running out, a network being rebuilt, the end of the
+     * pipes' tick. Nothing to commit yet.
+     */
+    static void flushGroup() {
+    }
+
     /** Starts one move; everything the move changes goes into the returned transaction. */
     TransactionContext begin() {
         if (sourceLeaked) {
@@ -142,6 +158,15 @@ final class MoveBatch {
             // Only a root can throw here: NeoForge applies every change of a committed root before its callbacks run.
             return true;
         }
+    }
+
+    /**
+     * Step P59: rolls back the move in progress after it may have changed something (a handler threw or left a
+     * transaction open, or the two halves didn't match). {@link #drop} is for a move that changed nothing (the destination
+     * took none). The same for now; step P61 tells them apart for moves that share a root across transfers.
+     */
+    void abortMove() {
+        drop();
     }
 
     /** Rolls back the move in progress (and only it). */

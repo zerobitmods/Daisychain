@@ -422,8 +422,9 @@ final class FluidTransfer {
         FluidResource resource = FluidResource.of(offer);
         MoveBatch batch = MoveBatch.MOVES;
         for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
-            TransactionContext move = batch.begin();
+            TransactionContext move = batch.begin(false);
             boolean kept = false;
+            boolean dirty = true; // step P59: until the destination is seen to take none
             try {
                 int filled;
                 try {
@@ -444,6 +445,7 @@ final class FluidTransfer {
                 }
                 extractor.calls++;
                 if (filled <= 0) {
+                    dirty = false;
                     return 0;
                 }
                 int drained = source.extract(resource, filled, move);
@@ -472,7 +474,11 @@ final class FluidTransfer {
                 return filled;
             } finally {
                 if (!kept) {
-                    batch.drop();
+                    if (dirty) {
+                        batch.abortMove();
+                    } else {
+                        batch.drop();
+                    }
                 }
             }
         }

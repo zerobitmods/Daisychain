@@ -728,6 +728,7 @@ public final class NetworkManager {
         try {
             tickNetworks();
         } finally {
+            MoveBatch.flushGroup(); // step P59: nothing shared stays open past the pipes' tick, even if it threw
             MoveBatch.mayCloseStale = false;
             if (clearBefore && Transaction.getLifecycle() != Transaction.Lifecycle.NONE) {
                 TransactionLeaks.closeLeaks(-1);
@@ -783,6 +784,7 @@ public final class NetworkManager {
             }
             if (!outOfBudget && budgetSpent()) {
                 outOfBudget = true;
+                MoveBatch.flushGroup(); // step P59: what is shared is committed within this tick's time
             }
             if (outOfBudget) {
                 if (waiting == 0) {
@@ -801,6 +803,7 @@ public final class NetworkManager {
                 waiting++;
             }
         }
+        MoveBatch.flushGroup(); // step P59: inside the timed part, so the tick's time includes it
         recordTick(tickCalls, System.nanoTime() - tickStartNanos, outOfBudget, waiting);
     }
 
@@ -1157,6 +1160,7 @@ public final class NetworkManager {
         PipeNetwork network = extractor.sortedFor;
         if (state == null || network == null || !network.valid) {
             state = level.getBlockState(extractor.pos);
+            MoveBatch.flushGroup(); // step P59: a rebuild asks blocks for their capabilities (other mods' code)
             network = data != null && state.getBlock() instanceof BasePipeBlock ? getOrBuild(extractor.pos) : null;
             extractor.cachedState = network != null ? state : null;
         }
@@ -1173,6 +1177,7 @@ public final class NetworkManager {
                 return;
             }
             // Only after a rebuild, so timing it here costs nothing in normal running.
+            MoveBatch.flushGroup(); // step P59: binding reads the destinations' capabilities
             long bindStart = System.nanoTime();
             extractor.bindTo(network);
             long bindTime = System.nanoTime() - bindStart;
@@ -1245,6 +1250,7 @@ public final class NetworkManager {
             }
             if (!outOfBudget && budgetSpent()) {
                 outOfBudget = true;
+                MoveBatch.flushGroup(); // step P59
             }
             if (outOfBudget) {
                 // Out of budget for this tick: stay due, and this side goes first next tick.

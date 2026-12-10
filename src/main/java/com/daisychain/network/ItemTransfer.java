@@ -663,8 +663,9 @@ final class ItemTransfer {
             int in;
             boolean commitThrew;
             MoveBatch batch = MoveBatch.MOVES;
-            TransactionContext move = batch.begin();
+            TransactionContext move = batch.begin(false);
             boolean kept = false;
+            boolean dirty = true; // step P59: until the destination is seen to take none
             try {
                 try {
                     in = target.insert(s, resource, left, move);
@@ -684,6 +685,7 @@ final class ItemTransfer {
                 }
                 extractor.calls++;
                 if (in <= 0) {
+                    dirty = false;
                     if ((destination.slotTookMask & bit) != 0
                             && ItemStack.isSameItemSameComponents(destination.slotTookItems[s], offer)) {
                         destination.slotFullMask |= bit; // it holds this item (it took some earlier) and takes no more
@@ -720,7 +722,11 @@ final class ItemTransfer {
                 }
             } finally {
                 if (!kept) {
-                    batch.drop();
+                    if (dirty) {
+                        batch.abortMove();
+                    } else {
+                        batch.drop();
+                    }
                 }
             }
             if (hinted) {

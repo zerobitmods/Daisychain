@@ -459,8 +459,9 @@ final class EnergyTransfer {
                                       EnergyHandler target, PipeNetwork.Endpoint destination) {
         MoveBatch batch = MoveBatch.MOVES;
         for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
-            TransactionContext move = batch.begin();
+            TransactionContext move = batch.begin(false); // step P59: energy handlers are never a trusted pair
             boolean kept = false;
+            boolean dirty = true; // step P59: until the destination is seen to take none
             try {
                 int accepted;
                 try {
@@ -481,6 +482,7 @@ final class EnergyTransfer {
                     return 0;
                 }
                 if (accepted <= 0) {
+                    dirty = false;
                     return 0;
                 }
                 int extracted = source.extract(accepted, move);
@@ -509,7 +511,11 @@ final class EnergyTransfer {
                 return accepted;
             } finally {
                 if (!kept) {
-                    batch.drop();
+                    if (dirty) {
+                        batch.abortMove();
+                    } else {
+                        batch.drop();
+                    }
                 }
             }
         }
