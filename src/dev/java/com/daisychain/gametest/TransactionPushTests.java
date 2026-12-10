@@ -42,17 +42,30 @@ public final class TransactionPushTests {
      */
     @GameTest(template = EMPTY, timeoutTicks = 120)
     public static void cappedGeneratorAboveShareNeverGivesMoreThanOneCall(GameTestHelper helper) {
-        cappedGenerator(helper, 6_000);
+        cappedGenerator(helper, 6_000, 4);
+    }
+
+    /**
+     * Step P52: one destination, which takes the generator's whole 6,000 FE call and has room for more. The pipe skips
+     * the rolled-back take there; a 6,000 FE move must still end the transfer (no second ask in the same tick).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 120)
+    public static void cappedGeneratorOneDestinationNeverGivesMoreThanOneCall(GameTestHelper helper) {
+        cappedGenerator(helper, 6_000, 1);
     }
 
     private static void cappedGenerator(GameTestHelper helper, int perCall) {
+        cappedGenerator(helper, perCall, 4);
+    }
+
+    private static void cappedGenerator(GameTestHelper helper, int perCall, int sinkCount) {
         BlockPos generatorPos = new BlockPos(1, 1, 2);
         helper.setBlock(generatorPos, Blocks.STRUCTURE_BLOCK.defaultBlockState());
         helper.setBlock(FIRST, ModBlocks.energyPipes()[0].defaultBlockState());
         helper.setBlock(FIRST.east(), ModBlocks.energyPipes()[0].defaultBlockState());
         BlockPos[] sinks = {FIRST.north(), FIRST.south(), FIRST.east().north(), FIRST.east().south()};
-        for (BlockPos sink : sinks) {
-            helper.setBlock(sink, Blocks.LECTERN.defaultBlockState());
+        for (int i = 0; i < sinkCount; i++) {
+            helper.setBlock(sinks[i], Blocks.LECTERN.defaultBlockState());
         }
         BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(FIRST));
         BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(FIRST.east()));

@@ -57,8 +57,9 @@ final class EnergyTransfer {
         }
         setUpRoutes(extractor);
         int limit = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
+        int stored = -1;
         if (keep > 0) {
-            int stored = source.getAmountAsInt();
+            stored = source.getAmountAsInt();
             extractor.calls++;
             long spare = (long) stored - keep;
             if (spare <= 0) {
@@ -66,6 +67,32 @@ final class EnergyTransfer {
                 return 0;
             }
             limit = (int) Math.min(limit, spare);
+        }
+        BlockPos sourcePos = extractor.pos.relative(side);
+        PipeNetwork.Endpoint only = onlyDestination(destinations, sourcePos, allowSelfFeed);
+        if (only != null) {
+            // Step P52: one destination (most energy lines). The source is only ever asked once per transfer there, so
+            // the rolled-back take below isn't needed to stay within one call's worth: one move, asked for what the
+            // source says it holds (one transaction instead of two). A short take is rolled back and asked once more
+            // for what it gave (tryMove), as before.
+            if (stored < 0) {
+                stored = source.getAmountAsInt();
+                extractor.calls++;
+            }
+            if (stored > 0) {
+                int moved = moveToOnly(level, extractor, source, Math.min(limit, stored), only, fill);
+                if (moved > 0) {
+                    extractor.sawItems = true;
+                    return moved;
+                }
+                // Nothing moved: the look below tells "the destination is full" from "nothing comes out" (sawItems).
+                try (Transaction trial = MoveBatch.MOVES.trial()) {
+                    extractor.sawItems = source.extract(limit, trial) > 0;
+                }
+                extractor.calls++;
+                return 0;
+            }
+            // Says it holds nothing (some sources don't report what they give): ask the usual way below.
         }
         int offer;
         // 26.1: 1.21.1's simulated extract, a take that is rolled back. Kept for energy (step P10 dropped it for items
@@ -78,9 +105,58 @@ final class EnergyTransfer {
             return 0; // empty, or the block doesn't let energy out
         }
         extractor.sawItems = true; // the source has something to give
-        BlockPos sourcePos = extractor.pos.relative(side);
         return splitEvenly(level, extractor, sideIndex, source, offer, destinations, sourcePos, allowSelfFeed, fill,
                 maxCalls, null);
+    }
+
+    /**
+     * Step P52: the one destination splitEvenly would send to (same test: not the source itself unless self-feed is
+     * on, and its insert side not switched off), or null if there are none or more than one.
+     */
+    @Nullable
+    private static PipeNetwork.Endpoint onlyDestination(List<PipeNetwork.Endpoint> destinations, BlockPos sourcePos,
+                                                        boolean allowSelfFeed) {
+        PipeNetwork.Endpoint only = null;
+        for (int i = 0, n = destinations.size(); i < n; i++) {
+            PipeNetwork.Endpoint candidate = destinations.get(i);
+            if ((allowSelfFeed || !candidate.targetPos().equals(sourcePos)) && candidate.acceptsEnergy()) {
+                if (only != null) {
+                    return null;
+                }
+                only = candidate;
+            }
+        }
+        return only;
+    }
+
+    /**
+     * Step P52: splitEvenly's work for a single destination, done once: its share is the whole offer, capped by the
+     * route speed and its room (Fill destination to / Max stock). One move; no second pass, so the source is asked at
+     * most once for energy that stays (a short take is retried once inside tryMove, rolled back first). Returns FE moved.
+     */
+    private static int moveToOnly(ServerLevel level, Extractor extractor, EnergyHandler source, int offer,
+                                  PipeNetwork.Endpoint destination, int fill) {
+        int share = Math.min(offer, extractor.routeCap(destination)); // step 84: route speed
+        if (share <= 0) {
+            return 0;
+        }
+        EnergyHandler target = destination.energyHandler(level);
+        if (target == null || target == source) {
+            return 0;
+        }
+        long room = roomFor(extractor, destination, target, fill);
+        if (room != NO_LIMIT) {
+            if (room <= 0) {
+                return 0;
+            }
+            share = (int) Math.min(share, room);
+        }
+        int result = tryMove(level, extractor, source, share, target, destination, null);
+        if (result <= 0) {
+            return 0;
+        }
+        extractor.addRouteSent(destination, result);
+        return result;
     }
 
     /** Step 84: each destination gets at most what the route to it carries in this transfer (energy pipes only). */
