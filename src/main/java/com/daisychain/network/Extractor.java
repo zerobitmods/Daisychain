@@ -477,6 +477,13 @@ final class Extractor {
     }
 
     /** Step 109: counts FE moved by this side in its current speed window (never more than the window allows). */
+    /** Step P57: gives back FE charged by a transfer that was rolled back afterwards (a leak). */
+    void refundEnergyUsed(int side, int amount) {
+        if (amount > 0) {
+            energyUsed[side] = Math.max(0, energyUsed[side] - amount);
+        }
+    }
+
     void addEnergyUsed(int side, int amount) {
         if (amount > 0) {
             energyUsed[side] = (int) Math.min(Integer.MAX_VALUE, (long) energyUsed[side] + amount);

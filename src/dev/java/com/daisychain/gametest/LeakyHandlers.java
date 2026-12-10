@@ -18,6 +18,7 @@ import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -31,10 +32,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * Before P55 the pipe clamped the answer and committed anyway.</li>
  * </ul>
  * <li>leaky fluid destination (chiseled bookshelf), as the skull.</li>
- * <li>one store with two faces (step P56): taken from at a command block, put into at a trial spawner, where it leaks
- * like the skull. Before P56 the source then wrote its undo record under the leaked transaction, and the rollback
+ * <li>one store with two faces (step P56; one per test since P57): taken from at a command block, put into at a trial
+ * spawner, where it leaks like the skull. Before P56 the source then wrote its undo record under the leaked transaction, and the rollback
  * left the moved items twice.</li>
  * <li>a destination (vault) that, after each commit it was part of, opens a root transaction and never closes it.</li>
+ * <li>an energy destination (ender chest, step P57) whose amount getter, read between moves for a Fill limit, opens a
+ * transaction and never closes it: nested if one is open, a root once the test arms it.</li>
  * <li>leaky sources (beehive: items, calibrated sculk sensor: energy): give from their own stock inside a transaction
  * they open and never close, until a test stops the leak.</li>
  * Everything they store is journaled, so a rolled-back move leaves them as they were.
@@ -77,10 +80,16 @@ public final class LeakyHandlers {
                 (be, side) -> ON.contains(be.getBlockPos()) ? OVER_FLUID : null);
         event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.DECORATED_POT,
                 (be, side) -> ON.contains(be.getBlockPos()) ? OVER_ENERGY : null);
-        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.COMMAND_BLOCK,
-                (be, side) -> ON.contains(be.getBlockPos()) ? SHARED.takeFrom : null);
-        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.TRIAL_SPAWNER,
-                (be, side) -> ON.contains(be.getBlockPos()) ? SHARED.putInto : null);
+        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.COMMAND_BLOCK, (be, side) -> {
+            SharedStore store = SHARED_TAKE.get(be.getBlockPos());
+            return store == null ? null : store.takeFrom;
+        });
+        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.TRIAL_SPAWNER, (be, side) -> {
+            SharedStore store = SHARED_PUT.get(be.getBlockPos());
+            return store == null ? null : store.putInto;
+        });
+        event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.ENDER_CHEST,
+                (be, side) -> GETTER_LEAKERS.get(be.getBlockPos()));
         event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.VAULT,
                 (be, side) -> ON.contains(be.getBlockPos()) ? COMMIT_LEAKER : null);
         event.registerBlockEntity(Capabilities.Fluid.BLOCK, BlockEntityType.CHISELED_BOOKSHELF,
@@ -88,7 +97,7 @@ public final class LeakyHandlers {
         event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.BEEHIVE,
                 (be, side) -> ON.contains(be.getBlockPos()) ? ITEM_SOURCE : null);
         event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.CALIBRATED_SCULK_SENSOR,
-                (be, side) -> ON.contains(be.getBlockPos()) ? ENERGY_SOURCE : null);
+                (be, side) -> ENERGY_SOURCES.get(be.getBlockPos()));
     }
 
     /** Fills the leaky item source with 64 cobblestone and starts its leak. */
@@ -105,17 +114,29 @@ public final class LeakyHandlers {
         return ITEM_SOURCE.left;
     }
 
-    static void resetEnergySource(long amount) {
-        ENERGY_SOURCE.left = amount;
-        ENERGY_SOURCE.leaking = true;
+    /** Step P57: a finite energy source of its own at this (absolute) position. */
+    static EnergySource energySource(BlockPos at, long amount, boolean leaking) {
+        EnergySource source = new EnergySource();
+        source.left = amount;
+        source.leaking = leaking;
+        ENERGY_SOURCES.put(at.immutable(), source);
+        return source;
     }
 
-    static void stopEnergySourceLeak() {
-        ENERGY_SOURCE.leaking = false;
+    /** Step P57: a store of its own with a giving face at takeAt and a leaking face at putAt (absolute positions). */
+    static SharedStore sharedStore(BlockPos takeAt, BlockPos putAt, int left) {
+        SharedStore store = new SharedStore();
+        store.left = left;
+        SHARED_TAKE.put(takeAt.immutable(), store);
+        SHARED_PUT.put(putAt.immutable(), store);
+        return store;
     }
 
-    static long energySourceLeft() {
-        return ENERGY_SOURCE.left;
+    /** Step P57: an energy destination whose amount getter leaks (see GetterLeaker) at this position. */
+    static GetterLeaker getterLeaker(BlockPos at) {
+        GetterLeaker leaker = new GetterLeaker();
+        GETTER_LEAKERS.put(at.immutable(), leaker);
+        return leaker;
     }
 
     static long overEnergyHeld() {
@@ -392,8 +413,8 @@ public final class LeakyHandlers {
     static final class EnergySource extends SnapshotJournal<Long> implements EnergyHandler {
         /** Times its bug happened (server thread). */
         int bugs;
-        private long left;
-        private boolean leaking;
+        long left;
+        boolean leaking;
 
         @Override
         public long getAmountAsLong() {
@@ -439,7 +460,10 @@ public final class LeakyHandlers {
     }
 
     static final ItemSource ITEM_SOURCE = new ItemSource();
-    static final EnergySource ENERGY_SOURCE = new EnergySource();
+    private static final Map<BlockPos, EnergySource> ENERGY_SOURCES = new ConcurrentHashMap<>();
+    private static final Map<BlockPos, SharedStore> SHARED_TAKE = new ConcurrentHashMap<>();
+    private static final Map<BlockPos, SharedStore> SHARED_PUT = new ConcurrentHashMap<>();
+    private static final Map<BlockPos, GetterLeaker> GETTER_LEAKERS = new ConcurrentHashMap<>();
 
     /** Step P56: one store of cobblestone behind two handlers: one only gives, the other only takes (and leaks). */
     static final class SharedStore extends SnapshotJournal<Integer> {
@@ -579,6 +603,57 @@ public final class LeakyHandlers {
         }
     }
 
-    static final SharedStore SHARED = new SharedStore();
+    /**
+     * Step P57: takes energy normally; its amount getter opens a transaction and never closes it: nested on the open one
+     * if there is one, else (once armed, so the energy pipe's placement probe isn't caught) a root.
+     */
+    static final class GetterLeaker extends SnapshotJournal<Long> implements EnergyHandler {
+        long held;
+        int bugs;
+        boolean armed;
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public long getAmountAsLong() {
+            if (Transaction.getLifecycle() == Transaction.Lifecycle.OPEN) {
+                Transaction.open(Transaction.getCurrentOpenedTransaction()); // never closed: the bug
+                bugs++;
+            } else if (armed && Transaction.getLifecycle() == Transaction.Lifecycle.NONE) {
+                Transaction.openRoot(); // never closed: the bug
+                bugs++;
+            }
+            return 0;
+        }
+
+        @Override
+        public long getCapacityAsLong() {
+            return 1_000_000_000L;
+        }
+
+        @Override
+        public int insert(int amount, TransactionContext transaction) {
+            if (amount <= 0) {
+                return 0;
+            }
+            updateSnapshots(transaction);
+            held += amount;
+            return amount;
+        }
+
+        @Override
+        public int extract(int amount, TransactionContext transaction) {
+            return 0;
+        }
+
+        @Override
+        protected Long createSnapshot() {
+            return held;
+        }
+
+        @Override
+        protected void revertToSnapshot(Long snapshot) {
+            held = snapshot;
+        }
+    }
     static final CommitLeaker COMMIT_LEAKER = new CommitLeaker();
 }

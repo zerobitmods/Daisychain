@@ -478,6 +478,7 @@ public final class NetworkManager {
                         throw e;
                     }
                     HandlerFailures.leak(extractor, side, e);
+                    extractor.refundEnergyUsed(side.get3DDataValue(), moved); // step P57: charged in pushInto
                     return 0;
                 }
             }
@@ -1033,21 +1034,29 @@ public final class NetworkManager {
             }
         }
         // Step P56: a batch rolled back whole for a leak moved nothing, whatever the moves counted.
-        return batch.undoneWhole ? 0 : moved;
+        if (batch.undoneWhole) {
+            if (resource == PipeKind.ENERGY_RES) {
+                extractor.refundEnergyUsed(direction.get3DDataValue(), moved); // step P57: charged in transferNow
+            }
+            return 0;
+        }
+        return moved;
     }
 
     /** Step P10: commits the transfer's batch of moves. Safe to call twice (the second call finds nothing open). */
     private void finishBatch(MoveBatch batch, Extractor extractor, Direction direction) {
         RuntimeException commitError = batch.finish();
-        if (MoveBatch.mayCloseStale && (batch.staleClosed
-                || Transaction.getLifecycle() != Transaction.Lifecycle.NONE)) {
+        boolean stillOpen = MoveBatch.mayCloseStale && Transaction.getLifecycle() != Transaction.Lifecycle.NONE;
+        if (stillOpen || batch.staleClosed) {
             // Step P56: one thread-local read per transfer. A transaction is still open after this transfer (a block's
             // commit callback, or a handler called outside a move, opened it and never closed it), or one was found
-            // open before a move: closed, so the next transfer isn't jammed; this side goes move by move a while.
+            // open before a move: closed, so the next transfer isn't jammed. Step P57: the side stays batched (move
+            // by move can't name this kind of block either, and would only pay more for it).
             batch.staleClosed = false;
-            TransactionLeaks.closeLeaks(-1);
-            TransactionLeaks.countAfterTransfer();
-            extractor.batchOffUntil = level.getGameTime() + HandlerFailures.QUARANTINE_TICKS;
+            if (stillOpen) {
+                TransactionLeaks.closeLeaks(-1);
+                TransactionLeaks.countAfterTransfer();
+            }
             HandlerFailures.leftOverAfterTransfer(extractor, direction);
         }
         if (commitError instanceof MoveBatch.Leaked) {

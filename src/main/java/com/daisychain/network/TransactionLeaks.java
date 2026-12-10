@@ -14,7 +14,28 @@ public final class TransactionLeaks {
     /** Step P56: transactions the tick's backstop had to close: none should ever get that far (for the tests). */
     private static int afterTick;
 
+    /** Step P57: transactions found open before a move and closed (MoveBatch.openRoot), for the tests. */
+    private static int beforeMove;
+    /** Step P57: batches rolled back whole for a leak after moves were kept, for the tests. */
+    private static int undoneBatches;
+
     private TransactionLeaks() {
+    }
+
+    public static int closedBeforeMove() {
+        return beforeMove;
+    }
+
+    public static int undoneBatches() {
+        return undoneBatches;
+    }
+
+    static void countBeforeMove() {
+        beforeMove++;
+    }
+
+    static void countUndoneBatch() {
+        undoneBatches++;
     }
 
     public static int closedAfterTransfer() {

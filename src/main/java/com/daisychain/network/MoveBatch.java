@@ -120,7 +120,9 @@ final class MoveBatch {
             return false;
         } catch (RuntimeException e) {
             commitError = e;
-            if (TransactionLeaks.closeLeaks(t.depth())) { // t is still open: its commit never ran
+            // Step P57: only a bare IllegalStateException means the commit never ran (NeoForge checks "is it the current
+            // transaction" before changing anything); a commit callback's failure comes wrapped, after the change.
+            if (e instanceof IllegalStateException && TransactionLeaks.closeLeaks(t.depth())) { // t is still open
                 TransactionLeaks.closeQuietly(t); // only this move is rolled back; the rest of the batch is fine
                 leaked = true;
                 leakSeen = true; // which block it was isn't known: finish sends the side move by move (leftOpen)
@@ -200,6 +202,7 @@ final class MoveBatch {
                 throw e;
             }
             staleClosed = true;
+            TransactionLeaks.countBeforeMove();
             return Transaction.openRoot();
         }
     }
@@ -246,7 +249,10 @@ final class MoveBatch {
         if (t != null) {
             if (wasInRoot || poisoned || result != null) {
                 // the first move was still in progress, or the batch can't be trusted: rolled back
-                undoneWhole |= !wasInRoot;
+                if (!wasInRoot) {
+                    undoneWhole = true;
+                    TransactionLeaks.countUndoneBatch();
+                }
                 try {
                     leak |= TransactionLeaks.closeQuietly(t);
                 } catch (RuntimeException e) {
@@ -258,9 +264,11 @@ final class MoveBatch {
                 try {
                     t.commit();
                 } catch (RuntimeException e) {
-                    if (TransactionLeaks.closeLeaks(0)) { // t is still open: its commit never ran
+                    // Step P57: as in keep, only a bare IllegalStateException means the commit never ran.
+                    if (e instanceof IllegalStateException && TransactionLeaks.closeLeaks(0)) { // t is still open
                         leak = true;
                         undoneWhole = true;
+                        TransactionLeaks.countUndoneBatch();
                         try {
                             TransactionLeaks.closeQuietly(t);
                         } catch (RuntimeException e2) {
