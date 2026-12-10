@@ -81,8 +81,11 @@ final class EnergyTransfer {
                 return moved;
             }
             // Nothing moved: the look tells "the destination is full" from "nothing comes out" (sawItems).
-            try (Transaction trial = MoveBatch.MOVES.trial()) {
+            Transaction trial = MoveBatch.MOVES.trial();
+            try {
                 extractor.sawItems = source.extract(limit, trial) > 0;
+            } finally {
+                MoveBatch.MOVES.closeTrial(trial); // step P55: also closes what the source left open
             }
             extractor.calls++;
             return 0;
@@ -90,8 +93,11 @@ final class EnergyTransfer {
         int offer;
         // 26.1: 1.21.1's simulated extract, a take that is rolled back. Kept for energy (step P10 dropped it for items
         // and fluids): many generators give less per call than they hold, which a look can't tell.
-        try (Transaction trial = MoveBatch.MOVES.trial()) {
+        Transaction trial = MoveBatch.MOVES.trial();
+        try {
             offer = Math.min(limit, source.extract(limit, trial)); // step 195: never past the limit
+        } finally {
+            MoveBatch.MOVES.closeTrial(trial); // step P55: also closes what the source left open
         }
         extractor.calls++;
         if (offer <= 0) {
@@ -391,15 +397,21 @@ final class EnergyTransfer {
         }
         // A push: nested in the pushing block's transaction (a batch may be open around it; it isn't used here).
         for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
-            try (Transaction move = Transaction.open(outer)) {
+            Transaction move = Transaction.open(outer);
+            try {
                 int accepted;
                 try {
-                    accepted = Math.min(want, target.insert(want, move));
+                    accepted = target.insert(want, move);
                 } catch (RuntimeException e) {
                     HandlerFailures.destination(level, destination, "energy", e); // step 185: rolled back
                     return 0;
                 }
                 extractor.calls++;
+                if (accepted > want) {
+                    // Step P55: says it took more than it was offered: rolled back, left alone a while.
+                    HandlerFailures.destination(level, destination, "energy", HandlerFailures.tookMore(accepted, want));
+                    return 0;
+                }
                 if (accepted <= 0) {
                     return 0;
                 }
@@ -412,8 +424,20 @@ final class EnergyTransfer {
                     want = Math.min(want, extracted); // it has less now: roll back, move only that much
                     continue;
                 }
-                move.commit(); // nested: no callbacks run here, they run when the pushing block commits
+                try {
+                    move.commit(); // nested: no callbacks run here, they run when the pushing block commits
+                } catch (IllegalStateException e) {
+                    // Step P55: the destination left a transaction of its own open on top of the move. Rolled back
+                    // (finally), left alone a while; the pushing block's transaction stays usable.
+                    if (!TransactionLeaks.closeLeaks(move.depth())) {
+                        throw e;
+                    }
+                    HandlerFailures.destination(level, destination, "energy", e);
+                    return 0;
+                }
                 return accepted;
+            } finally {
+                TransactionLeaks.closeQuietly(move); // rolls back unless committed (then it does nothing)
             }
         }
         return -1;
@@ -429,17 +453,30 @@ final class EnergyTransfer {
             try {
                 int accepted;
                 try {
-                    accepted = Math.min(want, target.insert(want, move));
+                    accepted = target.insert(want, move);
                 } catch (RuntimeException e) {
                     HandlerFailures.destination(level, destination, "energy", e); // step 185: rolled back
                     return 0;
                 }
+                if (batch.leftOpen()) {
+                    // Step P55 (move by move): it left a transaction of its own open: rolled back, left alone a while.
+                    HandlerFailures.destination(level, destination, "energy", HandlerFailures.leftOpen());
+                    return 0;
+                }
                 extractor.calls++;
+                if (accepted > want) {
+                    // Step P55: says it took more than it was offered: rolled back, left alone a while.
+                    HandlerFailures.destination(level, destination, "energy", HandlerFailures.tookMore(accepted, want));
+                    return 0;
+                }
                 if (accepted <= 0) {
                     return 0;
                 }
                 int extracted = source.extract(accepted, move);
                 extractor.calls++;
+                if (batch.leftOpen()) {
+                    throw HandlerFailures.sourceLeftOpen(); // step P55 (move by move): rolled back, the side's run ends
+                }
                 if (extracted != accepted) {
                     if (extracted <= 0) {
                         return -1; // the source has nothing more to give (rolled back)
@@ -448,7 +485,13 @@ final class EnergyTransfer {
                     continue;
                 }
                 kept = true;
-                if (batch.keep()) {
+                boolean commitThrew = batch.keep();
+                if (batch.leaked) {
+                    // Step P55: a handler (source or destination) left a transaction open, so this move was rolled
+                    // back. The side now goes move by move for a while, which names the block.
+                    return 0;
+                }
+                if (commitThrew) {
                     // The change is already applied: the energy is in the destination. Leave it alone a while.
                     HandlerFailures.destination(level, destination, "energy", batch.commitError);
                 }

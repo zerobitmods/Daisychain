@@ -1,5 +1,6 @@
 package com.daisychain.block;
 
+import com.daisychain.network.TransactionLeaks;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -180,15 +181,21 @@ public final class EnergyPipeBlock extends BasePipeBlock {
             if (capacity <= 0 || handler.getAmountAsLong() >= capacity) {
                 return false;
             }
-            try (net.neoforged.neoforge.transfer.transaction.Transaction trial =
-                         net.neoforged.neoforge.transfer.transaction.Transaction.openRoot()) {
+            // Step P55: closed through TransactionLeaks, which also closes what the handler left open.
+            net.neoforged.neoforge.transfer.transaction.Transaction trial =
+                    net.neoforged.neoforge.transfer.transaction.Transaction.openRoot();
+            try {
                 if (handler.extract(1_000, trial) <= 0) {
                     return false;
                 }
+            } finally {
+                TransactionLeaks.closeQuietly(trial);
             }
-            try (net.neoforged.neoforge.transfer.transaction.Transaction trial =
-                         net.neoforged.neoforge.transfer.transaction.Transaction.openRoot()) {
+            trial = net.neoforged.neoforge.transfer.transaction.Transaction.openRoot();
+            try {
                 return handler.insert(1_000, trial) == 0;
+            } finally {
+                TransactionLeaks.closeQuietly(trial);
             }
         } catch (RuntimeException e) {
             return false; // another mod's handler misbehaved: leave the side as it is

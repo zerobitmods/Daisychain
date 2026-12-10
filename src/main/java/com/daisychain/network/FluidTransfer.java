@@ -427,9 +427,19 @@ final class FluidTransfer {
             try {
                 int filled;
                 try {
-                    filled = Math.min(want, target.insert(resource, want, move));
+                    filled = target.insert(resource, want, move);
                 } catch (RuntimeException e) {
                     HandlerFailures.destination(level, destination, "fluid", e); // step 185: rolled back
+                    return 0;
+                }
+                if (batch.leftOpen()) {
+                    // Step P55 (move by move): it left a transaction of its own open: rolled back, left alone a while.
+                    HandlerFailures.destination(level, destination, "fluid", HandlerFailures.leftOpen());
+                    return 0;
+                }
+                if (filled > want) {
+                    // Step P55: says it took more than it was offered: rolled back, left alone a while.
+                    HandlerFailures.destination(level, destination, "fluid", HandlerFailures.tookMore(filled, want));
                     return 0;
                 }
                 extractor.calls++;
@@ -438,6 +448,9 @@ final class FluidTransfer {
                 }
                 int drained = source.extract(resource, filled, move);
                 extractor.calls++;
+                if (batch.leftOpen()) {
+                    throw HandlerFailures.sourceLeftOpen(); // step P55 (move by move): rolled back, the side's run ends
+                }
                 if (drained != filled) {
                     if (drained <= 0) {
                         return -1; // the source no longer has it, or won't give it (rolled back)
@@ -446,7 +459,13 @@ final class FluidTransfer {
                     continue;
                 }
                 kept = true;
-                if (batch.keep()) {
+                boolean commitThrew = batch.keep();
+                if (batch.leaked) {
+                    // Step P55: a handler (source or destination) left a transaction open, so this move was rolled
+                    // back. The side now goes move by move for a while, which names the block.
+                    return 0;
+                }
+                if (commitThrew) {
                     // The change is already applied: the fluid is in the destination. Leave it alone a while.
                     HandlerFailures.destination(level, destination, "fluid", batch.commitError);
                 }

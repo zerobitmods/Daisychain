@@ -48,6 +48,36 @@ final class HandlerFailures {
         }
     }
 
+    /** Step P55: what a destination that says it took more than it was offered is reported with. */
+    static IllegalStateException tookMore(int took, int offered) {
+        return new IllegalStateException("said it took " + took + " when offered " + offered);
+    }
+
+    /** Step P55: what a destination that left a transaction of its own open is reported with (move by move). */
+    static IllegalStateException leftOpen() {
+        return new IllegalStateException("left a transaction of its own open");
+    }
+
+    /** Step P55: thrown when a source left a transaction of its own open (move by move); the transfer's catch logs it. */
+    static IllegalStateException sourceLeftOpen() {
+        return new IllegalStateException("the source left a transaction of its own open");
+    }
+
+    /**
+     * Step P55: a handler left a transaction of its own open during a transfer from this side (MoveBatch.Leaked),. What it touched was rolled back; the side now commits move
+     * by move for a while, which names the block.
+     */
+    static void leak(Extractor extractor, Direction side, RuntimeException e) {
+        warn("moving from the pipe at " + extractor.pos.toShortString() + " (" + side.getName()
+                + " side): a block's handler left a transaction open, so what it did was undone", e);
+    }
+
+    /** Step P55: a transaction was still open after the pipes' tick (a leak no transfer caught); it was closed. */
+    static void leftOverAfterTick() {
+        warn("moving things through pipes: a transaction was still open afterwards, so it was closed",
+                new IllegalStateException("transaction left open"));
+    }
+
     private static void warn(String what, RuntimeException e) {
         warnings++;
         if (warnings == 1) {

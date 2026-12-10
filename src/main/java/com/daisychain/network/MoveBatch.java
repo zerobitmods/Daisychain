@@ -29,6 +29,13 @@ final class MoveBatch {
     /** The exception a single move's commit threw (off only), for the caller to report. */
     @Nullable
     RuntimeException commitError;
+    /**
+     * Step P55: the move just kept was rolled back instead, because a handler left a transaction of its own open
+     * inside it ({@link #commitError} says so). Nothing of it moved; the caller ends the transfer. Which handler it was
+     * isn't known here (the source or the destination): the side then goes move by move, where {@link #leftOpen} names
+     * it.
+     */
+    boolean leaked;
 
     /** Open from the first move until finish (null when no move has been kept yet and none is open). */
     @Nullable
@@ -38,12 +45,17 @@ final class MoveBatch {
     /** The move in progress when it is nested in root, or its own root when off. */
     @Nullable
     private Transaction move;
+    /** Step P55: a handler left a transaction open during this transfer (finish reports it). */
+    private boolean leakSeen;
+    /** Step P55: such a transaction sat on top of root itself, so part of root's moves may be undone: never commit it. */
+    private boolean rootPoisoned;
 
     private MoveBatch() {
     }
 
     /** Starts one move; everything the move changes goes into the returned transaction. */
     TransactionContext begin() {
+        leaked = false;
         if (off) {
             move = Transaction.openRoot();
             return move;
@@ -53,13 +65,24 @@ final class MoveBatch {
             inRoot = true;
             return root;
         }
-        move = Transaction.open(root);
+        try {
+            move = Transaction.open(root);
+        } catch (IllegalStateException e) {
+            // Step P55: root isn't the current transaction: an earlier move's handler left one open on top of it.
+            if (TransactionLeaks.closeLeaks(root.depth())) {
+                leakSeen = true;
+                rootPoisoned = true;
+            }
+            throw e;
+        }
         return move;
     }
 
     /**
      * Keeps the move in progress. Inside a batch it becomes final when the transfer ends; off, it is committed now.
-     * Returns true if that commit threw (off only; the change is applied anyway, see {@link #commitError}).
+     * Returns true if that commit threw (off only; the change is applied anyway, see {@link #commitError}). Step P55: if
+     * the commit couldn't run because a handler left its own transaction open, the move is rolled back instead and
+     * {@link #leaked} is set (returns false).
      */
     boolean keep() {
         if (inRoot) {
@@ -72,8 +95,14 @@ final class MoveBatch {
             t.commit();
             return false;
         } catch (RuntimeException e) {
-            // Only a root can throw here: NeoForge applies every change of a committed root before its callbacks run.
             commitError = e;
+            if (TransactionLeaks.closeLeaks(t.depth())) { // t is still open: its commit never ran
+                TransactionLeaks.closeQuietly(t); // only this move is rolled back; the rest of the batch is fine
+                leaked = true;
+                leakSeen = true; // which block it was isn't known: finish sends the side move by move (leftOpen)
+                return false;
+            }
+            // Only a root can throw here: NeoForge applies every change of a committed root before its callbacks run.
             return true;
         }
     }
@@ -84,12 +113,14 @@ final class MoveBatch {
             inRoot = false;
             Transaction t = root;
             root = null;
-            t.close();
+            leakSeen |= TransactionLeaks.closeQuietly(t);
             return;
         }
         Transaction t = move;
         move = null;
-        t.close();
+        if (t != null) {
+            leakSeen |= TransactionLeaks.closeQuietly(t);
+        }
     }
 
     /**
@@ -97,35 +128,89 @@ final class MoveBatch {
      * of its own. Close it right away (try-with-resources).
      */
     Transaction trial() {
-        return root != null ? Transaction.open(root) : Transaction.openRoot();
+        if (root == null) {
+            return Transaction.openRoot();
+        }
+        try {
+            return Transaction.open(root);
+        } catch (IllegalStateException e) {
+            if (TransactionLeaks.closeLeaks(root.depth())) { // step P55, as in begin
+                leakSeen = true;
+                rootPoisoned = true;
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Step P55, move by move only (off, after a leak): closes what the handler just called left open on top of the move
+     * and returns true if there was any (that handler is the one). Batched, this costs nothing: the leak is found when
+     * the move or the batch is kept, and the side goes move by move.
+     */
+    boolean leftOpen() {
+        return off && move != null && TransactionLeaks.closeLeaks(move.depth());
+    }
+
+    /** Step P55: closes a {@link #trial()} (a leak inside it is closed too and reported by finish). */
+    void closeTrial(Transaction t) {
+        if (TransactionLeaks.closeQuietly(t)) {
+            leakSeen = true;
+        }
+    }
+
+    /** Step P55: a leak was found in this transfer (finish reports it). */
+    boolean leakPending() {
+        return leakSeen || rootPoisoned;
     }
 
     /**
      * Ends the transfer: rolls back a move left open by a throw, commits every kept move. Returns the exception the
-     * commit threw, or null. The moves are applied either way (NeoForge applies before running callbacks).
+     * commit threw, or null. The moves are applied either way (NeoForge applies before running callbacks). Step P55:
+     * if a handler left a transaction open on top of the batch, the whole batch is rolled back instead (nothing of it
+     * moved) and a {@link Leaked} is returned.
      */
     @Nullable
     RuntimeException finish() {
         if (move != null) {
             Transaction t = move;
             move = null;
-            t.close();
+            leakSeen |= TransactionLeaks.closeQuietly(t);
         }
         Transaction t = root;
         root = null;
-        if (t == null) {
-            return null;
+        boolean wasInRoot = inRoot;
+        inRoot = false;
+        boolean poisoned = rootPoisoned;
+        rootPoisoned = false;
+        RuntimeException result = null;
+        if (t != null) {
+            if (wasInRoot || poisoned) {
+                // the first move was still in progress, or the batch can't be trusted: rolled back
+                leakSeen |= TransactionLeaks.closeQuietly(t);
+            } else {
+                try {
+                    t.commit();
+                } catch (RuntimeException e) {
+                    if (TransactionLeaks.closeLeaks(0)) {
+                        leakSeen = true;
+                        TransactionLeaks.closeQuietly(t);
+                    } else {
+                        result = e;
+                    }
+                }
+            }
         }
-        if (inRoot) {
-            inRoot = false;
-            t.close(); // the first move was still in progress: rolled back
-            return null;
+        if (leakSeen) {
+            leakSeen = false;
+            return new Leaked();
         }
-        try {
-            t.commit();
-            return null;
-        } catch (RuntimeException e) {
-            return e;
+        return result;
+    }
+
+    /** Step P55: what finish returns when a handler left a transaction open during the transfer. */
+    static final class Leaked extends IllegalStateException {
+        Leaked() {
+            super("A block's handler left a transaction open; everything in that transfer was rolled back");
         }
     }
 }

@@ -464,13 +464,26 @@ public final class NetworkManager {
             return 0;
         }
         extractor.energyBudget.updateSnapshots(transaction);
-        try (Transaction nested = Transaction.open(transaction)) {
+        Transaction nested = Transaction.open(transaction);
+        try {
             int moved = pushInto(extractor, side, maxReceive, nested);
             if (moved > 0) {
                 // 0 can mean a handler failed halfway; rolling back then keeps the destinations as they were.
-                nested.commit();
+                try {
+                    nested.commit();
+                } catch (IllegalStateException e) {
+                    // Step P55: a handler left a transaction open on top of ours: rolled back (finally), so nothing
+                    // moved, and the pushing block's transaction stays usable.
+                    if (!TransactionLeaks.closeLeaks(nested.depth())) {
+                        throw e;
+                    }
+                    HandlerFailures.leak(extractor, side, e);
+                    return 0;
+                }
             }
             return moved;
+        } finally {
+            TransactionLeaks.closeQuietly(nested); // step P55: also closes what a handler left open on top
         }
     }
 
@@ -697,6 +710,20 @@ public final class NetworkManager {
      * and go first next time, so every pipe still gets its turn, just slower.
      */
     public void tick() {
+        // Step P55: a backstop. Every transfer closes what a handler left open, but if a transaction is still open after
+        // the pipes' tick (and wasn't before), it is closed here so the rest of the server tick isn't jammed.
+        boolean clearBefore = Transaction.getLifecycle() == Transaction.Lifecycle.NONE;
+        try {
+            tickNetworks();
+        } finally {
+            if (clearBefore && Transaction.getLifecycle() != Transaction.Lifecycle.NONE) {
+                TransactionLeaks.closeLeaks(-1);
+                HandlerFailures.leftOverAfterTick();
+            }
+        }
+    }
+
+    private void tickNetworks() {
         if (!ticketCrossings.isEmpty()) {
             settleTicketCrossings(); // review R17: before any pipe moves anything this tick
         }
@@ -988,7 +1015,9 @@ public final class NetworkManager {
         } catch (RuntimeException e) {
             // Step 185: a handler threw where the transfer couldn't catch it itself (the source, most likely; nothing
             // had been taken out then). This side's run ends; the server tick goes on.
-            HandlerFailures.side(extractor, direction, e);
+            if (!batch.leakPending()) { // step P55: a leak is reported by finishBatch instead
+                HandlerFailures.side(extractor, direction, e);
+            }
             return 0;
         } finally {
             // Step P10: the moves of this transfer become final here (a move a throw left open is rolled back).
@@ -1000,7 +1029,11 @@ public final class NetworkManager {
     /** Step P10: commits the transfer's batch of moves. Safe to call twice (the second call finds nothing open). */
     private void finishBatch(MoveBatch batch, Extractor extractor, Direction direction) {
         RuntimeException commitError = batch.finish();
-        if (commitError != null) {
+        if (commitError instanceof MoveBatch.Leaked) {
+            // Step P55: rolled back whole; the side commits move by move for a while, which names the block.
+            extractor.batchOffUntil = level.getGameTime() + HandlerFailures.QUARANTINE_TICKS;
+            HandlerFailures.leak(extractor, direction, commitError);
+        } else if (commitError != null) {
             // Some block's commit threw; which one isn't known here. The moves are applied (counted). This side
             // commits each move by itself for a while, which names the block and leaves only it alone.
             extractor.batchOffUntil = level.getGameTime() + HandlerFailures.QUARANTINE_TICKS;

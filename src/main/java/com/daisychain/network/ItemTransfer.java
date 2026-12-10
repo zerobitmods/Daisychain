@@ -361,8 +361,11 @@ final class ItemTransfer {
         if (resource.isEmpty()) {
             return false;
         }
-        try (Transaction trial = MoveBatch.MOVES.trial()) {
+        Transaction trial = MoveBatch.MOVES.trial();
+        try {
             return source.extract(slot, resource, 1, trial) > 0;
+        } finally {
+            MoveBatch.MOVES.closeTrial(trial); // step P55: also closes what the source left open
         }
     }
 
@@ -662,9 +665,19 @@ final class ItemTransfer {
             boolean kept = false;
             try {
                 try {
-                    in = Math.min(left, target.insert(s, resource, left, move));
+                    in = target.insert(s, resource, left, move);
                 } catch (RuntimeException e) {
                     HandlerFailures.destination(level, destination, "items", e); // step 185: rolled back
+                    return moved;
+                }
+                if (batch.leftOpen()) {
+                    // Step P55 (move by move): it left a transaction of its own open: rolled back, left alone a while.
+                    HandlerFailures.destination(level, destination, "items", HandlerFailures.leftOpen());
+                    return moved;
+                }
+                if (in > left) {
+                    // Step P55: says it took more than it was offered: rolled back, left alone a while.
+                    HandlerFailures.destination(level, destination, "items", HandlerFailures.tookMore(in, left));
                     return moved;
                 }
                 extractor.calls++;
@@ -677,6 +690,9 @@ final class ItemTransfer {
                 }
                 int out = source.extract(slot, resource, in, move);
                 extractor.calls++;
+                if (batch.leftOpen()) {
+                    throw HandlerFailures.sourceLeftOpen(); // step P55 (move by move): rolled back, the side's run ends
+                }
                 if (out != in) {
                     // Rolled back. Step P10: the offer is what the slot shows, so a source may give less than that
                     // (some storages hold part back): ask this slot again for exactly what it gave, once.
@@ -691,6 +707,11 @@ final class ItemTransfer {
                 }
                 commitThrew = batch.keep();
                 kept = true;
+                if (batch.leaked) {
+                    // Step P55: a handler (source or destination) left a transaction open, so this move was rolled
+                    // back. The side now goes move by move for a while, which names the block.
+                    return moved;
+                }
                 if (commitThrew) {
                     // The change is already applied: the items are in the destination. Leave it alone a while.
                     HandlerFailures.destination(level, destination, "items", batch.commitError);
