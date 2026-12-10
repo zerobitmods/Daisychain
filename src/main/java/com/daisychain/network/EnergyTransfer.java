@@ -407,6 +407,11 @@ final class EnergyTransfer {
                     return 0;
                 }
                 extractor.calls++;
+                if (TransactionLeaks.closeLeaks(move.depth())) {
+                    // Step P56: it left a transaction of its own open: rolled back (finally), left alone a while.
+                    HandlerFailures.destination(level, destination, "energy", HandlerFailures.leftOpen());
+                    return 0;
+                }
                 if (accepted > want) {
                     // Step P55: says it took more than it was offered: rolled back, left alone a while.
                     HandlerFailures.destination(level, destination, "energy", HandlerFailures.tookMore(accepted, want));
@@ -458,8 +463,8 @@ final class EnergyTransfer {
                     HandlerFailures.destination(level, destination, "energy", e); // step 185: rolled back
                     return 0;
                 }
-                if (batch.leftOpen()) {
-                    // Step P55 (move by move): it left a transaction of its own open: rolled back, left alone a while.
+                if (batch.destinationLeftOpen()) {
+                    // Step P56: it left a transaction of its own open: rolled back, left alone a while.
                     HandlerFailures.destination(level, destination, "energy", HandlerFailures.leftOpen());
                     return 0;
                 }
@@ -474,7 +479,7 @@ final class EnergyTransfer {
                 }
                 int extracted = source.extract(accepted, move);
                 extractor.calls++;
-                if (batch.leftOpen()) {
+                if (batch.sourceLeftOpen()) {
                     throw HandlerFailures.sourceLeftOpen(); // step P55 (move by move): rolled back, the side's run ends
                 }
                 if (extracted != accepted) {

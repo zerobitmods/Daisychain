@@ -670,8 +670,8 @@ final class ItemTransfer {
                     HandlerFailures.destination(level, destination, "items", e); // step 185: rolled back
                     return moved;
                 }
-                if (batch.leftOpen()) {
-                    // Step P55 (move by move): it left a transaction of its own open: rolled back, left alone a while.
+                if (batch.destinationLeftOpen()) {
+                    // Step P56: it left a transaction of its own open: rolled back, left alone a while.
                     HandlerFailures.destination(level, destination, "items", HandlerFailures.leftOpen());
                     return moved;
                 }
@@ -690,7 +690,7 @@ final class ItemTransfer {
                 }
                 int out = source.extract(slot, resource, in, move);
                 extractor.calls++;
-                if (batch.leftOpen()) {
+                if (batch.sourceLeftOpen()) {
                     throw HandlerFailures.sourceLeftOpen(); // step P55 (move by move): rolled back, the side's run ends
                 }
                 if (out != in) {

@@ -432,8 +432,8 @@ final class FluidTransfer {
                     HandlerFailures.destination(level, destination, "fluid", e); // step 185: rolled back
                     return 0;
                 }
-                if (batch.leftOpen()) {
-                    // Step P55 (move by move): it left a transaction of its own open: rolled back, left alone a while.
+                if (batch.destinationLeftOpen()) {
+                    // Step P56: it left a transaction of its own open: rolled back, left alone a while.
                     HandlerFailures.destination(level, destination, "fluid", HandlerFailures.leftOpen());
                     return 0;
                 }
@@ -448,7 +448,7 @@ final class FluidTransfer {
                 }
                 int drained = source.extract(resource, filled, move);
                 extractor.calls++;
-                if (batch.leftOpen()) {
+                if (batch.sourceLeftOpen()) {
                     throw HandlerFailures.sourceLeftOpen(); // step P55 (move by move): rolled back, the side's run ends
                 }
                 if (drained != filled) {

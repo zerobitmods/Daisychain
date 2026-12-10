@@ -20,7 +20,6 @@ import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Step P55: development game only. Destinations from a buggy mod, switched on per position by a test:
@@ -31,6 +30,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <li>over-reporting (sculk sensor: items, sculk catalyst: fluid, decorated pot: energy): stores what it is offered but reports taking more.
  * Before P55 the pipe clamped the answer and committed anyway.</li>
  * </ul>
+ * <li>leaky fluid destination (chiseled bookshelf), as the skull.</li>
+ * <li>one store with two faces (step P56): taken from at a command block, put into at a trial spawner, where it leaks
+ * like the skull. Before P56 the source then wrote its undo record under the leaked transaction, and the rollback
+ * left the moved items twice.</li>
+ * <li>a destination (vault) that, after each commit it was part of, opens a root transaction and never closes it.</li>
  * <li>leaky sources (beehive: items, calibrated sculk sensor: energy): give from their own stock inside a transaction
  * they open and never close, until a test stops the leak.</li>
  * Everything they store is journaled, so a rolled-back move leaves them as they were.
@@ -40,8 +44,6 @@ public final class LeakyHandlers {
     private static final Set<BlockPos> ON = ConcurrentHashMap.newKeySet();
     /** Skulls that take only 8 items per call (the rest of the stack goes on to the next destination). */
     private static final Set<BlockPos> PARTIAL = ConcurrentHashMap.newKeySet();
-    static final AtomicInteger LEAKS = new AtomicInteger();
-    static final AtomicInteger OVER_REPORTS = new AtomicInteger();
 
     private LeakyHandlers() {
     }
@@ -75,6 +77,14 @@ public final class LeakyHandlers {
                 (be, side) -> ON.contains(be.getBlockPos()) ? OVER_FLUID : null);
         event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.DECORATED_POT,
                 (be, side) -> ON.contains(be.getBlockPos()) ? OVER_ENERGY : null);
+        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.COMMAND_BLOCK,
+                (be, side) -> ON.contains(be.getBlockPos()) ? SHARED.takeFrom : null);
+        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.TRIAL_SPAWNER,
+                (be, side) -> ON.contains(be.getBlockPos()) ? SHARED.putInto : null);
+        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.VAULT,
+                (be, side) -> ON.contains(be.getBlockPos()) ? COMMIT_LEAKER : null);
+        event.registerBlockEntity(Capabilities.Fluid.BLOCK, BlockEntityType.CHISELED_BOOKSHELF,
+                (be, side) -> ON.contains(be.getBlockPos()) ? LEAKY_FLUID : null);
         event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.BEEHIVE,
                 (be, side) -> ON.contains(be.getBlockPos()) ? ITEM_SOURCE : null);
         event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.CALIBRATED_SCULK_SENSOR,
@@ -134,11 +144,13 @@ public final class LeakyHandlers {
     }
 
     /** One slot or tank that shows as empty and takes up to capacity each call. */
-    private static final class Store<T extends Resource> extends SnapshotJournal<Integer> implements ResourceHandler<T> {
+    static final class Store<T extends Resource> extends SnapshotJournal<Integer> implements ResourceHandler<T> {
+        /** Times its bug happened (server thread). */
+        int bugs;
         private final T empty;
         private final int capacity;
         private final boolean leaks;
-        private int held;
+        int held;
 
         Store(T empty, int capacity, boolean leaks) {
             this.empty = empty;
@@ -179,14 +191,14 @@ public final class LeakyHandlers {
             int taken = Math.min(amount, capacity);
             if (leaks) {
                 Transaction leaked = Transaction.open(transaction); // never closed: the bug
-                LEAKS.incrementAndGet();
+                bugs++;
                 updateSnapshots(leaked);
                 held += taken;
                 return taken;
             }
             updateSnapshots(transaction);
             held += taken;
-            OVER_REPORTS.incrementAndGet();
+            bugs++;
             return taken + 10; // the bug: says it took 10 more than it did
         }
 
@@ -206,14 +218,17 @@ public final class LeakyHandlers {
         }
     }
 
-    private static final Store<ItemResource> LEAKY_ITEMS = new Store<>(ItemResource.EMPTY, 64, true);
-    private static final Store<ItemResource> LEAKY_PARTIAL_ITEMS = new Store<>(ItemResource.EMPTY, 8, true);
-    private static final Store<ItemResource> OVER_ITEMS = new Store<>(ItemResource.EMPTY, 64, false);
-    private static final Store<FluidResource> OVER_FLUID = new Store<>(FluidResource.EMPTY, 1_000_000, false);
+    static final Store<ItemResource> LEAKY_ITEMS = new Store<>(ItemResource.EMPTY, 64, true);
+    static final Store<FluidResource> LEAKY_FLUID = new Store<>(FluidResource.EMPTY, 1_000_000, true);
+    static final Store<ItemResource> LEAKY_PARTIAL_ITEMS = new Store<>(ItemResource.EMPTY, 8, true);
+    static final Store<ItemResource> OVER_ITEMS = new Store<>(ItemResource.EMPTY, 64, false);
+    static final Store<FluidResource> OVER_FLUID = new Store<>(FluidResource.EMPTY, 1_000_000, false);
 
     /** Energy store that takes what it is offered inside a transaction it opens and never closes. */
-    private static final class LeakyEnergy extends SnapshotJournal<Long> implements EnergyHandler {
-        private long held;
+    static final class LeakyEnergy extends SnapshotJournal<Long> implements EnergyHandler {
+        /** Times its bug happened (server thread). */
+        int bugs;
+        long held;
 
         @Override
         public long getAmountAsLong() {
@@ -231,7 +246,7 @@ public final class LeakyHandlers {
                 return 0;
             }
             Transaction leaked = Transaction.open(transaction); // never closed: the bug
-            LEAKS.incrementAndGet();
+            bugs++;
             updateSnapshots(leaked);
             held += amount;
             return amount;
@@ -253,11 +268,13 @@ public final class LeakyHandlers {
         }
     }
 
-    private static final LeakyEnergy LEAKY_ENERGY = new LeakyEnergy();
+    static final LeakyEnergy LEAKY_ENERGY = new LeakyEnergy();
 
     /** Energy store that takes what it is offered but says it took 10 FE more. */
-    private static final class OverEnergy extends SnapshotJournal<Long> implements EnergyHandler {
-        private long held;
+    static final class OverEnergy extends SnapshotJournal<Long> implements EnergyHandler {
+        /** Times its bug happened (server thread). */
+        int bugs;
+        long held;
 
         @Override
         public long getAmountAsLong() {
@@ -276,7 +293,7 @@ public final class LeakyHandlers {
             }
             updateSnapshots(transaction);
             held += amount;
-            OVER_REPORTS.incrementAndGet();
+            bugs++;
             return amount + 10; // the bug
         }
 
@@ -296,10 +313,12 @@ public final class LeakyHandlers {
         }
     }
 
-    private static final OverEnergy OVER_ENERGY = new OverEnergy();
+    static final OverEnergy OVER_ENERGY = new OverEnergy();
 
     /** One slot of cobblestone that gives from its stock inside a transaction it opens and never closes (while leaking). */
-    private static final class ItemSource extends SnapshotJournal<Integer> implements ResourceHandler<ItemResource> {
+    static final class ItemSource extends SnapshotJournal<Integer> implements ResourceHandler<ItemResource> {
+        /** Times its bug happened (server thread). */
+        int bugs;
         private static ItemResource cobble; // made on first use: item components aren't bound when this class loads
         private int left;
         private boolean leaking;
@@ -342,7 +361,7 @@ public final class LeakyHandlers {
             int taken = Math.min(amount, left);
             if (leaking) {
                 Transaction leaked = Transaction.open(transaction); // never closed: the bug
-                LEAKS.incrementAndGet();
+                bugs++;
                 updateSnapshots(leaked);
             } else {
                 updateSnapshots(transaction);
@@ -351,7 +370,7 @@ public final class LeakyHandlers {
             return taken;
         }
 
-        private static ItemResource cobble() {
+        static ItemResource cobble() {
             if (cobble == null) {
                 cobble = ItemResource.of(Items.COBBLESTONE);
             }
@@ -370,7 +389,9 @@ public final class LeakyHandlers {
     }
 
     /** Energy that gives from its stock inside a transaction it opens and never closes (while leaking). */
-    private static final class EnergySource extends SnapshotJournal<Long> implements EnergyHandler {
+    static final class EnergySource extends SnapshotJournal<Long> implements EnergyHandler {
+        /** Times its bug happened (server thread). */
+        int bugs;
         private long left;
         private boolean leaking;
 
@@ -397,7 +418,7 @@ public final class LeakyHandlers {
             int taken = (int) Math.min(amount, left);
             if (leaking) {
                 Transaction leaked = Transaction.open(transaction); // never closed: the bug
-                LEAKS.incrementAndGet();
+                bugs++;
                 updateSnapshots(leaked);
             } else {
                 updateSnapshots(transaction);
@@ -417,6 +438,147 @@ public final class LeakyHandlers {
         }
     }
 
-    private static final ItemSource ITEM_SOURCE = new ItemSource();
-    private static final EnergySource ENERGY_SOURCE = new EnergySource();
+    static final ItemSource ITEM_SOURCE = new ItemSource();
+    static final EnergySource ENERGY_SOURCE = new EnergySource();
+
+    /** Step P56: one store of cobblestone behind two handlers: one only gives, the other only takes (and leaks). */
+    static final class SharedStore extends SnapshotJournal<Integer> {
+        int left;
+        int bugs;
+        final ResourceHandler<ItemResource> takeFrom = new Face(false);
+        final ResourceHandler<ItemResource> putInto = new Face(true);
+
+        @Override
+        protected Integer createSnapshot() {
+            return left;
+        }
+
+        @Override
+        protected void revertToSnapshot(Integer snapshot) {
+            left = snapshot;
+        }
+
+        private final class Face implements ResourceHandler<ItemResource> {
+            private final boolean in;
+
+            Face(boolean in) {
+                this.in = in;
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+
+            @Override
+            public ItemResource getResource(int index) {
+                return !in && left > 0 ? ItemSource.cobble() : ItemResource.EMPTY;
+            }
+
+            @Override
+            public long getAmountAsLong(int index) {
+                return in ? 0 : left;
+            }
+
+            @Override
+            public long getCapacityAsLong(int index, ItemResource resource) {
+                return 64;
+            }
+
+            @Override
+            public boolean isValid(int index, ItemResource resource) {
+                return true;
+            }
+
+            @Override
+            public int insert(int index, ItemResource resource, int amount, TransactionContext transaction) {
+                if (!in || index != 0 || !ItemSource.cobble().equals(resource) || amount <= 0) {
+                    return 0;
+                }
+                int taken = Math.min(amount, 64);
+                Transaction leaked = Transaction.open(transaction); // never closed: the bug
+                bugs++;
+                updateSnapshots(leaked);
+                left += taken;
+                return taken;
+            }
+
+            @Override
+            public int extract(int index, ItemResource resource, int amount, TransactionContext transaction) {
+                if (in || index != 0 || !ItemSource.cobble().equals(resource) || amount <= 0 || left <= 0) {
+                    return 0;
+                }
+                int taken = Math.min(amount, left);
+                updateSnapshots(transaction);
+                left -= taken;
+                return taken;
+            }
+        }
+    }
+
+    /** Step P56: takes any items; after each commit it was part of, opens a root transaction and never closes it. */
+    static final class CommitLeaker extends SnapshotJournal<Integer> implements ResourceHandler<ItemResource> {
+        int held;
+        int bugs;
+
+        @Override
+        public int size() {
+            return 1;
+        }
+
+        @Override
+        public ItemResource getResource(int index) {
+            return ItemResource.EMPTY;
+        }
+
+        @Override
+        public long getAmountAsLong(int index) {
+            return 0;
+        }
+
+        @Override
+        public long getCapacityAsLong(int index, ItemResource resource) {
+            return 64;
+        }
+
+        @Override
+        public boolean isValid(int index, ItemResource resource) {
+            return true;
+        }
+
+        @Override
+        public int insert(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            if (index != 0 || resource.isEmpty() || amount <= 0) {
+                return 0;
+            }
+            int taken = Math.min(amount, 64);
+            updateSnapshots(transaction);
+            held += taken;
+            return taken;
+        }
+
+        @Override
+        public int extract(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            return 0;
+        }
+
+        @Override
+        protected Integer createSnapshot() {
+            return held;
+        }
+
+        @Override
+        protected void revertToSnapshot(Integer snapshot) {
+            held = snapshot;
+        }
+
+        @Override
+        protected void onRootCommit(Integer originalState) {
+            Transaction.openRoot(); // never closed: the bug
+            bugs++;
+        }
+    }
+
+    static final SharedStore SHARED = new SharedStore();
+    static final CommitLeaker COMMIT_LEAKER = new CommitLeaker();
 }

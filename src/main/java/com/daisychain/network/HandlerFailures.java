@@ -72,6 +72,16 @@ final class HandlerFailures {
                 + " side): a block's handler left a transaction open, so what it did was undone", e);
     }
 
+    /**
+     * Step P56: a transaction was still open after this side's transfer (a block's commit callback, or a handler called
+     * outside a move, opened it and never closed it), or one was found open before a move. It was closed.
+     */
+    static void leftOverAfterTransfer(Extractor extractor, Direction side) {
+        warn("moving from the pipe at " + extractor.pos.toShortString() + " (" + side.getName()
+                + " side): a transaction a block opened was still open, so it was closed",
+                new IllegalStateException("transaction left open"));
+    }
+
     /** Step P55: a transaction was still open after the pipes' tick (a leak no transfer caught); it was closed. */
     static void leftOverAfterTick() {
         warn("moving things through pipes: a transaction was still open afterwards, so it was closed",

@@ -9,7 +9,28 @@ import net.neoforged.neoforge.transfer.transaction.TransactionContext;
  * fails (for every mod). These close what was left open, so the server keeps running.
  */
 public final class TransactionLeaks {
+    /** Step P56: transactions found still open after a transfer, closed by NetworkManager.finishBatch (for the tests). */
+    private static int afterTransfer;
+    /** Step P56: transactions the tick's backstop had to close: none should ever get that far (for the tests). */
+    private static int afterTick;
+
     private TransactionLeaks() {
+    }
+
+    public static int closedAfterTransfer() {
+        return afterTransfer;
+    }
+
+    public static int closedAfterTick() {
+        return afterTick;
+    }
+
+    static void countAfterTransfer() {
+        afterTransfer++;
+    }
+
+    static void countAfterTick() {
+        afterTick++;
     }
 
     /**

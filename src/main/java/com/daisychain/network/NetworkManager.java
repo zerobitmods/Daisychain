@@ -713,11 +713,14 @@ public final class NetworkManager {
         // Step P55: a backstop. Every transfer closes what a handler left open, but if a transaction is still open after
         // the pipes' tick (and wasn't before), it is closed here so the rest of the server tick isn't jammed.
         boolean clearBefore = Transaction.getLifecycle() == Transaction.Lifecycle.NONE;
+        MoveBatch.mayCloseStale = clearBefore; // step P56
         try {
             tickNetworks();
         } finally {
+            MoveBatch.mayCloseStale = false;
             if (clearBefore && Transaction.getLifecycle() != Transaction.Lifecycle.NONE) {
                 TransactionLeaks.closeLeaks(-1);
+                TransactionLeaks.countAfterTick();
                 HandlerFailures.leftOverAfterTick();
             }
         }
@@ -998,37 +1001,55 @@ public final class NetworkManager {
         extractor.busy = true; // step 109: a push into this pipe from inside this transfer is refused
         MoveBatch batch = MoveBatch.MOVES;
         batch.off = extractor.batchOffUntil > level.getGameTime(); // step P10: after a batch commit threw
+        batch.undoneWhole = false;
+        int moved = 0;
         try {
             LagProbe probe = lagProbe;
             if (probe == null) {
-                return transferNow(extractor, direction, resource, tier, data, maxSlots, maxCalls);
+                moved = transferNow(extractor, direction, resource, tier, data, maxSlots, maxCalls);
+            } else {
+                // Step 116: /daisychain lag is running: time and count this transfer for its pull side.
+                long start = System.nanoTime();
+                moved = transferNow(extractor, direction, resource, tier, data, maxSlots, maxCalls);
+                // Step P38: the batch commit (chests marking themselves changed, cauldrons sending block updates) is part
+                // of this side's cost, so it is timed too. The finish in finally then has nothing left to do.
+                finishBatch(batch, extractor, direction);
+                probe.transferDone(extractor, direction.get3DDataValue(), resource, System.nanoTime() - start,
+                        extractor.calls, batch.undoneWhole ? 0 : moved);
             }
-            // Step 116: /daisychain lag is running: time and count this transfer for its pull side.
-            long start = System.nanoTime();
-            int moved = transferNow(extractor, direction, resource, tier, data, maxSlots, maxCalls);
-            // Step P38: the batch commit (chests marking themselves changed, cauldrons sending block updates) is part
-            // of this side's cost, so it is timed too. The finish in finally then has nothing left to do.
-            finishBatch(batch, extractor, direction);
-            probe.transferDone(extractor, direction.get3DDataValue(), resource, System.nanoTime() - start,
-                    extractor.calls, moved);
-            return moved;
         } catch (RuntimeException e) {
             // Step 185: a handler threw where the transfer couldn't catch it itself (the source, most likely; nothing
             // had been taken out then). This side's run ends; the server tick goes on.
             if (!batch.leakPending()) { // step P55: a leak is reported by finishBatch instead
                 HandlerFailures.side(extractor, direction, e);
             }
-            return 0;
+            moved = 0;
         } finally {
             // Step P10: the moves of this transfer become final here (a move a throw left open is rolled back).
-            finishBatch(batch, extractor, direction);
-            extractor.busy = false;
+            try {
+                finishBatch(batch, extractor, direction);
+            } finally {
+                extractor.busy = false; // step P56: even if finishing threw
+            }
         }
+        // Step P56: a batch rolled back whole for a leak moved nothing, whatever the moves counted.
+        return batch.undoneWhole ? 0 : moved;
     }
 
     /** Step P10: commits the transfer's batch of moves. Safe to call twice (the second call finds nothing open). */
     private void finishBatch(MoveBatch batch, Extractor extractor, Direction direction) {
         RuntimeException commitError = batch.finish();
+        if (MoveBatch.mayCloseStale && (batch.staleClosed
+                || Transaction.getLifecycle() != Transaction.Lifecycle.NONE)) {
+            // Step P56: one thread-local read per transfer. A transaction is still open after this transfer (a block's
+            // commit callback, or a handler called outside a move, opened it and never closed it), or one was found
+            // open before a move: closed, so the next transfer isn't jammed; this side goes move by move a while.
+            batch.staleClosed = false;
+            TransactionLeaks.closeLeaks(-1);
+            TransactionLeaks.countAfterTransfer();
+            extractor.batchOffUntil = level.getGameTime() + HandlerFailures.QUARANTINE_TICKS;
+            HandlerFailures.leftOverAfterTransfer(extractor, direction);
+        }
         if (commitError instanceof MoveBatch.Leaked) {
             // Step P55: rolled back whole; the side commits move by move for a while, which names the block.
             extractor.batchOffUntil = level.getGameTime() + HandlerFailures.QUARANTINE_TICKS;
