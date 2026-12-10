@@ -55,7 +55,7 @@ final class EnergyTransfer {
         if (source == null) {
             return 0;
         }
-        setUpRoutes(extractor);
+        setUpRoutes(level, extractor);
         int limit = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
         int stored = -1;
         if (keep > 0) {
@@ -159,18 +159,36 @@ final class EnergyTransfer {
         return result;
     }
 
+    /**
+     * Step P53: route caps for every (side's best tier, route tier) pair, worked out at most once per game tick from the
+     * config (a config change applies from the next tick). Server thread only.
+     */
+    private static final int[][] ROUTE_CAPS = new int[6][6];
+    private static long routeCapsTick = Long.MIN_VALUE;
+
     /** Step 84: each destination gets at most what the route to it carries in this transfer (energy pipes only). */
-    private static void setUpRoutes(Extractor extractor) {
+    private static void setUpRoutes(ServerLevel level, Extractor extractor) {
         if (extractor.kind != PipeKind.ENERGY) {
             return;
         }
-        // Routes slower to refill than this side's interval carry proportionally less (all equal with the default
-        // config).
-        int sideInterval = UpgradeSpeeds.energyInterval(extractor.bestRouteTier);
-        for (int t = 0; t < extractor.tierCap.length; t++) {
-            long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval / Math.max(1, UpgradeSpeeds.energyInterval(t));
-            extractor.tierCap[t] = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, cap));
+        long now = level.getGameTime();
+        if (now != routeCapsTick) {
+            routeCapsTick = now;
+            // Routes slower to refill than this side's interval carry proportionally less (all equal with the default
+            // config).
+            for (int best = 0; best < ROUTE_CAPS.length; best++) {
+                int sideInterval = UpgradeSpeeds.energyInterval(best);
+                int[] row = ROUTE_CAPS[best];
+                for (int t = 0; t < row.length; t++) {
+                    long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval
+                            / Math.max(1, UpgradeSpeeds.energyInterval(t));
+                    row[t] = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, cap));
+                }
+            }
         }
+        int best = extractor.bestRouteTier;
+        System.arraycopy(ROUTE_CAPS[best >= 0 && best < ROUTE_CAPS.length ? best : 0], 0, extractor.tierCap, 0,
+                extractor.tierCap.length);
         java.util.Arrays.fill(extractor.routeSent, 0);
     }
 
@@ -189,7 +207,7 @@ final class EnergyTransfer {
         if (destinations.isEmpty() || amount <= 0) {
             return 0;
         }
-        setUpRoutes(extractor);
+        setUpRoutes(level, extractor);
         BlockPos sourcePos = extractor.pos.relative(side);
         PushSource source = extractor.pushSource;
         source.offer(amount);
