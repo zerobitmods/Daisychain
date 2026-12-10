@@ -362,11 +362,13 @@ final class ItemTransfer {
             return false;
         }
         Transaction trial = MoveBatch.MOVES.trial();
+        boolean gives;
         try {
-            return source.extract(slot, resource, 1, trial) > 0;
+            gives = source.extract(slot, resource, 1, trial) > 0;
         } finally {
             MoveBatch.MOVES.closeTrial(trial); // step P55: also closes what the source left open
         }
+        return gives && !MoveBatch.MOVES.sourceLeaked; // step P58
     }
 
     /** Keeps the counted total right after items really left the source. */
@@ -671,8 +673,8 @@ final class ItemTransfer {
                     return moved;
                 }
                 if (batch.destinationLeftOpen()) {
-                    // Step P56: it left a transaction of its own open: rolled back, left alone a while.
-                    HandlerFailures.destination(level, destination, "items", HandlerFailures.leftOpen());
+                    // Step P56: it left a transaction of its own open: rolled back, left alone (step P58: an hour).
+                    HandlerFailures.destinationLeaked(level, destination, "items");
                     return moved;
                 }
                 if (in > left) {

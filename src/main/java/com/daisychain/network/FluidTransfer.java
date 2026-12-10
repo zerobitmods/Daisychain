@@ -433,8 +433,8 @@ final class FluidTransfer {
                     return 0;
                 }
                 if (batch.destinationLeftOpen()) {
-                    // Step P56: it left a transaction of its own open: rolled back, left alone a while.
-                    HandlerFailures.destination(level, destination, "fluid", HandlerFailures.leftOpen());
+                    // Step P56: it left a transaction of its own open: rolled back, left alone (step P58: an hour).
+                    HandlerFailures.destinationLeaked(level, destination, "fluid");
                     return 0;
                 }
                 if (filled > want) {

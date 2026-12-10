@@ -30,6 +30,17 @@ public final class TransactionLeaks {
         return undoneBatches;
     }
 
+    /** Step P58: destination leaks caught in a move nested in a batch, for the tests. */
+    private static int nestedDestinationLeaks;
+
+    public static int nestedDestinationLeaks() {
+        return nestedDestinationLeaks;
+    }
+
+    static void countNestedDestinationLeak() {
+        nestedDestinationLeaks++;
+    }
+
     static void countBeforeMove() {
         beforeMove++;
     }

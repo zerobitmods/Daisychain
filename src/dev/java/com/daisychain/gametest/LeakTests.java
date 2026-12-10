@@ -4,6 +4,7 @@ import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.command.StressTestEnergy;
+import com.daisychain.network.NetworkManager;
 import com.daisychain.network.TransactionLeaks;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
@@ -125,17 +126,15 @@ public final class LeakTests {
     /** The same for energy: the shrieker keeps nothing, the lectern is fed, nothing is left open. */
     @GameTest(template = EMPTY, timeoutTicks = 200)
     public static void leakyEnergyDestinationNeverJams(GameTestHelper helper) {
-        int leaksBefore = LeakyHandlers.LEAKY_ENERGY.bugs;
-        long heldBefore = LeakyHandlers.leakyEnergyHeld();
+        LeakyHandlers.LeakyEnergy shrieker = LeakyHandlers.leakyEnergy(helper.absolutePos(BAD));
         helper.setBlock(SOURCE, Blocks.DAYLIGHT_DETECTOR.defaultBlockState()); // endless dev source
         helper.setBlock(NORMAL, Blocks.LECTERN.defaultBlockState()); // counting dev sink
         line(helper, ModBlocks.energyPipes()[0], Blocks.SCULK_SHRIEKER);
         long[] fedAtLeak = {-1};
         helper.onEachTick(() -> assertNoOpenTransaction(helper));
         helper.succeedWhen(() -> {
-            helper.assertTrue(LeakyHandlers.LEAKY_ENERGY.bugs > leaksBefore, "The leaky destination was never tried");
-            helper.assertTrue(LeakyHandlers.leakyEnergyHeld() == heldBefore, "The shrieker kept "
-                    + (LeakyHandlers.leakyEnergyHeld() - heldBefore) + " FE");
+            helper.assertTrue(shrieker.bugs > 0, "The leaky destination was never tried");
+            helper.assertTrue(shrieker.held == 0, "The shrieker kept " + shrieker.held + " FE");
             long fed = StressTestEnergy.received(helper.getLevel().getBlockEntity(helper.absolutePos(NORMAL)));
             if (fedAtLeak[0] < 0) {
                 fedAtLeak[0] = fed;
@@ -152,19 +151,18 @@ public final class LeakTests {
      */
     @GameTest(template = EMPTY, timeoutTicks = 60)
     public static void leakyEnergyDestinationOfAPushNeverJams(GameTestHelper helper) {
-        int leaksBefore = LeakyHandlers.LEAKY_ENERGY.bugs;
-        long heldBefore = LeakyHandlers.leakyEnergyHeld();
+        LeakyHandlers.LeakyEnergy shrieker = LeakyHandlers.leakyEnergy(helper.absolutePos(BAD));
         helper.setBlock(SOURCE, Blocks.STONE.defaultBlockState()); // pushes only, no pulls
         line(helper, ModBlocks.energyPipes()[0], Blocks.SCULK_SHRIEKER);
         helper.runAfterDelay(10, () -> {
             EnergyHandler input = helper.getLevel().getCapability(Capabilities.Energy.BLOCK,
                     helper.absolutePos(new BlockPos(2, 1, 2)), Direction.WEST);
             helper.assertTrue(input != null, "Setup: the pull side offers no energy input");
-            int bugsAtStart = LeakyHandlers.LEAKY_ENERGY.bugs; // step P57: read here, nothing else runs meanwhile
+            int bugsAtStart = shrieker.bugs; // step P57: read here, nothing else runs meanwhile
             int bugsAfterFirst = -1;
             for (int push = 0; push < 2; push++) {
                 if (push == 1) {
-                    bugsAfterFirst = LeakyHandlers.LEAKY_ENERGY.bugs;
+                    bugsAfterFirst = shrieker.bugs;
                 }
                 int took;
                 try (Transaction transaction = Transaction.openRoot()) {
@@ -176,104 +174,269 @@ public final class LeakTests {
             }
             helper.assertTrue(bugsAfterFirst > bugsAtStart, "The first push never reached the shrieker");
             // Step P56: nothing else runs during this lambda, so the shrieker's own count tells: it was left alone.
-            helper.assertTrue(LeakyHandlers.LEAKY_ENERGY.bugs == bugsAfterFirst,
+            helper.assertTrue(shrieker.bugs == bugsAfterFirst,
                     "The shrieker was asked again on the second push (it should be left alone a while)");
-            helper.assertTrue(LeakyHandlers.LEAKY_ENERGY.bugs > leaksBefore, "The leaky destination was never tried");
-            helper.assertTrue(LeakyHandlers.leakyEnergyHeld() == heldBefore, "The shrieker kept "
-                    + (LeakyHandlers.leakyEnergyHeld() - heldBefore) + " FE");
+            helper.assertTrue(shrieker.held == 0, "The shrieker kept " + shrieker.held + " FE");
             LeakyHandlers.off(helper.absolutePos(BAD));
             helper.succeed();
         });
     }
 
     /**
-     * The same skull, taking only 8 items per call, so the rest of the stack goes on to the normal chest in the same
-     * transfer (before P56 the pipe then opened its next move while the skull's transaction was still open; since P56
-     * the leak is closed right after the skull's insert). Nothing may be lost or left open; the chest gets all 64.
+     * An item source (beehive) that gives inside a transaction it never closes. Nothing may be taken from it or left
+     * open; the side pulling from it stops for a long while (step P58), and the destination isn't blamed: a clean chest
+     * beside the last pipe keeps filling the normal chest.
      */
     @GameTest(template = EMPTY, timeoutTicks = 200)
-    public static void partlyTakingLeakyDestinationNeverJams(GameTestHelper helper) {
-        int leaksBefore = LeakyHandlers.LEAKY_PARTIAL_ITEMS.bugs;
-        int heldBefore = LeakyHandlers.leakyPartialItemsHeld();
-        LeakyHandlers.partial(helper.absolutePos(BAD));
-        chestWithCobble(helper, SOURCE);
-        helper.setBlock(NORMAL, Blocks.CHEST.defaultBlockState());
-        line(helper, ModBlocks.ITEM_PIPE.get(), Blocks.SKELETON_SKULL);
-        helper.onEachTick(() -> {
-            assertNoOpenTransaction(helper);
-            int total = count(helper, SOURCE) + count(helper, NORMAL) + LeakyHandlers.leakyPartialItemsHeld() - heldBefore;
-            if (total != 64) {
-                helper.fail("Cobblestone in the chests and the skull: " + total + " (should be 64)");
-            }
-        });
-        helper.succeedWhen(() -> {
-            helper.assertTrue(LeakyHandlers.LEAKY_PARTIAL_ITEMS.bugs > leaksBefore, "The leaky destination was never tried");
-            helper.assertTrue(LeakyHandlers.leakyPartialItemsHeld() == heldBefore, "The skull kept "
-                    + (LeakyHandlers.leakyPartialItemsHeld() - heldBefore) + " items");
-            helper.assertTrue(count(helper, NORMAL) == 64, "The normal chest has " + count(helper, NORMAL));
-            LeakyHandlers.off(helper.absolutePos(BAD));
-        });
-    }
-
-    /**
-     * An item source (beehive) that gives inside a transaction it never closes. Nothing may move or be left open while
-     * it leaks; the destination must not be blamed for it: once the leak stops (tick 60), items reach the normal chest
-     * well before a destination's 200-tick hold would have ended.
-     */
-    @GameTest(template = EMPTY, timeoutTicks = 200)
-    public static void leakyItemSourceNeverJamsOrBlamesTheDestination(GameTestHelper helper) {
-        int leaksBefore = LeakyHandlers.ITEM_SOURCE.bugs;
+    public static void leakyItemSourceIsHeldOffAndNeverBlamesTheDestination(GameTestHelper helper) {
+        int bugsBefore = LeakyHandlers.ITEM_SOURCE.bugs;
         LeakyHandlers.resetItemSource();
         LeakyHandlers.on(helper.absolutePos(SOURCE));
         helper.setBlock(SOURCE, Blocks.BEEHIVE.defaultBlockState());
+        chestWithCobble(helper, CLEAN);
         helper.setBlock(NORMAL, Blocks.CHEST.defaultBlockState());
         line(helper, ModBlocks.ITEM_PIPE.get(), null);
+        pullAlsoFromClean(helper);
         helper.onEachTick(() -> {
             assertNoOpenTransaction(helper);
-            int total = LeakyHandlers.itemSourceLeft() + count(helper, NORMAL);
+            if (LeakyHandlers.itemSourceLeft() != 64) {
+                helper.fail("The leaky source has " + LeakyHandlers.itemSourceLeft() + " (should keep 64)");
+            }
+            int total = count(helper, CLEAN) + count(helper, NORMAL);
             if (total != 64) {
-                helper.fail("Cobblestone in the source and the chest: " + total + " (should be 64)");
+                helper.fail("Cobblestone in the clean and the normal chest: " + total + " (should be 64)");
             }
         });
-        helper.runAfterDelay(60, () -> {
-            helper.assertTrue(LeakyHandlers.ITEM_SOURCE.bugs > leaksBefore, "The leaky source was never tried");
-            helper.assertTrue(count(helper, NORMAL) == 0, "Items moved from a leaking source: " + count(helper, NORMAL));
-            LeakyHandlers.stopItemSourceLeak();
-        });
         helper.succeedWhen(() -> {
-            helper.assertTrue(count(helper, NORMAL) > 0, "Nothing reached the chest after the leak stopped");
+            int bugs = LeakyHandlers.ITEM_SOURCE.bugs - bugsBefore;
+            helper.assertTrue(bugs > 0, "The leaky source was never tried");
+            helper.assertTrue(bugs <= 2, "The leaky source was asked " + bugs + " times (it should be left alone)");
+            helper.assertTrue(count(helper, NORMAL) == 64, "The normal chest has " + count(helper, NORMAL));
             LeakyHandlers.off(helper.absolutePos(SOURCE));
         });
     }
 
     /**
      * The same for energy (calibrated sculk sensor), with two lecterns, so the pipe also asks the source with a take it
-     * rolls back (the trial) before splitting.
+     * rolls back (the trial) before splitting; an endless source beside the last pipe keeps feeding them.
      */
     @GameTest(template = EMPTY, timeoutTicks = 200)
-    public static void leakyEnergySourceNeverJamsOrBlamesTheDestination(GameTestHelper helper) {
+    public static void leakyEnergySourceIsHeldOffAndNeverBlamesTheDestination(GameTestHelper helper) {
         long stock = 10_000_000L;
         LeakyHandlers.EnergySource source = LeakyHandlers.energySource(helper.absolutePos(SOURCE), stock, true);
         helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
+        LeakyHandlers.energySource(helper.absolutePos(CLEAN), stock, false); // a clean one, same kind of block
+        helper.setBlock(CLEAN, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
         helper.setBlock(NORMAL, Blocks.LECTERN.defaultBlockState());
         helper.setBlock(BAD, Blocks.LECTERN.defaultBlockState());
         line(helper, ModBlocks.energyPipes()[0], null);
-        long[] before = {fed(helper)};
+        pullAlsoFromClean(helper);
+        long[] fedAt = {-1};
         helper.onEachTick(() -> {
             assertNoOpenTransaction(helper);
-            long total = source.left + fed(helper) - before[0];
-            if (total != stock) {
-                helper.fail("FE in the source and the lecterns: " + total + " (should be " + stock + ")");
+            if (source.left != stock) {
+                helper.fail("The leaky source has " + source.left + " FE (should keep " + stock + ")");
             }
         });
-        helper.runAfterDelay(60, () -> {
+        helper.runAfterDelay(40, () -> fedAt[0] = fed(helper));
+        helper.succeedWhen(() -> {
             helper.assertTrue(source.bugs > 0, "The leaky source was never tried");
-            helper.assertTrue(fed(helper) == before[0], "FE moved from a leaking source: " + (fed(helper) - before[0]));
-            source.leaking = false;
+            helper.assertTrue(source.bugs <= 3, "The leaky source was asked " + source.bugs + " times (it should be "
+                    + "left alone)");
+            helper.assertTrue(fedAt[0] >= 0 && fed(helper) > fedAt[0], "The lecterns stopped getting FE");
+        });
+    }
+
+    /**
+     * Step P58: a leaking source holds its pull side off for an hour, but only while that block is there: replaced by a
+     * working one, the side runs again at once.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void replacedLeakySourceIsPulledFromAgain(GameTestHelper helper) {
+        LeakyHandlers.EnergySource source = LeakyHandlers.energySource(helper.absolutePos(SOURCE), 10_000_000L, true);
+        helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.LECTERN.defaultBlockState()); // counting dev sink
+        line(helper, ModBlocks.energyPipes()[0], null);
+        long[] replacedAt = {-1};
+        helper.onEachTick(() -> {
+            assertNoOpenTransaction(helper);
+            if (replacedAt[0] < 0 && source.bugs > 0) {
+                replacedAt[0] = helper.getTick();
+                helper.setBlock(SOURCE, Blocks.DAYLIGHT_DETECTOR.defaultBlockState()); // endless dev source
+            }
         });
         helper.succeedWhen(() -> {
-            helper.assertTrue(fed(helper) > before[0], "No FE reached the lecterns after the leak stopped");
+            helper.assertTrue(replacedAt[0] >= 0, "The leaky source was never tried");
+            helper.assertTrue(StressTestEnergy.received(helper.getLevel().getBlockEntity(helper.absolutePos(NORMAL))) > 0,
+                    "The lectern got nothing from the new source");
         });
+    }
+
+    /**
+     * Step P58 (fourth review): a held source stays held while it is the same block, whatever signals a change: its
+     * capability invalidated (a mod reconfiguring it) or a block update next to the pipe.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void heldSourceStaysHeldWhileItIsTheSameBlock(GameTestHelper helper) {
+        LeakyHandlers.EnergySource source = LeakyHandlers.energySource(helper.absolutePos(SOURCE), 10_000_000L, true);
+        helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.LECTERN.defaultBlockState());
+        line(helper, ModBlocks.energyPipes()[0], null);
+        long[] heldAt = {-1};
+        int[] bugsHeld = {-1};
+        helper.onEachTick(() -> {
+            assertNoOpenTransaction(helper);
+            long tick = helper.getTick();
+            if (heldAt[0] < 0 && source.bugs > 0) {
+                heldAt[0] = tick;
+            }
+            if (heldAt[0] < 0 || tick < heldAt[0] + 5) {
+                return;
+            }
+            if (bugsHeld[0] < 0) {
+                bugsHeld[0] = source.bugs; // its first transfer is over
+            } else if (source.bugs > bugsHeld[0]) {
+                helper.fail("The leaky source was asked again after a change that didn't replace it");
+            }
+            if (tick % 10 == 0) {
+                helper.getLevel().invalidateCapabilities(helper.absolutePos(SOURCE));
+                helper.getLevel().updateNeighborsAt(helper.absolutePos(SOURCE), Blocks.CALIBRATED_SCULK_SENSOR);
+            }
+        });
+        helper.succeedWhen(() -> helper.assertTrue(heldAt[0] >= 0 && helper.getTick() >= heldAt[0] + 100,
+                "Waiting"));
+    }
+
+    /**
+     * Step P58 (re-check): a held source whose capability was invalidated once (same block) is still noticed when it is
+     * later replaced without a block update (a mod's setBlock without neighbour updates).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void heldSourceReplacedWithoutABlockUpdateIsPulledFromAgain(GameTestHelper helper) {
+        LeakyHandlers.EnergySource source = LeakyHandlers.energySource(helper.absolutePos(SOURCE), 10_000_000L, true);
+        helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.LECTERN.defaultBlockState());
+        line(helper, ModBlocks.energyPipes()[0], null);
+        long[] heldAt = {-1};
+        helper.onEachTick(() -> {
+            assertNoOpenTransaction(helper);
+            long tick = helper.getTick();
+            if (heldAt[0] < 0 && source.bugs > 0) {
+                heldAt[0] = tick;
+            }
+            if (heldAt[0] >= 0 && tick == heldAt[0] + 5) {
+                helper.getLevel().invalidateCapabilities(helper.absolutePos(SOURCE)); // same block: stays held
+            }
+            // Replaced by a working source of the same kind without telling the neighbours (a daylight detector would
+            // send its own block update when its output changes).
+            int quiet = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+            if (heldAt[0] >= 0 && tick == heldAt[0] + 15) {
+                helper.getLevel().setBlock(helper.absolutePos(SOURCE), Blocks.AIR.defaultBlockState(), quiet);
+            }
+            if (heldAt[0] >= 0 && tick == heldAt[0] + 16) {
+                LeakyHandlers.energySource(helper.absolutePos(SOURCE), 10_000_000L, false);
+                helper.getLevel().setBlock(helper.absolutePos(SOURCE), Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState(),
+                        quiet);
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(heldAt[0] >= 0, "The leaky source was never tried");
+            helper.assertTrue(StressTestEnergy.received(helper.getLevel().getBlockEntity(helper.absolutePos(NORMAL))) > 0,
+                    "The lectern got nothing from the new source");
+        });
+    }
+
+    /** Step P58 (fourth review): a held destination stays held when its network is rebuilt (a pipe placed). */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void heldDestinationStaysHeldAfterARebuild(GameTestHelper helper) {
+        LeakyHandlers.LeakyEnergy shrieker = LeakyHandlers.leakyEnergy(helper.absolutePos(BAD));
+        helper.setBlock(SOURCE, Blocks.DAYLIGHT_DETECTOR.defaultBlockState()); // endless dev source
+        helper.setBlock(NORMAL, Blocks.LECTERN.defaultBlockState());
+        line(helper, ModBlocks.energyPipes()[0], Blocks.SCULK_SHRIEKER);
+        long[] heldAt = {-1};
+        int[] bugsHeld = {-1};
+        long[] fedAtRebuild = {-1};
+        helper.onEachTick(() -> {
+            assertNoOpenTransaction(helper);
+            long tick = helper.getTick();
+            if (heldAt[0] < 0 && shrieker.bugs > 0) {
+                heldAt[0] = tick;
+            }
+            if (heldAt[0] < 0 || tick < heldAt[0] + 5) {
+                return;
+            }
+            if (bugsHeld[0] < 0) {
+                bugsHeld[0] = shrieker.bugs;
+                BlockPos extra = new BlockPos(2, 1, 1);
+                helper.setBlock(extra, ModBlocks.energyPipes()[0].defaultBlockState());
+                BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(extra));
+                BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(2, 1, 2)));
+                fedAtRebuild[0] = StressTestEnergy.received(helper.getLevel().getBlockEntity(helper.absolutePos(NORMAL)));
+            } else if (shrieker.bugs > bugsHeld[0]) {
+                helper.fail("The leaky destination was asked again after its network was rebuilt");
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(heldAt[0] >= 0 && helper.getTick() >= heldAt[0] + 100, "Waiting");
+            helper.assertTrue(StressTestEnergy.received(helper.getLevel().getBlockEntity(helper.absolutePos(NORMAL)))
+                    > fedAtRebuild[0], "The lectern got nothing after the rebuild");
+            LeakyHandlers.off(helper.absolutePos(BAD));
+        });
+    }
+
+    /**
+     * Step P58 (fourth review): a universal pipe pulling items, fluids and energy from one block stops asking it for
+     * the rest as soon as it leaks giving items.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void universalPipeAsksALeakingSourceNothingMore(GameTestHelper helper) {
+        LeakyHandlers.ItemSource items = LeakyHandlers.itemSource(helper.absolutePos(SOURCE), 64, true);
+        LeakyHandlers.EnergySource energy = LeakyHandlers.energySource(helper.absolutePos(SOURCE), 10_000_000L, false);
+        helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.CHEST.defaultBlockState());
+        helper.setBlock(BAD, Blocks.LECTERN.defaultBlockState());
+        line(helper, ModBlocks.UNIVERSAL_PIPE.get(), null);
+        helper.onEachTick(() -> {
+            assertNoOpenTransaction(helper);
+            if (energy.asks > 0) {
+                helper.fail("The leaking block was asked for energy " + energy.asks + " times");
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(items.bugs > 0, "The leaky items were never tried");
+            helper.assertTrue(helper.getTick() >= 100, "Waiting");
+        });
+    }
+
+    /** Step P58: the same for a leaking destination: replaced by a working one, it is filled again at once. */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void replacedLeakyDestinationIsFilledAgain(GameTestHelper helper) {
+        LeakyHandlers.LeakyEnergy shrieker = LeakyHandlers.leakyEnergy(helper.absolutePos(BAD));
+        helper.setBlock(SOURCE, Blocks.DAYLIGHT_DETECTOR.defaultBlockState()); // endless dev source
+        line(helper, ModBlocks.energyPipes()[0], Blocks.SCULK_SHRIEKER);
+        long[] replacedAt = {-1};
+        helper.onEachTick(() -> {
+            assertNoOpenTransaction(helper);
+            if (replacedAt[0] < 0 && shrieker.bugs > 0) {
+                replacedAt[0] = helper.getTick();
+                helper.setBlock(BAD, Blocks.LECTERN.defaultBlockState()); // counting dev sink
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(replacedAt[0] >= 0, "The leaky destination was never tried");
+            helper.assertTrue(StressTestEnergy.received(helper.getLevel().getBlockEntity(helper.absolutePos(BAD))) > 0,
+                    "The lectern that replaced the leaky block got nothing");
+            LeakyHandlers.off(helper.absolutePos(BAD));
+        });
+    }
+
+    /** Step P58: a clean source north of the last pipe, a second pull side on the same network. */
+    private static final BlockPos CLEAN = new BlockPos(4, 1, 1);
+
+    private static void pullAlsoFromClean(GameTestHelper helper) {
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(4, 1, 2)));
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(new BlockPos(4, 1, 2)),
+                1 << Direction.NORTH.get3DDataValue());
     }
 
     private static long fed(GameTestHelper helper) {
@@ -306,11 +469,12 @@ public final class LeakTests {
     }
 
     /**
-     * Step P57: the same store, but a hopper beside the first pipe (nearer) takes 8 first, so the leaky face is tried in a
-     * move nested in the batch. The store, the hopper and the chest always hold 64 between them.
+     * Step P57: the same store, but a hopper beside the first pipe (nearer) takes 3 of the 8 first (step P58: was 8,
+     * which never left a remainder), so the leaky face is tried in a move nested in the batch. The store, the hopper and the chest always hold 64 between them.
      */
     @GameTest(template = EMPTY, timeoutTicks = 200)
     public static void nestedLeakIntoSharedStoreNeverDuplicates(GameTestHelper helper) {
+        int nestedBefore = TransactionLeaks.nestedDestinationLeaks();
         LeakyHandlers.SharedStore store = LeakyHandlers.sharedStore(helper.absolutePos(SOURCE), helper.absolutePos(BAD), 64);
         BlockPos hopper = new BlockPos(2, 1, 3);
         helper.setBlock(SOURCE, Blocks.COMMAND_BLOCK.defaultBlockState());
@@ -319,21 +483,23 @@ public final class LeakTests {
             for (int i = 0; i < 4; i++) {
                 box.setItem(i, new ItemStack(Items.STONE, 64));
             }
-            box.setItem(4, new ItemStack(Items.COBBLESTONE, 56)); // room for 8
+            box.setItem(4, new ItemStack(Items.COBBLESTONE, 61)); // room for 3 of the 8 a transfer offers
         }
         helper.setBlock(NORMAL, Blocks.CHEST.defaultBlockState());
         line(helper, ModBlocks.ITEM_PIPE.get(), Blocks.TRIAL_SPAWNER);
         helper.onEachTick(() -> {
             assertNoOpenTransaction(helper);
-            int total = store.left + cobble(helper, hopper) - 56 + cobble(helper, NORMAL);
+            int total = store.left + cobble(helper, hopper) - 61 + cobble(helper, NORMAL);
             if (total != 64) {
                 helper.fail("Cobblestone in the store, the hopper and the chest: " + total + " (should be 64)");
             }
         });
         helper.succeedWhen(() -> {
             helper.assertTrue(store.bugs > 0, "The leaky face was never tried");
+            helper.assertTrue(TransactionLeaks.nestedDestinationLeaks() > nestedBefore,
+                    "The leaky face was never tried in a move nested in the batch");
             helper.assertTrue(cobble(helper, hopper) == 64, "The hopper has " + cobble(helper, hopper) + " cobblestone");
-            helper.assertTrue(cobble(helper, NORMAL) == 56, "The normal chest has " + cobble(helper, NORMAL));
+            helper.assertTrue(cobble(helper, NORMAL) == 61, "The normal chest has " + cobble(helper, NORMAL));
         });
     }
 
@@ -349,7 +515,6 @@ public final class LeakTests {
         LeakyHandlers.EnergySource source = LeakyHandlers.energySource(helper.absolutePos(SOURCE), stock, false);
         LeakyHandlers.GetterLeaker leaker = LeakyHandlers.getterLeaker(helper.absolutePos(NORMAL));
         int beforeMoveBefore = TransactionLeaks.closedBeforeMove();
-        int undoneBefore = TransactionLeaks.undoneBatches();
         helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
         helper.setBlock(NORMAL, Blocks.ENDER_CHEST.defaultBlockState()); // farther: read after the lectern's move
         line(helper, ModBlocks.energyPipes()[0], Blocks.LECTERN);
@@ -372,12 +537,50 @@ public final class LeakTests {
         });
         helper.succeedWhen(() -> {
             helper.assertTrue(leaker.bugs > 0, "The leaky getter was never read");
-            helper.assertTrue(TransactionLeaks.undoneBatches() > undoneBefore, "No batch was rolled back whole");
+            helper.assertTrue(NetworkManager.get(helper.getLevel()).undoneBatches(helper.absolutePos(new BlockPos(2, 1, 2))) > 0,
+                    "This pipe's batch was never rolled back whole");
             helper.assertTrue(TransactionLeaks.closedBeforeMove() > beforeMoveBefore,
                     "No leaked root was found and closed before a move");
             helper.assertTrue(fedBefore[0] >= 0 && StressTestEnergy.received(helper.getLevel().getBlockEntity(
                     helper.absolutePos(BAD))) > fedBefore[0], "The lectern got nothing");
             leaker.armed = false;
+        });
+    }
+
+    /**
+     * Step P58: the same getter, reporting full, past a nearer bell that one move fills: the getter is the last thing the
+     * transfer reads, so the leak sits on the batch when it is committed. The batch is rolled back whole (nothing moved,
+     * counted as nothing), and FE is never made or lost.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void getterLeakAfterLastMoveUndoesTheBatch(GameTestHelper helper) {
+        long stock = 10_000_000L;
+        LeakyHandlers.EnergySource source = LeakyHandlers.energySource(helper.absolutePos(SOURCE), stock, false);
+        LeakyHandlers.GetterLeaker leaker = LeakyHandlers.getterLeaker(helper.absolutePos(NORMAL));
+        leaker.full = true;
+        helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.ENDER_CHEST.defaultBlockState());
+        line(helper, ModBlocks.energyPipes()[0], Blocks.BELL);
+        if (!(helper.getLevel().getBlockEntity(helper.absolutePos(new BlockPos(2, 1, 2))) instanceof PipeDataBlockEntity data)) {
+            throw new IllegalStateException("Setup: no pipe data at the first pipe");
+        }
+        data.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_FILL, DrainingSink.CAPACITY, PipeKind.ENERGY_RES);
+        helper.onEachTick(() -> {
+            assertNoOpenTransaction(helper);
+            long fed = DrainingSink.of(helper.getLevel().getBlockEntity(helper.absolutePos(BAD))).received;
+            if (source.left + fed + leaker.held != stock) {
+                helper.fail("FE in the source, the bell and the chest: " + (source.left + fed + leaker.held)
+                        + " (should be " + stock + ")");
+            }
+        });
+        long[] fedAt = {-1};
+        helper.runAfterDelay(60, () -> fedAt[0] = DrainingSink.of(helper.getLevel().getBlockEntity(helper.absolutePos(BAD))).received);
+        helper.succeedWhen(() -> {
+            helper.assertTrue(leaker.bugs > 0, "The leaky getter was never read inside a batch");
+            helper.assertTrue(NetworkManager.get(helper.getLevel()).undoneBatches(helper.absolutePos(new BlockPos(2, 1, 2))) > 0,
+                    "This pipe's batch was never rolled back whole");
+            long fed = DrainingSink.of(helper.getLevel().getBlockEntity(helper.absolutePos(BAD))).received;
+            helper.assertTrue(fedAt[0] >= 0 && fed > fedAt[0], "The bell stopped getting FE");
         });
     }
 

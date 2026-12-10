@@ -40,6 +40,14 @@ final class Extractor {
      * Indexed by Direction.get3DDataValue(). 0 = run as soon as possible, Long.MAX_VALUE = asleep.
      */
     final long[] sideNextRun = new long[6];
+    /** Step P58: a side whose source left a transaction open doesn't run until then (HandlerFailures.LEAK_HOLD_TICKS). */
+    final long[] sideHeldUntil = new long[6];
+    /** Step P58: the block entity (or block) a held side pulled from; another one there ends the hold. */
+    final Object[] heldSource = new Object[6];
+    /** Step P58: held sides whose block may have changed (bit per side): looked at on the pipe's next run. */
+    int holdRecheck;
+    /** Step P58: transfers of this pipe rolled back whole for a leak (only ever counted on a leak). */
+    int undoneBatches;
     final int[] sideBackoff = {1, 1, 1, 1, 1, 1};
     final long[] sideLastRun = {Long.MIN_VALUE / 2, Long.MIN_VALUE / 2, Long.MIN_VALUE / 2,
             Long.MIN_VALUE / 2, Long.MIN_VALUE / 2, Long.MIN_VALUE / 2};
@@ -296,7 +304,7 @@ final class Extractor {
         BlockCapabilityCache<ResourceHandler<ItemResource>, Direction> cache = sourceCaches[i];
         if (cache == null) {
             cache = BlockCapabilityCache.create(Capabilities.Item.BLOCK, level, pos.relative(side), side.getOpposite(),
-                    this::isRegistered, this::wakeIdleSides);
+                    this::isRegistered, () -> sourceChanged(i));
             sourceCaches[i] = cache;
         }
         return cache.getCapability();
@@ -312,7 +320,7 @@ final class Extractor {
         BlockCapabilityCache<ResourceHandler<FluidResource>, Direction> cache = fluidSourceCaches[i];
         if (cache == null) {
             cache = BlockCapabilityCache.create(Capabilities.Fluid.BLOCK, level, pos.relative(side),
-                    side.getOpposite(), this::isRegistered, this::wakeIdleSides);
+                    side.getOpposite(), this::isRegistered, () -> sourceChanged(i));
             fluidSourceCaches[i] = cache;
         }
         return cache.getCapability(); // 26.1 step P9: used directly, no legacy view
@@ -350,7 +358,7 @@ final class Extractor {
         BlockCapabilityCache<EnergyHandler, Direction> cache = energySourceCaches[i];
         if (cache == null) {
             cache = BlockCapabilityCache.create(Capabilities.Energy.BLOCK, level, pos.relative(side),
-                    side.getOpposite(), this::isRegistered, this::wakeIdleSides);
+                    side.getOpposite(), this::isRegistered, () -> sourceChanged(i));
             energySourceCaches[i] = cache;
         }
         return cache.getCapability(); // 26.1 step P9: used directly, no legacy view
@@ -382,6 +390,64 @@ final class Extractor {
      * and by the source caches when NeoForge invalidates a neighbor's capability (not per tick). Cheap when no side is
      * idle.
      */
+    /**
+     * Step P58: NeoForge invalidated the capability of the block on side i (replaced, reloaded, or reconfigured by its
+     * mod): a held side looks on its next run whether it is still the block that leaked (no level access in here).
+     * Sleeping sides look again. Never per tick.
+     */
+    private void sourceChanged(int i) {
+        if (sideHeldUntil[i] != 0) {
+            holdRecheck |= 1 << i;
+            nextRun = 0;
+        }
+        wakeIdleSides();
+    }
+
+    /** Step P58: a block next to the pipe changed (block update): every held side looks again on the next run. */
+    void recheckHolds() {
+        for (int i = 0; i < 6; i++) {
+            if (sideHeldUntil[i] != 0) {
+                holdRecheck |= 1 << i;
+                nextRun = 0;
+            }
+        }
+    }
+
+    /**
+     * Step P58: whether a held side's block was replaced (another block entity, or block, than the one that leaked).
+     * Only after a change was signalled; never loads a chunk (unloaded: asked again on a later run).
+     */
+    boolean sourceReplaced(ServerLevel level, int side) {
+        Direction direction = Direction.from3DDataValue(side);
+        if (!neighborLoaded(level, direction)) {
+            return false;
+        }
+        holdRecheck &= ~(1 << side);
+        if (PipeNetwork.blockIdentity(level, pos.relative(direction)) != heldSource[side]) {
+            return true;
+        }
+        // Still the block that leaked. A capability cache reports one change and then waits to be read again, and a
+        // held side reads none: read them here (no transaction, nothing asked of the block's storage), so the next
+        // change, a replacement without a block update included, is heard.
+        if (sourceCaches[side] != null) {
+            sourceCaches[side].getCapability();
+        }
+        if (fluidSourceCaches[side] != null) {
+            fluidSourceCaches[side].getCapability();
+        }
+        if (energySourceCaches[side] != null) {
+            energySourceCaches[side].getCapability();
+        }
+        return false;
+    }
+
+    /** Step P58: a side's hold is over (expired, or its block was replaced). */
+    void endHold(int side) {
+        sideHeldUntil[side] = 0;
+        heldSource[side] = null;
+        holdRecheck &= ~(1 << side);
+    }
+
     void wakeIdleSides() {
         if (idleMask == 0) {
             return;

@@ -13,6 +13,12 @@ import net.minecraft.server.level.ServerLevel;
 final class HandlerFailures {
     /** How long a destination whose handler threw is skipped (10 s). */
     static final int QUARANTINE_TICKS = 200;
+    /**
+     * Step P58: how long a block that left a transaction of its own open is skipped (1 hour of game time). Such a block
+     * can make a rollback restore the wrong state (if it also wrote to our transaction after leaking, nothing anyone
+     * does can undo it cleanly), so it is kept away far longer than one that only threw.
+     */
+    static final int LEAK_HOLD_TICKS = 72_000;
     private static final int MAX_WARNINGS = 20;
     private static int warnings;
 
@@ -21,7 +27,7 @@ final class HandlerFailures {
 
     /** A destination's handler threw: skip it for QUARANTINE_TICKS (its handler lookups answer null meanwhile). */
     static void destination(ServerLevel level, PipeNetwork.Endpoint destination, String resource, RuntimeException e) {
-        destination.failedUntil = level.getGameTime() + QUARANTINE_TICKS;
+        destination.hold(level, level.getGameTime() + QUARANTINE_TICKS);
         warn("moving " + resource + " into the block at " + destination.targetPos().toShortString(), e);
     }
 
@@ -48,14 +54,32 @@ final class HandlerFailures {
         }
     }
 
+    /** Step P58: a destination left a transaction of its own open: skipped for LEAK_HOLD_TICKS. */
+    static void destinationLeaked(ServerLevel level, PipeNetwork.Endpoint destination, String resource) {
+        destination.hold(level, level.getGameTime() + LEAK_HOLD_TICKS);
+        leakWarn("moving " + resource + " into the block at " + destination.targetPos().toShortString());
+    }
+
+    /** Step P58: the block a pull side takes from left a transaction of its own open: the side stops for LEAK_HOLD_TICKS. */
+    static void sourceLeaked(ServerLevel level, Extractor extractor, Direction side) {
+        extractor.sideHeldUntil[side.get3DDataValue()] = level.getGameTime() + LEAK_HOLD_TICKS;
+        extractor.heldSource[side.get3DDataValue()] = PipeNetwork.blockIdentity(level, extractor.pos.relative(side));
+        leakWarn("pulling from the block next to " + extractor.pos.toShortString() + " (" + side.getName() + " side)");
+    }
+
+    private static void leakWarn(String what) {
+        warnings++;
+        if (warnings <= MAX_WARNINGS) {
+            Daisychain.LOGGER.warn("Daisychain: a block's handler left a transaction of its own open while {}. What it "
+                    + "touched was rolled back and the block is left alone for an hour of game time: a block that does "
+                    + "this can duplicate or lose things in any mod's transfers.{}", what,
+                    warnings == MAX_WARNINGS ? " (Not logging further handler errors.)" : "");
+        }
+    }
+
     /** Step P55: what a destination that says it took more than it was offered is reported with. */
     static IllegalStateException tookMore(int took, int offered) {
         return new IllegalStateException("said it took " + took + " when offered " + offered);
-    }
-
-    /** Step P55: what a destination that left a transaction of its own open is reported with (move by move). */
-    static IllegalStateException leftOpen() {
-        return new IllegalStateException("left a transaction of its own open");
     }
 
     /** Step P55: thrown when a source left a transaction of its own open (move by move); the transfer's catch logs it. */

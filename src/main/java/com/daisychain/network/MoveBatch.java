@@ -50,6 +50,12 @@ final class MoveBatch {
     /** Step P55: such a transaction sat on top of root itself, so part of root's moves may be undone: never commit it. */
     private boolean rootPoisoned;
     /**
+     * Step P58: the block this side pulls from left a transaction open (a leak found at keep, in a trial, or right after
+     * its extract: every destination's insert is checked right after it, so a later leak is the source's).
+     * NetworkManager.finishBatch then holds the side off for a long while and clears this.
+     */
+    boolean sourceLeaked;
+    /**
      * Step P56: finish rolled back moves that were already kept (and counted by the caller): the transfer moved nothing.
      * Cleared by NetworkManager.transfer when a transfer starts.
      */
@@ -69,6 +75,9 @@ final class MoveBatch {
 
     /** Starts one move; everything the move changes goes into the returned transaction. */
     TransactionContext begin() {
+        if (sourceLeaked) {
+            throw STOP; // step P58: nothing more is asked of a source that left a transaction open
+        }
         leaked = false;
         if (off) {
             move = openRoot();
@@ -110,6 +119,7 @@ final class MoveBatch {
                 TransactionLeaks.closeQuietly(t);
                 leaked = true;
                 leakSeen = true;
+                sourceLeaked = true; // step P58
             }
             return false;
         }
@@ -125,7 +135,8 @@ final class MoveBatch {
             if (e instanceof IllegalStateException && TransactionLeaks.closeLeaks(t.depth())) { // t is still open
                 TransactionLeaks.closeQuietly(t); // only this move is rolled back; the rest of the batch is fine
                 leaked = true;
-                leakSeen = true; // which block it was isn't known: finish sends the side move by move (leftOpen)
+                leakSeen = true;
+                sourceLeaked = true; // step P58: the destination's insert was checked already
                 return false;
             }
             // Only a root can throw here: NeoForge applies every change of a committed root before its callbacks run.
@@ -154,6 +165,9 @@ final class MoveBatch {
      * of its own. Close it right away (try-with-resources).
      */
     Transaction trial() {
+        if (sourceLeaked) {
+            throw STOP; // step P58
+        }
         if (root == null) {
             return openRoot();
         }
@@ -177,7 +191,13 @@ final class MoveBatch {
      */
     boolean destinationLeftOpen() {
         Transaction t = inRoot ? root : move;
-        return t != null && TransactionLeaks.closeLeaks(t.depth());
+        if (t == null || !TransactionLeaks.closeLeaks(t.depth())) {
+            return false;
+        }
+        if (!inRoot && !off) {
+            TransactionLeaks.countNestedDestinationLeak(); // for the tests
+        }
+        return true;
     }
 
     /**
@@ -186,7 +206,11 @@ final class MoveBatch {
      * and the side goes move by move.
      */
     boolean sourceLeftOpen() {
-        return off && move != null && TransactionLeaks.closeLeaks(move.depth());
+        if (off && move != null && TransactionLeaks.closeLeaks(move.depth())) {
+            sourceLeaked = true; // step P58
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -211,12 +235,13 @@ final class MoveBatch {
     void closeTrial(Transaction t) {
         if (TransactionLeaks.closeQuietly(t)) {
             leakSeen = true;
+            sourceLeaked = true; // step P58: only the source is asked in a trial
         }
     }
 
     /** Step P55: a leak was found in this transfer (finish reports it). */
     boolean leakPending() {
-        return leakSeen || rootPoisoned;
+        return leakSeen || rootPoisoned || sourceLeaked;
     }
 
     /**
@@ -284,6 +309,15 @@ final class MoveBatch {
             return new Leaked();
         }
         return result;
+    }
+
+    /** Step P58: ends a transfer whose source left a transaction open (caught by NetworkManager.transfer). */
+    private static final RuntimeException STOP = new SourceLeakedStop();
+
+    private static final class SourceLeakedStop extends RuntimeException {
+        SourceLeakedStop() {
+            super("the source left a transaction open", null, false, false);
+        }
     }
 
     /** Step P55: what finish returns when a handler left a transaction open during the transfer. */

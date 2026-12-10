@@ -45,8 +45,6 @@ import java.util.concurrent.ConcurrentHashMap;
 @EventBusSubscriber(modid = Daisychain.MOD_ID)
 public final class LeakyHandlers {
     private static final Set<BlockPos> ON = ConcurrentHashMap.newKeySet();
-    /** Skulls that take only 8 items per call (the rest of the stack goes on to the next destination). */
-    private static final Set<BlockPos> PARTIAL = ConcurrentHashMap.newKeySet();
 
     private LeakyHandlers() {
     }
@@ -57,12 +55,8 @@ public final class LeakyHandlers {
 
     static void off(BlockPos pos) {
         ON.remove(pos);
-        PARTIAL.remove(pos);
     }
 
-    static void partial(BlockPos pos) {
-        PARTIAL.add(pos.immutable());
-    }
 
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
@@ -70,10 +64,9 @@ public final class LeakyHandlers {
             return;
         }
         event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.SKULL,
-                (be, side) -> !ON.contains(be.getBlockPos()) ? null
-                        : PARTIAL.contains(be.getBlockPos()) ? LEAKY_PARTIAL_ITEMS : LEAKY_ITEMS);
+                (be, side) -> ON.contains(be.getBlockPos()) ? LEAKY_ITEMS : null);
         event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.SCULK_SHRIEKER,
-                (be, side) -> ON.contains(be.getBlockPos()) ? LEAKY_ENERGY : null);
+                (be, side) -> LEAKY_ENERGIES.get(be.getBlockPos()));
         event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.SCULK_SENSOR,
                 (be, side) -> ON.contains(be.getBlockPos()) ? OVER_ITEMS : null);
         event.registerBlockEntity(Capabilities.Fluid.BLOCK, BlockEntityType.SCULK_CATALYST,
@@ -98,6 +91,8 @@ public final class LeakyHandlers {
                 (be, side) -> ON.contains(be.getBlockPos()) ? ITEM_SOURCE : null);
         event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.CALIBRATED_SCULK_SENSOR,
                 (be, side) -> ENERGY_SOURCES.get(be.getBlockPos()));
+        event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.CALIBRATED_SCULK_SENSOR,
+                (be, side) -> ITEM_SOURCES.get(be.getBlockPos()));
     }
 
     /** Fills the leaky item source with 64 cobblestone and starts its leak. */
@@ -112,6 +107,15 @@ public final class LeakyHandlers {
 
     static int itemSourceLeft() {
         return ITEM_SOURCE.left;
+    }
+
+    /** Step P58: an item source (cobblestone) of its own at this (absolute) position (calibrated sculk sensor). */
+    static ItemSource itemSource(BlockPos at, int left, boolean leaking) {
+        ItemSource source = new ItemSource();
+        source.left = left;
+        source.leaking = leaking;
+        ITEM_SOURCES.put(at.immutable(), source);
+        return source;
     }
 
     /** Step P57: a finite energy source of its own at this (absolute) position. */
@@ -143,10 +147,6 @@ public final class LeakyHandlers {
         return OVER_ENERGY.held;
     }
 
-    static int leakyPartialItemsHeld() {
-        return LEAKY_PARTIAL_ITEMS.held;
-    }
-
     /** Items the leaky skulls hold (committed only). */
     static int leakyItemsHeld() {
         return LEAKY_ITEMS.held;
@@ -158,10 +158,6 @@ public final class LeakyHandlers {
 
     static int overFluidHeld() {
         return OVER_FLUID.held;
-    }
-
-    static long leakyEnergyHeld() {
-        return LEAKY_ENERGY.held;
     }
 
     /** One slot or tank that shows as empty and takes up to capacity each call. */
@@ -241,7 +237,6 @@ public final class LeakyHandlers {
 
     static final Store<ItemResource> LEAKY_ITEMS = new Store<>(ItemResource.EMPTY, 64, true);
     static final Store<FluidResource> LEAKY_FLUID = new Store<>(FluidResource.EMPTY, 1_000_000, true);
-    static final Store<ItemResource> LEAKY_PARTIAL_ITEMS = new Store<>(ItemResource.EMPTY, 8, true);
     static final Store<ItemResource> OVER_ITEMS = new Store<>(ItemResource.EMPTY, 64, false);
     static final Store<FluidResource> OVER_FLUID = new Store<>(FluidResource.EMPTY, 1_000_000, false);
 
@@ -289,7 +284,14 @@ public final class LeakyHandlers {
         }
     }
 
-    static final LeakyEnergy LEAKY_ENERGY = new LeakyEnergy();
+    private static final Map<BlockPos, LeakyEnergy> LEAKY_ENERGIES = new ConcurrentHashMap<>();
+
+    /** Step P58: a leaky energy destination of its own at this (absolute) position. */
+    static LeakyEnergy leakyEnergy(BlockPos at) {
+        LeakyEnergy energy = new LeakyEnergy();
+        LEAKY_ENERGIES.put(at.immutable(), energy);
+        return energy;
+    }
 
     /** Energy store that takes what it is offered but says it took 10 FE more. */
     static final class OverEnergy extends SnapshotJournal<Long> implements EnergyHandler {
@@ -413,6 +415,8 @@ public final class LeakyHandlers {
     static final class EnergySource extends SnapshotJournal<Long> implements EnergyHandler {
         /** Times its bug happened (server thread). */
         int bugs;
+        /** Step P58: times it was asked to give (any amount). */
+        int asks;
         long left;
         boolean leaking;
 
@@ -433,6 +437,7 @@ public final class LeakyHandlers {
 
         @Override
         public int extract(int amount, TransactionContext transaction) {
+            asks++;
             if (amount <= 0 || left <= 0) {
                 return 0;
             }
@@ -461,6 +466,7 @@ public final class LeakyHandlers {
 
     static final ItemSource ITEM_SOURCE = new ItemSource();
     private static final Map<BlockPos, EnergySource> ENERGY_SOURCES = new ConcurrentHashMap<>();
+    private static final Map<BlockPos, ItemSource> ITEM_SOURCES = new ConcurrentHashMap<>();
     private static final Map<BlockPos, SharedStore> SHARED_TAKE = new ConcurrentHashMap<>();
     private static final Map<BlockPos, SharedStore> SHARED_PUT = new ConcurrentHashMap<>();
     private static final Map<BlockPos, GetterLeaker> GETTER_LEAKERS = new ConcurrentHashMap<>();
@@ -611,6 +617,8 @@ public final class LeakyHandlers {
         long held;
         int bugs;
         boolean armed;
+        /** Step P58: reports itself full (so the pipe reads it and then sends it nothing). */
+        boolean full;
 
         @Override
         @SuppressWarnings("deprecation")
@@ -622,7 +630,7 @@ public final class LeakyHandlers {
                 Transaction.openRoot(); // never closed: the bug
                 bugs++;
             }
-            return 0;
+            return full ? getCapacityAsLong() : 0;
         }
 
         @Override

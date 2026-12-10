@@ -146,7 +146,8 @@ public final class NetworkManager {
     private void sweepTargetCaps(long now) {
         for (int i = releasedCaps.size() - 1; i >= 0; i--) {
             PipeNetwork.TargetCaps caps = releasedCaps.get(i);
-            boolean keepListed = caps.users == 0 && now - caps.releasedAt < CAPS_KEEP_TICKS;
+            // Step P58: a held block's caches (and its hold) are kept too, so a later rebuild still finds the hold.
+            boolean keepListed = caps.users == 0 && (now - caps.releasedAt < CAPS_KEEP_TICKS || caps.failedUntil > now);
             if (keepListed) {
                 continue;
             }
@@ -224,6 +225,7 @@ public final class NetworkManager {
         Extractor extractor = extractorsByPos.get(pos.asLong());
         if (extractor != null) {
             extractor.wakeIdleSides();
+            extractor.recheckHolds(); // step P58: a held side looks whether its block was replaced
         }
     }
 
@@ -355,6 +357,12 @@ public final class NetworkManager {
         return sawItems ? SideStatus.WAITING : SideStatus.NOTHING_TO_PULL;
     }
 
+    /** Step P58: how many transfers of the pipe at pos were rolled back whole for a leak (-1: not a pull pipe). */
+    public int undoneBatches(BlockPos pos) {
+        Extractor extractor = extractorsByPos.get(pos.asLong());
+        return extractor == null ? -1 : extractor.undoneBatches;
+    }
+
     /**
      * Step 108: what this pull side did last time it ran (SideStatus), for one resource, or for all of the pipe's
      * resources together when resource is -1 (the most useful one wins). A few array reads; called by the open Pull
@@ -464,6 +472,7 @@ public final class NetworkManager {
             return 0;
         }
         extractor.energyBudget.updateSnapshots(transaction);
+        long pushTickBefore = extractor.energyPushTick[side.get3DDataValue()]; // step P58
         Transaction nested = Transaction.open(transaction);
         try {
             int moved = pushInto(extractor, side, maxReceive, nested);
@@ -479,6 +488,7 @@ public final class NetworkManager {
                     }
                     HandlerFailures.leak(extractor, side, e);
                     extractor.refundEnergyUsed(side.get3DDataValue(), moved); // step P57: charged in pushInto
+                    extractor.energyPushTick[side.get3DDataValue()] = pushTickBefore; // step P58: it didn't move
                     return 0;
                 }
             }
@@ -1035,6 +1045,7 @@ public final class NetworkManager {
         }
         // Step P56: a batch rolled back whole for a leak moved nothing, whatever the moves counted.
         if (batch.undoneWhole) {
+            extractor.undoneBatches++;
             if (resource == PipeKind.ENERGY_RES) {
                 extractor.refundEnergyUsed(direction.get3DDataValue(), moved); // step P57: charged in transferNow
             }
@@ -1059,7 +1070,11 @@ public final class NetworkManager {
             }
             HandlerFailures.leftOverAfterTransfer(extractor, direction);
         }
-        if (commitError instanceof MoveBatch.Leaked) {
+        if (batch.sourceLeaked) {
+            // Step P58: the source left a transaction open (what it touched is rolled back): the side stops a long while.
+            batch.sourceLeaked = false;
+            HandlerFailures.sourceLeaked(level, extractor, direction);
+        } else if (commitError instanceof MoveBatch.Leaked) {
             // Step P55: rolled back whole; the side commits move by move for a while, which names the block.
             extractor.batchOffUntil = level.getGameTime() + HandlerFailures.QUARANTINE_TICKS;
             HandlerFailures.leak(extractor, direction, commitError);
@@ -1187,6 +1202,17 @@ public final class NetworkManager {
                 extractor.stuckSince[side] = 0; // step 204: not pulling, so not stuck either
                 continue;
             }
+            long heldUntil = extractor.sideHeldUntil[side];
+            if (heldUntil != 0) {
+                // Step P58: the block it pulls from left a transaction open: left alone (HandlerFailures.LEAK_HOLD_TICKS)
+                // until then, or until another block takes its place (looked at only after a change was signalled).
+                if (now < heldUntil && ((extractor.holdRecheck & bit) == 0 || !extractor.sourceReplaced(level, side))) {
+                    // A look that couldn't happen yet (its block's chunk isn't loaded) is tried again a second later.
+                    next = Math.min(next, (extractor.holdRecheck & bit) != 0 ? now + 20 : heldUntil);
+                    continue;
+                }
+                extractor.endHold(side);
+            }
             if (now < extractor.sideNextRun[side]) {
                 next = Math.min(next, extractor.sideNextRun[side]);
                 continue;
@@ -1248,6 +1274,9 @@ public final class NetworkManager {
                 // side wakes as often as its fastest resource; a resource only runs once its own interval has passed.
                 boolean saw = false;
                 for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
+                    if (extractor.sideHeldUntil[side] > now) {
+                        break; // step P58: the block left a transaction open just now: nothing more is asked of it
+                    }
                     int slot = resource * 6 + side;
                     if (!extractor.kind.carries(resource) // step 170: only what this pipe carries
                             || !data.pullsResource(direction, resource) || now < extractor.resourceLastRun[slot]
