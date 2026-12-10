@@ -63,6 +63,7 @@ public final class DevGameTests {
             ReviewLeftoverTests.class,
             SaveUpgradeTests.class,
             SlotMemoryTests.class,
+            TrustTests.class,
             StuckTests.class,
             TransactionPushTests.class);
 
