@@ -123,14 +123,16 @@ final class MoveBatch {
     /**
      * Step P61: a transfer starts. It may use the group if allowed (no lag probe running, grouping not switched off after
      * a failure, its side not committing move by move); otherwise the group is committed now, so nothing of it is open
-     * while other handlers run.
+     * while other handlers run. Fluids, energy and chemicals (handlersLater) commit it only once they have a handler to
+     * ask ({@link #flushGroup}): a turn that finds nothing to pull from (a universal pipe between chests asks for fluid
+     * and energy every run) leaves the group open for the next item transfer.
      */
-    void startTransfer(boolean mayGroup) {
+    void startTransfer(boolean mayGroup, boolean handlersLater) {
         // A pause longer than a pause can be is from another world (the game time went back): over.
         pure = mayGroup && !off && (now >= groupOffUntil || groupOffUntil - now > HandlerFailures.QUARANTINE_TICKS);
         sourceTrust = null;
         groupAborted = false;
-        if (!pure) {
+        if (!pure && !handlersLater) {
             flush();
         }
     }
@@ -140,10 +142,8 @@ final class MoveBatch {
      * the group is committed first, and the rest of the transfer moves in its own root, as before.
      */
     void leavePure() {
-        if (pure) {
-            pure = false;
-            flush();
-        }
+        pure = false;
+        flush(); // even when not pure: a transfer that started outside the group may still find it open (fluids, energy)
     }
 
     /**

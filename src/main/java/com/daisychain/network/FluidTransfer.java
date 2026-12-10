@@ -65,6 +65,7 @@ final class FluidTransfer {
         if (source == null) {
             return 0;
         }
+        MoveBatch.flushGroup(); // step P61: the shared root is committed before another mod's handler is asked anything
         int allTanks = source.size();
         int tanks = Math.min(allTanks, maxTanks);
         extractor.calls++;

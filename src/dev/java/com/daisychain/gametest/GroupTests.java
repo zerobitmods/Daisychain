@@ -18,6 +18,9 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.transfer.energy.SimpleEnergyHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
@@ -338,7 +341,153 @@ public final class GroupTests {
         });
     }
 
+    /**
+     * Universal pipes between chests: each run asks for fluid and energy too (nothing there), and those turns must not
+     * commit the shared root, or no two item transfers would ever share one. Three such networks move a stack each per
+     * tick: about one shared root per tick, not one per transfer. A fourth universal pipe pulls fluid from another
+     * mod's tank after them: the tank must never be asked anything while a shared root is open.
+     */
+    @GameTest(template = EMPTY, batch = "groupUniversal", timeoutTicks = 100)
+    public static void universalPipesShareRoots(GameTestHelper helper) {
+        NetworkManager.endGroupPauseForTest();
+        Container[] sources = new Container[3];
+        Container[] sinks = new Container[3];
+        for (int n = 0; n < 3; n++) {
+            int z = n * 2;
+            sources[n] = chest(helper, new BlockPos(1, 1, z));
+            fill(sources[n]);
+            sinks[n] = chest(helper, new BlockPos(5, 1, z));
+            universalLine(helper, new BlockPos(2, 1, z));
+        }
+        BlockPos tankPos = new BlockPos(1, 3, 2);
+        WatchingTank tank = new WatchingTank();
+        FluidTestHandlers.put(helper.absolutePos(tankPos), tank);
+        WatchingBattery battery = new WatchingBattery(1_000_000);
+        FluidTestHandlers.putEnergy(helper.absolutePos(tankPos), battery);
+        helper.setBlock(tankPos, Blocks.OAK_SIGN.defaultBlockState());
+        BlockPos intoPos = new BlockPos(5, 3, 2);
+        FluidTestHandlers.Tank into = new FluidTestHandlers.Tank();
+        FluidTestHandlers.put(helper.absolutePos(intoPos), into);
+        WatchingBattery intoBattery = new WatchingBattery(0);
+        FluidTestHandlers.putEnergy(helper.absolutePos(intoPos), intoBattery);
+        helper.setBlock(intoPos, Blocks.OAK_SIGN.defaultBlockState());
+        universalLine(helper, new BlockPos(2, 3, 2));
+        // Keep in the battery: the energy turn reads how much it holds before moving anything.
+        data(helper, new BlockPos(2, 3, 2)).applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_KEEP, 1_000,
+                PipeKind.ENERGY_RES);
+        int opened = TransactionLeaks.groupsOpened();
+        int lookups = FluidTestHandlers.energyLookupsInGroup;
+        int[] stacks = {0};
+        helper.onEachTick(() -> {
+            for (int n = 0; n < 3; n++) {
+                stacks[0] += total(sinks[n]) / 64;
+                sinks[n].clearContent();
+                fill(sources[n]); // keeps every network moving a stack per tick
+            }
+        });
+        helper.runAfterDelay(40, () -> {
+            FluidTestHandlers.remove(helper.absolutePos(tankPos));
+            FluidTestHandlers.remove(helper.absolutePos(intoPos));
+            int roots = TransactionLeaks.groupsOpened() - opened;
+            helper.assertTrue(stacks[0] >= 60, "Only " + stacks[0] + " stacks moved");
+            helper.assertTrue(roots > 0 && roots * 2 <= stacks[0], stacks[0] + " stacks took " + roots
+                    + " shared roots (should be about one per tick, not one per transfer)");
+            helper.assertTrue(tank.askedInGroup == 0, "The tank was asked " + tank.askedInGroup
+                    + " times while a shared root was open");
+            helper.assertTrue(into.getFluidAmount() > 0, "No fluid moved");
+            int energyInGroup = battery.askedInGroup + intoBattery.askedInGroup
+                    + FluidTestHandlers.energyLookupsInGroup - lookups;
+            helper.assertTrue(energyInGroup == 0, "The batteries (or their capability code) were asked " + energyInGroup
+                    + " times while a shared root was open");
+            helper.assertTrue(intoBattery.getAmountAsLong() > 0, "No energy moved");
+            helper.succeed();
+        });
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    /** Another mod's tank (full of water) that notes every call made while a shared root is open. */
+    private static final class WatchingTank extends FluidTestHandlers.Tank {
+        int askedInGroup;
+
+        WatchingTank() {
+            set(0, FluidResource.of(Fluids.WATER), 1_000_000);
+        }
+
+        private void look() {
+            if (NetworkManager.groupOpenForTest()) {
+                askedInGroup++;
+            }
+        }
+
+        @Override
+        public FluidResource getResource(int index) {
+            look();
+            return super.getResource(index);
+        }
+
+        @Override
+        public long getAmountAsLong(int index) {
+            look();
+            return super.getAmountAsLong(index);
+        }
+
+        @Override
+        public int insert(int index, FluidResource resource, int amount, TransactionContext transaction) {
+            look();
+            return super.insert(index, resource, amount, transaction);
+        }
+
+        @Override
+        public int extract(int index, FluidResource resource, int amount, TransactionContext transaction) {
+            look();
+            return super.extract(index, resource, amount, transaction);
+        }
+    }
+
+    /** Another mod's battery that notes every call made while a shared root is open. */
+    private static final class WatchingBattery extends SimpleEnergyHandler {
+        int askedInGroup;
+
+        WatchingBattery(int energy) {
+            super(1_000_000, 1_000_000, 1_000_000, energy);
+        }
+
+        private void look() {
+            if (NetworkManager.groupOpenForTest()) {
+                askedInGroup++;
+            }
+        }
+
+        @Override
+        public long getAmountAsLong() {
+            look();
+            return super.getAmountAsLong();
+        }
+
+        @Override
+        public int insert(int amount, TransactionContext transaction) {
+            look();
+            return super.insert(amount, transaction);
+        }
+
+        @Override
+        public int extract(int amount, TransactionContext transaction) {
+            look();
+            return super.extract(amount, transaction);
+        }
+    }
+
+    /** Three universal pipes east of first, pulling west at first (diamond). */
+    private static void universalLine(GameTestHelper helper, BlockPos first) {
+        for (int i = 0; i < 3; i++) {
+            helper.setBlock(first.east(i), ModBlocks.UNIVERSAL_PIPE.get().defaultBlockState());
+        }
+        for (int i = 0; i < 3; i++) {
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(first.east(i)));
+        }
+        pull(helper, first, DIAMOND);
+    }
 
     /** Another mod's storage (a plain journaled one) that notes every call made while a shared root is open. */
     private static final class Watching extends ItemStacksResourceHandler {

@@ -101,6 +101,7 @@ final class ChemicalTransfer {
         if (source == null) {
             return;
         }
+        MoveBatch.flushGroup(); // step P61: the shared root is committed before another mod's handler is asked anything
         int allTanks = ops.tanks(source);
         int tanks = Math.min(allTanks, maxTanks);
         extractor.calls++;

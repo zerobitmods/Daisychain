@@ -1063,7 +1063,8 @@ public final class NetworkManager {
         batch.undoneWhole = false;
         // Step P61: only item moves share a root across transfers (between plain vanilla containers), and not while
         // /daisychain lag times each transfer by itself.
-        batch.startTransfer(resource == PipeKind.ITEMS && lagProbe == null && !extractor.groupingOff);
+        batch.startTransfer(resource == PipeKind.ITEMS && lagProbe == null && !extractor.groupingOff,
+                resource != PipeKind.ITEMS);
         int moved = 0;
         try {
             LagProbe probe = lagProbe;

@@ -55,6 +55,7 @@ final class EnergyTransfer {
         if (source == null) {
             return 0;
         }
+        MoveBatch.flushGroup(); // step P61: the shared root is committed before another mod's handler is asked anything
         setUpRoutes(level, extractor);
         int limit = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
         if (keep > 0) {

@@ -1,6 +1,7 @@
 package com.daisychain.gametest;
 
 import com.daisychain.Daisychain;
+import com.daisychain.network.NetworkManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -10,6 +11,7 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
@@ -27,6 +29,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @EventBusSubscriber(modid = Daisychain.MOD_ID)
 public final class FluidTestHandlers {
     private static final Map<BlockPos, ResourceHandler<FluidResource>> AT = new ConcurrentHashMap<>();
+    /** Step P62: signs can offer energy too (another mod's battery), and lookups made inside a shared root are counted. */
+    private static final Map<BlockPos, EnergyHandler> ENERGY_AT = new ConcurrentHashMap<>();
+    static int energyLookupsInGroup;
 
     private FluidTestHandlers() {
     }
@@ -38,6 +43,12 @@ public final class FluidTestHandlers {
 
     static void remove(BlockPos pos) {
         AT.remove(pos);
+        ENERGY_AT.remove(pos);
+    }
+
+    /** Step P62: the sign at pos (absolute) offers this energy storage. */
+    static void putEnergy(BlockPos pos, EnergyHandler handler) {
+        ENERGY_AT.put(pos.immutable(), handler);
     }
 
     @SubscribeEvent
@@ -47,6 +58,13 @@ public final class FluidTestHandlers {
         }
         event.registerBlockEntity(Capabilities.Fluid.BLOCK, BlockEntityType.SIGN,
                 (sign, side) -> AT.get(sign.getBlockPos()));
+        event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.SIGN, (sign, side) -> {
+            EnergyHandler handler = ENERGY_AT.get(sign.getBlockPos());
+            if (handler != null && NetworkManager.groupOpenForTest()) {
+                energyLookupsInGroup++; // step P62: another mod's capability code ran inside the shared root
+            }
+            return handler;
+        });
     }
 
     /** One tank of 1,000,000 mB (what 1.21.1's FluidTank(1_000_000) was here). */
