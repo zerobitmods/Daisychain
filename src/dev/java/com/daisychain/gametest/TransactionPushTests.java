@@ -54,6 +54,36 @@ public final class TransactionPushTests {
         cappedGenerator(helper, 6_000, 1);
     }
 
+    /**
+     * Step P54: one destination, and a generator that says it holds 1,000 FE but gives whatever it is asked (like a
+     * creative source reporting less than it gives). Each transfer must still move the pipe's full amount, as with the
+     * rolled-back take before P52, not just the 1,000 FE it reports.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 120)
+    public static void oneDestinationSourceReportingLessStillGivesFullAmount(GameTestHelper helper) {
+        BlockPos generatorPos = new BlockPos(1, 1, 2);
+        helper.setBlock(generatorPos, Blocks.STRUCTURE_BLOCK.defaultBlockState());
+        helper.setBlock(FIRST, ModBlocks.energyPipes()[0].defaultBlockState());
+        helper.setBlock(FIRST.north(), Blocks.LECTERN.defaultBlockState());
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(FIRST));
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(FIRST), 1 << Direction.WEST.get3DDataValue());
+        CappedGenerator generator = CappedGenerator.of(helper.getLevel().getBlockEntity(helper.absolutePos(generatorPos)));
+        generator.reported = 1_000;
+        long full = com.daisychain.config.UpgradeSpeeds.energyFe(0);
+        long[] last = {0};
+        long[] best = {0};
+        helper.onEachTick(() -> {
+            best[0] = Math.max(best[0], generator.taken - last[0]);
+            last[0] = generator.taken;
+        });
+        helper.runAfterDelay(80, () -> {
+            helper.assertTrue(full > 1_000, "Setup: the pipe's amount (" + full + " FE) isn't above what it reports");
+            helper.assertTrue(best[0] == full, "Most FE one tick took: " + best[0] + ", expected the pipe's full "
+                    + full + " FE");
+            helper.succeed();
+        });
+    }
+
     private static void cappedGenerator(GameTestHelper helper, int perCall) {
         cappedGenerator(helper, perCall, 4);
     }

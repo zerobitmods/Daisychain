@@ -28,6 +28,8 @@ public final class CappedGenerator extends SnapshotJournal<long[]> implements En
     long taken;
     /** Most FE one call gives (not part of the journal: the test changes it between ticks). */
     int perCall = Integer.MAX_VALUE;
+    /** Step P54: what it says it holds, if not -1 (some sources report less than they give). Not journaled either. */
+    long reported = -1;
 
     static CappedGenerator of(BlockEntity blockEntity) {
         return GENERATORS.computeIfAbsent(blockEntity, unused -> new CappedGenerator());
@@ -41,7 +43,7 @@ public final class CappedGenerator extends SnapshotJournal<long[]> implements En
 
     @Override
     public long getAmountAsLong() {
-        return stored;
+        return reported >= 0 ? reported : stored;
     }
 
     @Override

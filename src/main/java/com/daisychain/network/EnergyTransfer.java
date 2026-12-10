@@ -57,9 +57,8 @@ final class EnergyTransfer {
         }
         setUpRoutes(level, extractor);
         int limit = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
-        int stored = -1;
         if (keep > 0) {
-            stored = source.getAmountAsInt();
+            int stored = source.getAmountAsInt();
             extractor.calls++;
             long spare = (long) stored - keep;
             if (spare <= 0) {
@@ -72,27 +71,21 @@ final class EnergyTransfer {
         PipeNetwork.Endpoint only = onlyDestination(destinations, sourcePos, allowSelfFeed);
         if (only != null) {
             // Step P52: one destination (most energy lines). The source is only ever asked once per transfer there, so
-            // the rolled-back take below isn't needed to stay within one call's worth: one move, asked for what the
-            // source says it holds (one transaction instead of two). A short take is rolled back and asked once more
-            // for what it gave (tryMove), as before.
-            if (stored < 0) {
-                stored = source.getAmountAsInt();
-                extractor.calls++;
+            // the rolled-back take below isn't needed to stay within one call's worth: one move (one transaction
+            // instead of two). Step P54: asked for the full amount, not what the source says it holds (some give more
+            // than they report); a short take is rolled back and asked once more for what it gave (tryMove), so it
+            // moves what the rolled-back take would have offered.
+            int moved = moveToOnly(level, extractor, source, limit, only, fill);
+            if (moved > 0) {
+                extractor.sawItems = true;
+                return moved;
             }
-            if (stored > 0) {
-                int moved = moveToOnly(level, extractor, source, Math.min(limit, stored), only, fill);
-                if (moved > 0) {
-                    extractor.sawItems = true;
-                    return moved;
-                }
-                // Nothing moved: the look below tells "the destination is full" from "nothing comes out" (sawItems).
-                try (Transaction trial = MoveBatch.MOVES.trial()) {
-                    extractor.sawItems = source.extract(limit, trial) > 0;
-                }
-                extractor.calls++;
-                return 0;
+            // Nothing moved: the look tells "the destination is full" from "nothing comes out" (sawItems).
+            try (Transaction trial = MoveBatch.MOVES.trial()) {
+                extractor.sawItems = source.extract(limit, trial) > 0;
             }
-            // Says it holds nothing (some sources don't report what they give): ask the usual way below.
+            extractor.calls++;
+            return 0;
         }
         int offer;
         // 26.1: 1.21.1's simulated extract, a take that is rolled back. Kept for energy (step P10 dropped it for items
