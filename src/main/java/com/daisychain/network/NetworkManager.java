@@ -1097,6 +1097,7 @@ public final class NetworkManager {
             try {
                 finishBatch(batch, extractor, direction);
             } finally {
+                extractor.clearTransferCaches(); // release handler references even when a transfer throws
                 extractor.busy = false; // step P56: even if finishing threw
             }
         }

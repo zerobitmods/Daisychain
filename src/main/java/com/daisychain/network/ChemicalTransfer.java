@@ -11,7 +11,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 
 import javax.annotation.Nullable;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -60,8 +59,6 @@ final class ChemicalTransfer {
                         Distribution distribution, boolean allowSelfFeed, @Nullable ItemFilter filter, boolean deny,
                         int tierAmount, int sideBatch, int keep, int fill, int maxCounted, int maxTanks, int maxCalls) {
         extractor.calls = 0;
-        extractor.countChemicalSize = 0;
-        extractor.chemicalFillSize = 0;
         extractor.fillSkipped = false;
         extractor.fillChecked = false;
         if (destinations.isEmpty() || tierAmount <= 0) {
@@ -81,11 +78,6 @@ final class ChemicalTransfer {
             // Step 184: the source (or a lookup) threw: only this side stops for now (it backs off like any side that
             // moved nothing); gas stays on everywhere else.
             Chemicals.handlerFailed("moving chemicals out of the block next to " + extractor.pos.toShortString(), e);
-        } finally {
-            for (int i = 0; i < extractor.chemicalFillSize; i++) {
-                extractor.chemicalFillTargets[i] = null; // don't keep other mods' handlers alive between transfers
-            }
-            extractor.chemicalFillSize = 0;
         }
         return (int) Math.min(Integer.MAX_VALUE, extractor.chemicalMoved);
     }
@@ -116,7 +108,7 @@ final class ChemicalTransfer {
             extractor.keepPausedMask &= ~Extractor.statusBit(RESOURCE, sideIndex);
         }
         if (overrides) {
-            Arrays.fill(extractor.entryMoved, 0);
+            extractor.resetEntryCounts();
         }
         long tierLeft = tierAmount;
         long sideLeft = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
@@ -177,7 +169,7 @@ final class ChemicalTransfer {
                     ? splitRoundRobin(level, extractor, sideIndex, ops, source, offer, destinations, sourcePos,
                             allowSelfFeed, chemicalFill, maxCounted, maxCalls)
                     : sendInOrder(level, extractor, ops, source, offer,
-                            distribution == Distribution.FARTHEST ? extractor.destinationsFarthest : destinations,
+                            distribution == Distribution.FARTHEST ? extractor.farthestFirst() : destinations,
                             sourcePos, allowSelfFeed, chemicalFill, maxCounted, maxCalls);
             if (sent > 0 && chemicalKeep > 0) {
                 takenFromSource(extractor, chemical, sent);
@@ -208,10 +200,10 @@ final class ChemicalTransfer {
     /** mB of this chemical the source may still give without going below "keep" (counted once per transfer). */
     private static <H, S> long spareAboveKeep(Extractor extractor, ChemicalOps<H, S> ops, H source, int tanks,
                                               Object chemical, int keep, int maxCounted) {
-        for (int i = 0; i < extractor.countChemicalSize; i++) {
-            if (extractor.countChemicals[i] == chemical) {
-                return extractor.countChemicalTotals[i] - keep;
-            }
+        StockCounts counts = extractor.sourceCounts();
+        int cached = counts.find(null, chemical);
+        if (cached >= 0) {
+            return counts.total(cached) - keep;
         }
         if (tanks > maxCounted) {
             return 0;
@@ -220,25 +212,16 @@ final class ChemicalTransfer {
         for (int i = 0; i < tanks; i++) {
             S inTank = ops.inTank(source, i);
             if (!ops.isEmpty(inTank) && ops.chemical(inTank) == chemical) {
-                total += ops.amount(inTank);
+                total = StockCounts.addAmount(total, ops.amount(inTank));
             }
         }
         extractor.calls += tanks;
-        if (extractor.countChemicalSize < extractor.countChemicals.length) {
-            extractor.countChemicals[extractor.countChemicalSize] = chemical;
-            extractor.countChemicalTotals[extractor.countChemicalSize] = total;
-            extractor.countChemicalSize++;
-        }
+        counts.remember(null, chemical, total);
         return total - keep;
     }
 
     private static void takenFromSource(Extractor extractor, Object chemical, long amount) {
-        for (int i = 0; i < extractor.countChemicalSize; i++) {
-            if (extractor.countChemicals[i] == chemical) {
-                extractor.countChemicalTotals[i] -= amount;
-                return;
-            }
-        }
+        extractor.sourceCounts().adjust(null, chemical, -amount);
     }
 
     /**
@@ -268,10 +251,10 @@ final class ChemicalTransfer {
     private static <H, S> long roomBelow(Extractor extractor, ChemicalOps<H, S> ops, H target, Object chemical,
                                          int limit, int maxCounted) {
         extractor.fillChecked = true;
-        for (int i = 0; i < extractor.chemicalFillSize; i++) {
-            if (extractor.chemicalFillTargets[i] == target && extractor.chemicalFillChemicals[i] == chemical) {
-                return limit - extractor.chemicalFillTotals[i];
-            }
+        StockCounts counts = extractor.destinationCounts();
+        int cached = counts.find(target, chemical);
+        if (cached >= 0) {
+            return limit - counts.total(cached);
         }
         int tanks = ops.tanks(target);
         if (tanks > maxCounted) {
@@ -282,26 +265,16 @@ final class ChemicalTransfer {
         for (int i = 0; i < tanks; i++) {
             S inTank = ops.inTank(target, i);
             if (!ops.isEmpty(inTank) && ops.chemical(inTank) == chemical) {
-                total += ops.amount(inTank);
+                total = StockCounts.addAmount(total, ops.amount(inTank));
             }
         }
         extractor.calls += tanks + 1;
-        if (extractor.chemicalFillSize < extractor.chemicalFillTargets.length) {
-            extractor.chemicalFillTargets[extractor.chemicalFillSize] = target;
-            extractor.chemicalFillChemicals[extractor.chemicalFillSize] = chemical;
-            extractor.chemicalFillTotals[extractor.chemicalFillSize] = total;
-            extractor.chemicalFillSize++;
-        }
+        counts.remember(target, chemical, total);
         return limit - total;
     }
 
     private static void addedToTarget(Extractor extractor, Object target, Object chemical, long amount) {
-        for (int i = 0; i < extractor.chemicalFillSize; i++) {
-            if (extractor.chemicalFillTargets[i] == target && extractor.chemicalFillChemicals[i] == chemical) {
-                extractor.chemicalFillTotals[i] += amount;
-                return;
-            }
-        }
+        extractor.destinationCounts().adjust(target, chemical, amount);
     }
 
     // ---------------------------------------------------------------- sending

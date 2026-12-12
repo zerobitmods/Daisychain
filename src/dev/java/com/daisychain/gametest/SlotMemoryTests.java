@@ -329,6 +329,34 @@ public final class SlotMemoryTests {
         return helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).size();
     }
 
+    @GameTest(template = EMPTY, timeoutTicks = 100, batch = "audit")
+    public static void farOrderFollowsPriority(GameTestHelper helper) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 2));
+        var near = new TestInventories.Counting(1);
+        var far = new TestInventories.Counting(1);
+        table(helper, A, source);
+        table(helper, C, near);
+        table(helper, B, far);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        BasePipeBlock.ensureData(helper.getLevel(), helper.absolutePos(C.south()));
+        var sender = data(helper, A.east());
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION,
+                Distribution.FARTHEST.ordinal(), PipeKind.ITEMS);
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_BATCH, 1, PipeKind.ITEMS);
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_INTERVAL, 40, PipeKind.ITEMS);
+        helper.runAfterDelay(20, () -> {
+            helper.assertTrue(far.total() == 1 && near.total() == 0, "Far did not start with the distant target");
+            data(helper, C.south()).applySetting(Direction.NORTH, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ITEMS);
+        });
+        helper.runAfterDelay(75, () -> {
+            close(helper, A, B, C);
+            helper.assertTrue(far.total() == 1 && near.total() == 1, "Far used an obsolete priority order");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = EMPTY, timeoutTicks = 60, batch = "audit")
     public static void auditRobinPriority(GameTestHelper helper) {
         var source = new TestInventories.Counting(1);
