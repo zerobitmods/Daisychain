@@ -36,6 +36,6 @@ side="BOTH"
 [[dependencies.${mod_id}]]
 modId="guideme"
 type="optional"
-versionRange="[21.1.17,)"
+versionRange="[26.1.17-beta,)"
 ordering="NONE"
 side="BOTH"
