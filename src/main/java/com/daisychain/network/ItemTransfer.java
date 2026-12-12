@@ -393,11 +393,7 @@ final class ItemTransfer {
         int moved = 0;
         int groupStart = 0;
         while (groupStart < count && remaining > 0 && extractor.calls < maxCalls && !offer.isEmpty()) {
-            int priority = destinations.get(groupStart).priority();
-            int groupEnd = groupStart + 1;
-            while (groupEnd < count && destinations.get(groupEnd).priority() == priority) {
-                groupEnd++;
-            }
+            int groupEnd = PipeNetwork.priorityEnd(destinations, groupStart);
             if (resume != null && resume.destination >= groupEnd) {
                 groupStart = groupEnd;
                 continue;
@@ -440,11 +436,17 @@ final class ItemTransfer {
                                   BlockPos sourcePos, boolean allowSelfFeed, int remaining, int fill, int maxCounted,
                                   int maxCalls) {
         int size = to - from;
-        int eligible = 0;
-        for (int i = from; i < to; i++) {
-            PipeNetwork.Endpoint destination = destinations.get(i);
-            if ((allowSelfFeed || !destination.targetPos().equals(sourcePos)) && destination.accepts(offer)) {
-                eligible++;
+        // One unit or one destination needs just the live acceptance check below.
+        int eligible = size;
+        if (remaining > 1 && size > 1) {
+            eligible = 0;
+            for (int i = from; i < to; i++) {
+                PipeNetwork.Endpoint destination = destinations.get(i);
+                if ((allowSelfFeed || !destination.targetPos().equals(sourcePos)) && destination.accepts(offer)) {
+                    if (++eligible > remaining) {
+                        break; // only the remainder matters once each share is below one
+                    }
+                }
             }
         }
         if (eligible == 0) {
@@ -461,6 +463,9 @@ final class ItemTransfer {
             int nextPosition = position;
             int first = resume == null ? 0 : Math.floorMod(resume.destination - position, size);
             for (int k = first; k < size; k++) {
+                if (base == 0 && extra == 0) {
+                    break;
+                }
                 int index = from + (position - from + k) % size;
                 if (extractor.calls >= maxCalls) {
                     if (moved + movedThisPass == 0) {
@@ -473,9 +478,6 @@ final class ItemTransfer {
                     continue;
                 }
                 int share = base + (extra > 0 ? 1 : 0);
-                if (share <= 0) {
-                    continue;
-                }
                 IItemHandler target = destination.itemHandler(level);
                 if (target == null) {
                     continue;

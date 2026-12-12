@@ -106,6 +106,23 @@ public final class PipeNetwork {
         insertEndpoints = list;
     }
 
+    /** Exclusive end of a priority group in a sorted list. Usually the whole list is one group. */
+    static int priorityEnd(List<Endpoint> sorted, int start) {
+        int count = sorted.size();
+        if (start + 1 == count) {
+            return count;
+        }
+        int priority = sorted.get(start).priority();
+        if (sorted.get(count - 1).priority() == priority) {
+            return count;
+        }
+        int end = start + 1;
+        while (end < count && sorted.get(end).priority() == priority) {
+            end++;
+        }
+        return end;
+    }
+
     /**
      * Adds this network's destinations (insert endpoints) to out in "nearest first" order for a pulling pipe at from:
      * highest priority first; within a priority, fewest pipe steps first, then shortest straight-line distance, then the
