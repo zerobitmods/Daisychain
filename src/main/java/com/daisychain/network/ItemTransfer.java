@@ -14,7 +14,6 @@ import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemHandlerHelper;
 
 import javax.annotation.Nullable;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -78,11 +77,8 @@ final class ItemTransfer {
         extractor.calls = 0;
         lastTransferId = lastTransferId == Integer.MAX_VALUE ? 1 : lastTransferId + 1;
         extractor.itemTransferId = lastTransferId; // step F65: what earlier transfers learned about slots is forgotten
-        extractor.countSize = 0;
-        extractor.fillSize = 0;
         extractor.fillSkipped = false;
         extractor.fillChecked = false;
-        extractor.refusedSize = 0;
         int destinationCount = destinations.size();
         if (destinationCount == 0) {
             return 0;
@@ -116,7 +112,7 @@ final class ItemTransfer {
         int tierLeft = tierItems;
         int sideLeft = sideBatch > 0 ? Math.min(sideBatch, tierItems) : tierItems;
         if (overrides) {
-            Arrays.fill(extractor.entryMoved, 0);
+            extractor.resetEntryCounts();
         }
         int moved = 0;
         int slot = start;
@@ -220,15 +216,6 @@ final class ItemTransfer {
                 extractor.fillPausedMask &= ~Extractor.statusBit(RESOURCE, sideIndex);
             }
         }
-        for (int i = 0; i < extractor.fillSize; i++) {
-            extractor.fillTargets[i] = null; // don't keep other mods' handlers alive between transfers
-        }
-        extractor.fillSize = 0;
-        for (int i = 0; i < extractor.refusedSize; i++) {
-            extractor.refusedTargets[i] = null; // same here: nothing of another mod's is kept between transfers
-            extractor.refusedItems[i] = null;
-        }
-        extractor.refusedSize = 0;
         return moved;
     }
 
@@ -239,10 +226,10 @@ final class ItemTransfer {
      */
     private static int roomBelowFill(Extractor extractor, IItemHandler target, Item item, int fill, int maxCounted) {
         extractor.fillChecked = true;
-        for (int i = 0; i < extractor.fillSize; i++) {
-            if (extractor.fillTargets[i] == target && extractor.fillItems[i] == item) {
-                return (int) Math.max(0L, fill - extractor.fillTotals[i]);
-            }
+        StockCounts counts = extractor.destinationCounts();
+        int cached = counts.find(target, item);
+        if (cached >= 0) {
+            return (int) Math.max(0L, fill - counts.total(cached));
         }
         int slots = target.getSlots();
         if (slots > maxCounted) {
@@ -257,12 +244,7 @@ final class ItemTransfer {
             }
         }
         extractor.calls += slots;
-        if (extractor.fillSize < extractor.fillTargets.length) {
-            extractor.fillTargets[extractor.fillSize] = target;
-            extractor.fillItems[extractor.fillSize] = item;
-            extractor.fillTotals[extractor.fillSize] = total;
-            extractor.fillSize++;
-        }
+        counts.remember(target, item, total);
         return (int) Math.max(0L, fill - total);
     }
 
@@ -294,12 +276,7 @@ final class ItemTransfer {
 
     /** Keeps the counted destination total right after items really went in. */
     private static void addedToTarget(Extractor extractor, IItemHandler target, Item item, int amount) {
-        for (int i = 0; i < extractor.fillSize; i++) {
-            if (extractor.fillTargets[i] == target && extractor.fillItems[i] == item) {
-                extractor.fillTotals[i] += amount;
-                return;
-            }
-        }
+        extractor.destinationCounts().adjust(target, item, amount);
     }
 
     /**
@@ -309,10 +286,10 @@ final class ItemTransfer {
      */
     private static int spareAboveKeep(Extractor extractor, IItemHandler source, int slots, Item item, int keep,
                                       int maxCounted) {
-        for (int i = 0; i < extractor.countSize; i++) {
-            if (extractor.countItems[i] == item) {
-                return (int) Math.min(Integer.MAX_VALUE, extractor.countTotals[i] - keep);
-            }
+        StockCounts counts = extractor.sourceCounts();
+        int cached = counts.find(null, item);
+        if (cached >= 0) {
+            return (int) Math.min(Integer.MAX_VALUE, counts.total(cached) - keep);
         }
         if (slots > maxCounted) {
             return 0;
@@ -325,22 +302,13 @@ final class ItemTransfer {
             }
         }
         extractor.calls += slots;
-        if (extractor.countSize < extractor.countItems.length) {
-            extractor.countItems[extractor.countSize] = item;
-            extractor.countTotals[extractor.countSize] = total;
-            extractor.countSize++;
-        }
+        counts.remember(null, item, total);
         return (int) Math.min(Integer.MAX_VALUE, total - keep);
     }
 
     /** Keeps the counted total right after items really left the source. */
     private static void takenFromSource(Extractor extractor, Item item, int amount) {
-        for (int i = 0; i < extractor.countSize; i++) {
-            if (extractor.countItems[i] == item) {
-                extractor.countTotals[i] -= amount;
-                return;
-            }
-        }
+        extractor.sourceCounts().adjust(null, item, -amount);
     }
 
     /**
@@ -352,7 +320,7 @@ final class ItemTransfer {
                                    List<PipeNetwork.Endpoint> destinations, BlockPos sourcePos, boolean allowSelfFeed,
                                    boolean farthestFirst, int remaining, int fill, int maxCounted, int maxCalls) {
         // Both lists are highest priority first; they differ only in the order within one priority.
-        List<PipeNetwork.Endpoint> ordered = farthestFirst ? extractor.destinationsFarthest : destinations;
+        List<PipeNetwork.Endpoint> ordered = farthestFirst ? extractor.farthestFirst() : destinations;
         int count = ordered.size();
         int moved = 0;
         int first = resume == null ? 0 : resume.destination;

@@ -11,9 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.energy.IEnergyStorage;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.IItemHandler;
@@ -104,13 +102,39 @@ final class Extractor {
      * didn't get a turn go first next tick, so one busy side can't starve the others.
      */
     int sideCursor;
-    /**
-     * Item totals counted in the source during the current transfer (for "keep in source"), so each kind of item is
-     * counted once per transfer. Reused every transfer; countSize = 0 empties it.
-     */
-    final Item[] countItems = new Item[16];
-    final long[] countTotals = new long[16];
-    int countSize;
+    // Resource passes on a side run sequentially. Reuse the same bounded counting caches for
+    // items, fluids and chemicals. Plain transfers never need to allocate either one.
+    private StockCounts sourceCounts;
+    private StockCounts destinationCounts;
+
+    StockCounts sourceCounts() {
+        if (sourceCounts == null) {
+            sourceCounts = new StockCounts();
+        }
+        return sourceCounts;
+    }
+
+    StockCounts destinationCounts() {
+        if (destinationCounts == null) {
+            destinationCounts = new StockCounts();
+        }
+        return destinationCounts;
+    }
+
+    void clearTransferCaches() {
+        while (refusedSize > 0) {
+            refusedSize--;
+            refusedTargets[refusedSize] = null;
+            refusedItems[refusedSize] = null;
+        }
+        if (sourceCounts != null) {
+            sourceCounts.clear();
+        }
+        if (destinationCounts != null) {
+            destinationCounts.clear();
+        }
+    }
+
     /** One bit per side: Keep in source is on but the source has too many slots to count, so that side is paused. */
     int keepPausedMask;
 
@@ -121,48 +145,24 @@ final class Extractor {
     static int statusBit(int resource, int side) {
         return 1 << (resource * 6 + side);
     }
-    /**
-     * Item totals counted in destinations during the current transfer (for "fill destination to"): one entry per
-     * (destination handler, item). Reused every transfer; fillSize = 0 empties it. Handlers are cleared after each
-     * transfer so nothing is kept alive.
-     */
-    final IItemHandler[] fillTargets = new IItemHandler[16];
-    final Item[] fillItems = new Item[16];
-    final long[] fillTotals = new long[16];
-    int fillSize;
     /** This transfer met a destination too big to count for "fill destination to" (it was skipped). */
     boolean fillSkipped;
     /** This transfer checked at least one destination for "fill destination to". */
     boolean fillChecked;
     /** One bit per side: Fill destination to skipped a destination last time because it was too big to count. */
     int fillPausedMask;
-    /**
-     * Fluid pipes (step 29): fluid totals counted in the source during the current transfer (Keep in source), and in
-     * destinations (Fill destination to / Max stock), one entry per (destination handler, fluid). Same rules as the item
-     * caches above; handler refs are cleared after each transfer. Totals are long because many tanks can add up.
-     */
-    final Fluid[] countFluids = new Fluid[16];
-    final long[] countFluidTotals = new long[16];
-    int countFluidSize;
-    final IFluidHandler[] fluidFillTargets = new IFluidHandler[16];
-    final Fluid[] fluidFillFluids = new Fluid[16];
-    final long[] fluidFillTotals = new long[16];
-    int fluidFillSize;
-    /**
-     * Step 172, gas pipes: the same counting caches for chemicals (ChemicalTransfer). Chemicals and handlers are kept as
-     * Object so this class names no Mekanism type; handler refs are cleared after each transfer.
-     */
-    final Object[] countChemicals = new Object[16];
-    final long[] countChemicalTotals = new long[16];
-    int countChemicalSize;
-    final Object[] chemicalFillTargets = new Object[16];
-    final Object[] chemicalFillChemicals = new Object[16];
-    final long[] chemicalFillTotals = new long[16];
-    int chemicalFillSize;
     /** Step 172: mB the current chemical transfer has really moved (kept right if a throw ends it half way). */
     long chemicalMoved;
     /** Items moved this transfer per filter entry that has its own Batch (reused; cleared at each such transfer). */
-    final int[] entryMoved = new int[ItemFilter.SIZE];
+    int[] entryMoved;
+
+    void resetEntryCounts() {
+        if (entryMoved == null) {
+            entryMoved = new int[ItemFilter.SIZE];
+        } else {
+            Arrays.fill(entryMoved, 0);
+        }
+    }
     /**
      * Step F102: what the upgrade's amount and the side's Batch still allow in the current chemical transfer, shared by
      * its four type passes (ChemicalTransfer).
@@ -202,7 +202,7 @@ final class Extractor {
     boolean needsResort;
     final ArrayList<PipeNetwork.Endpoint> destinations = new ArrayList<>();
     /** The same destinations for "farthest first": highest priority first, then farthest first within a priority. */
-    final ArrayList<PipeNetwork.Endpoint> destinationsFarthest = new ArrayList<>();
+    private ArrayList<PipeNetwork.Endpoint> destinationsFarthest;
     /**
      * Step 84, energy pipes: route tier per network endpoint (by Endpoint.index; -1 = can't be reached), the best of them
      * (what this pipe's pull sides run at), and the FE cap per route tier for the transfer in progress. Set by bindTo.
@@ -468,17 +468,8 @@ final class Extractor {
         Arrays.fill(overflowTurns, null);
         destinations.clear();
         network.orderDestinations(pos, destinations); // step 39: no per-pipe sort or garbage
-        destinationsFarthest.clear();
-        int start = 0;
-        while (start < destinations.size()) {
-            int end = start + 1;
-            while (end < destinations.size() && destinations.get(end).priority() == destinations.get(start).priority()) {
-                end++;
-            }
-            for (int i = end - 1; i >= start; i--) {
-                destinationsFarthest.add(destinations.get(i));
-            }
-            start = end;
+        if (destinationsFarthest != null) {
+            destinationsFarthest.clear();
         }
         if (network.hasTiers()) {
             int endpointCount = network.endpointCount();
@@ -490,6 +481,30 @@ final class Extractor {
             bestRouteTier = 0;
         }
         Arrays.fill(sideBackoff, 1);
+    }
+
+    /** Reverse distances within each priority only when a side actually uses Far. */
+    ArrayList<PipeNetwork.Endpoint> farthestFirst() {
+        if (destinations.size() < 2) {
+            return destinations;
+        }
+        if (destinationsFarthest == null) {
+            destinationsFarthest = new ArrayList<>(destinations.size());
+        } else if (!destinationsFarthest.isEmpty()) {
+            return destinationsFarthest;
+        }
+        int start = 0;
+        while (start < destinations.size()) {
+            int end = start + 1;
+            while (end < destinations.size() && destinations.get(end).priority() == destinations.get(start).priority()) {
+                end++;
+            }
+            for (int i = end - 1; i >= start; i--) {
+                destinationsFarthest.add(destinations.get(i));
+            }
+            start = end;
+        }
+        return destinationsFarthest;
     }
 
     /**
