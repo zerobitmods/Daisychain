@@ -967,6 +967,7 @@ public final class NetworkManager {
             HandlerFailures.side(extractor, direction, e);
             return 0;
         } finally {
+            extractor.clearTransferCaches(); // release handler references even when a transfer throws
             extractor.busy = false;
         }
     }

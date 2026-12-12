@@ -13,7 +13,6 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 
 import javax.annotation.Nullable;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -55,8 +54,6 @@ final class FluidTransfer {
                         int tierAmount, int sideBatch, int keep, int fill, int maxCounted, int maxTanks,
                         int maxCalls) {
         extractor.calls = 0;
-        extractor.countFluidSize = 0;
-        extractor.fluidFillSize = 0;
         extractor.fillSkipped = false;
         extractor.fillChecked = false;
         if (destinations.isEmpty() || tierAmount <= 0) {
@@ -81,7 +78,7 @@ final class FluidTransfer {
             extractor.keepPausedMask &= ~Extractor.statusBit(RESOURCE, sideIndex);
         }
         if (overrides) {
-            Arrays.fill(extractor.entryMoved, 0);
+            extractor.resetEntryCounts();
         }
         int tierLeft = tierAmount;
         int sideLeft = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
@@ -139,7 +136,7 @@ final class FluidTransfer {
                     ? splitRoundRobin(level, extractor, sideIndex, source, offer, destinations, sourcePos,
                             allowSelfFeed, fluidFill, maxCounted, maxCalls)
                     : sendInOrder(level, extractor, source, offer,
-                            distribution == Distribution.FARTHEST ? extractor.destinationsFarthest : destinations,
+                            distribution == Distribution.FARTHEST ? extractor.farthestFirst() : destinations,
                             sourcePos, allowSelfFeed, fluidFill, maxCounted, maxCalls);
             if (sent > 0 && fluidKeep > 0) {
                 takenFromSource(extractor, inTank.getFluid(), sent);
@@ -165,10 +162,6 @@ final class FluidTransfer {
                 extractor.fillPausedMask &= ~Extractor.statusBit(RESOURCE, sideIndex);
             }
         }
-        for (int i = 0; i < extractor.fluidFillSize; i++) {
-            extractor.fluidFillTargets[i] = null; // don't keep other mods' handlers alive between transfers
-        }
-        extractor.fluidFillSize = 0;
         return moved;
     }
 
@@ -180,10 +173,10 @@ final class FluidTransfer {
      */
     private static long spareAboveKeep(Extractor extractor, IFluidHandler source, int tanks, Fluid fluid, int keep,
                                        int maxCounted) {
-        for (int i = 0; i < extractor.countFluidSize; i++) {
-            if (extractor.countFluids[i] == fluid) {
-                return extractor.countFluidTotals[i] - keep;
-            }
+        StockCounts counts = extractor.sourceCounts();
+        int cached = counts.find(null, fluid);
+        if (cached >= 0) {
+            return counts.total(cached) - keep;
         }
         if (tanks > maxCounted) {
             return 0;
@@ -196,22 +189,13 @@ final class FluidTransfer {
             }
         }
         extractor.calls += tanks;
-        if (extractor.countFluidSize < extractor.countFluids.length) {
-            extractor.countFluids[extractor.countFluidSize] = fluid;
-            extractor.countFluidTotals[extractor.countFluidSize] = total;
-            extractor.countFluidSize++;
-        }
+        counts.remember(null, fluid, total);
         return total - keep;
     }
 
     /** Keeps the counted source total right after fluid really left it. */
     private static void takenFromSource(Extractor extractor, Fluid fluid, int amount) {
-        for (int i = 0; i < extractor.countFluidSize; i++) {
-            if (extractor.countFluids[i] == fluid) {
-                extractor.countFluidTotals[i] -= amount;
-                return;
-            }
-        }
+        extractor.sourceCounts().adjust(null, fluid, -amount);
     }
 
     /**
@@ -242,10 +226,10 @@ final class FluidTransfer {
     /** limit minus what the destination already holds of this fluid (any data), counted once per transfer. */
     private static long roomBelow(Extractor extractor, IFluidHandler target, Fluid fluid, int limit, int maxCounted) {
         extractor.fillChecked = true;
-        for (int i = 0; i < extractor.fluidFillSize; i++) {
-            if (extractor.fluidFillTargets[i] == target && extractor.fluidFillFluids[i] == fluid) {
-                return limit - extractor.fluidFillTotals[i];
-            }
+        StockCounts counts = extractor.destinationCounts();
+        int cached = counts.find(target, fluid);
+        if (cached >= 0) {
+            return limit - counts.total(cached);
         }
         int tanks = target.getTanks();
         if (tanks > maxCounted) {
@@ -260,23 +244,13 @@ final class FluidTransfer {
             }
         }
         extractor.calls += tanks + 1;
-        if (extractor.fluidFillSize < extractor.fluidFillTargets.length) {
-            extractor.fluidFillTargets[extractor.fluidFillSize] = target;
-            extractor.fluidFillFluids[extractor.fluidFillSize] = fluid;
-            extractor.fluidFillTotals[extractor.fluidFillSize] = total;
-            extractor.fluidFillSize++;
-        }
+        counts.remember(target, fluid, total);
         return limit - total;
     }
 
     /** Keeps the counted destination total right after fluid really went in. */
     private static void addedToTarget(Extractor extractor, IFluidHandler target, Fluid fluid, int amount) {
-        for (int i = 0; i < extractor.fluidFillSize; i++) {
-            if (extractor.fluidFillTargets[i] == target && extractor.fluidFillFluids[i] == fluid) {
-                extractor.fluidFillTotals[i] += amount;
-                return;
-            }
-        }
+        extractor.destinationCounts().adjust(target, fluid, amount);
     }
 
     // ---------------------------------------------------------------- sending
