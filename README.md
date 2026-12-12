@@ -2,7 +2,7 @@
 
 Fast, lag-friendly pipes for items, fluids, energy, redstone signals and Mekanism chemicals, built for big modpacks and busy servers.
 
-Minecraft 1.21.1 · NeoForge 21.1.49+ · MIT license · version 1.6.3
+Minecraft 1.21.1 · NeoForge 21.1.49+ · MIT license · version 1.7.0
 
 ## What it adds
 
@@ -49,7 +49,7 @@ You need Java 21.
 
 ## Commands
 
-Operators (permission level 2) can use `/daisychain stats` to see how much work pipes are doing, `/daisychain lag [seconds]` to find the networks that cost the most, `/daisychain network <x y z>` to inspect a network and `/daisychain version` to check the version. Every player can use `/daisychain undo` and `/daisychain redo` for the Settings Copier.
+Operators (permission level 2) can use `/daisychain stats` to see how much work pipes are doing, `/daisychain lag [seconds]` to find the networks that cost the most, `/daisychain stuck [minutes]` to list pull sides that have had something to send with nowhere to put it, `/daisychain network <x y z>` to inspect a network and `/daisychain version` to check the version. Every player can use `/daisychain undo` and `/daisychain redo` for the Settings Copier.
 
 ## License and credits
 
