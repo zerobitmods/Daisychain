@@ -27,7 +27,7 @@ import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 /**
- * Step P61: item moves between plain vanilla containers (step P60's trusted handlers) share one root transaction across
+ * Item moves between trusted handlers share one root transaction across
  * transfers instead of opening one each. Each test runs in its own batch: the counters are shared by the whole server,
  * and a failed group pauses grouping everywhere for a while.
  */
@@ -239,6 +239,92 @@ public final class GroupTests {
             helper.assertTrue(o == 0, o + " shared roots opened with sharing turned off in the config");
             helper.succeed();
         });
+    }
+
+    /** A mixed chest-to-standard route must keep working when sharing changes on the same cached storage. */
+    @GameTest(template = EMPTY, batch = "standardHandlerSwitch", timeoutTicks = 140)
+    public static void standardStorageSwitchKeepsMixedRouteWorking(GameTestHelper helper) {
+        NetworkManager.endGroupPauseForTest();
+        Container source = chest(helper, SOURCE);
+        var target = new ItemStacksResourceHandler(32);
+        table(helper, ONE, target);
+        line(helper, SOURCE.east(), 3);
+        pull(helper, SOURCE.east(), NETHER_STAR);
+        // Step P72: no "nothing grouped while it's off" check on the group count here. The count is server-wide, and
+        // pipes left by earlier batches (26.1 keeps finished test areas, so their networks keep moving) sometimes
+        // open groups during this test. standardHandlerTrustFollowsConfigAndIdentity checks that the switch makes this
+        // storage untrusted.
+        int committed = TransactionLeaks.groupsCommitted();
+        boolean before = DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.get();
+        DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.set(false);
+        source.setItem(0, new ItemStack(Items.DIRT, 64));
+        helper.runAfterDelay(40, () -> {
+            DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.set(before);
+            helper.assertTrue(total(source) == 0, "Disabling sharing stopped the route");
+            assertStorage(helper, target, 64, 0);
+            source.setItem(0, new ItemStack(Items.SAND, 17));
+        });
+        helper.runAfterDelay(110, () -> {
+            SwitchableInventory.set(helper.absolutePos(ONE), false);
+            helper.assertTrue(total(source) == 0, "Enabling sharing stopped the route");
+            assertStorage(helper, target, 64, 17);
+            helper.assertTrue(TransactionLeaks.groupsCommitted() > committed, "Mixed route never shared a transaction");
+            helper.succeed();
+        });
+    }
+
+    /** A failure after the second insert must also undo the first move in the group. */
+    @GameTest(template = EMPTY, batch = "standardHandlerRollback", timeoutTicks = 320)
+    public static void standardStorageRollsBackAndRetries(GameTestHelper helper) {
+        NetworkManager.endGroupPauseForTest();
+        var source = new ItemStacksResourceHandler(1024);
+        var target = new ItemStacksResourceHandler(1024);
+        source.set(0, ItemResource.of(Items.DIRT), 64);
+        source.set(1, ItemResource.of(Items.SAND), 17);
+        table(helper, SOURCE, source);
+        table(helper, ONE, target);
+        line(helper, SOURCE.east(), 3);
+        pull(helper, SOURCE.east(), NETHER_STAR);
+        int aborted = TransactionLeaks.groupsRolledBack();
+        NetworkManager.failGroupedMoveIntoForTest(helper.absolutePos(ONE), 1);
+        helper.onEachTick(() -> helper.assertFalse(NetworkManager.groupOpenForTest(),
+                "Shared transaction outlived the tick"));
+        helper.runAfterDelay(40, () -> {
+            boolean pending = NetworkManager.groupedFailPendingForTest();
+            NetworkManager.failNextGroupedMoveIntoForTest(null);
+            helper.assertFalse(pending, "The forced failure never ran");
+            helper.assertTrue(TransactionLeaks.groupsRolledBack() > aborted, "The shared transaction did not roll back");
+            assertStorage(helper, source, 64, 17);
+            assertStorage(helper, target, 0, 0);
+        });
+        // A throwing destination is skipped for 200 ticks. Its large source can take several more
+        // bounded scans to wrap back to the two original slots.
+        helper.runAfterDelay(290, () -> {
+            NetworkManager.endGroupPauseForTest();
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            SwitchableInventory.set(helper.absolutePos(ONE), false);
+            assertStorage(helper, source, 0, 0);
+            assertStorage(helper, target, 64, 17);
+            helper.assertTrue(itemsOnGround(helper) == 0, "The retry dropped items");
+            helper.succeed();
+        });
+    }
+
+    // The scan cursor can wrap during quarantine, so a retry can deliver the stacks in either order.
+    private static void assertStorage(GameTestHelper helper, ItemStacksResourceHandler storage,
+                                      int expectedDirt, int expectedSand) {
+        int dirt = 0;
+        int sand = 0;
+        for (int i = 0; i < storage.size(); i++) {
+            int count = storage.getAmountAsInt(i);
+            if (count == 0) continue;
+            ItemResource resource = storage.getResource(i);
+            if (resource.is(Items.DIRT)) dirt += count;
+            else if (resource.is(Items.SAND)) sand += count;
+            else helper.fail("Unexpected item in slot " + i + " " + resource);
+        }
+        helper.assertTrue(dirt == expectedDirt && sand == expectedSand,
+                "Expected " + expectedDirt + " dirt and " + expectedSand + " sand, got " + dirt + " and " + sand);
     }
 
     /** Thirteen stacks from chest to chest take one or a few shared roots instead of one root per stack. */
@@ -602,7 +688,7 @@ public final class GroupTests {
         }
     }
 
-    private static void table(GameTestHelper helper, BlockPos pos, Watching inventory) {
+    private static void table(GameTestHelper helper, BlockPos pos, ItemStacksResourceHandler inventory) {
         SwitchableInventory.setHandler(helper.absolutePos(pos), inventory);
         helper.setBlock(pos, Blocks.ENCHANTING_TABLE.defaultBlockState());
     }

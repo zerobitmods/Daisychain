@@ -1061,7 +1061,7 @@ public final class NetworkManager {
         MoveBatch batch = MoveBatch.MOVES;
         batch.off = extractor.batchOffUntil > level.getGameTime(); // step P10: after a batch commit threw
         batch.undoneWhole = false;
-        // Step P61: only item moves share a root across transfers (between plain vanilla containers), and not while
+        // Step P61: only item moves between trusted handlers can share a root across transfers, and not while
         // /daisychain lag times each transfer by itself. Step P63: nor when the server config turns sharing off.
         batch.startTransfer(groupingAllowed && resource == PipeKind.ITEMS && lagProbe == null && !extractor.groupingOff,
                 resource != PipeKind.ITEMS);

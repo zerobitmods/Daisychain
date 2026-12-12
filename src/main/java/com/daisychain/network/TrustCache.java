@@ -1,5 +1,6 @@
 package com.daisychain.network;
 
+import com.daisychain.config.DaisychainConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
@@ -16,18 +17,20 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 import net.neoforged.neoforge.transfer.item.VanillaContainerWrapper;
 
 import javax.annotation.Nullable;
 
 /**
- * Step P60: whether an item handler is NeoForge's own wrapper of a plain vanilla container (a single chest, trapped or
+ * Item handlers eligible for shared transactions are NeoForge's exact ItemStacksResourceHandler
+ * and its own wrapper of a plain vanilla container (a single chest, trapped or
  * copper chest, barrel, hopper, dispenser or dropper of exactly the vanilla class). Moves between two of these run only
  * NeoForge's and the game's own code, which keeps every change in NeoForge's undo records: an insert that takes none
  * changes nothing, and taking what a slot shows gives exactly that. Step P61 lets such moves share one transaction across
  * transfers.
  * <p>
- * The proof (exact class, and the handler is the very wrapper NeoForge keeps for that container) runs once per handler
+ * The vanilla proof (exact class and wrapper identity) runs once per handler
  * object, when it first shows up. Each later ask is a few field reads on the remembered block entity: it is still in the
  * world, is still a single chest, and has no loot table waiting (filling a chest from its loot table runs loot code).
  * One per cached capability (a destination's shared caps, a pull side); server thread only.
@@ -48,6 +51,17 @@ public final class TrustCache {
     public boolean trusted(ServerLevel level, BlockPos pos, @Nullable ResourceHandler<ItemResource> handler) {
         if (handler == null) {
             return false;
+        }
+        // Step P72: the stock handler owns its slot list, journals changes per slot, and has no commit callback.
+        // Even a subclass that only overrides onContentsChanged can depend on commit timing.
+        if (handler.getClass() == ItemStacksResourceHandler.class) {
+            if (handler != this.handler) {
+                this.handler = handler;
+                container = null;
+                trusted = true;
+            }
+            // Recheck the switch on a cache hit. Toggling it must never undo a revocation.
+            return trusted && DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.getAsBoolean();
         }
         if (handler != this.handler) {
             BlockEntity found = level.getBlockEntity(pos);

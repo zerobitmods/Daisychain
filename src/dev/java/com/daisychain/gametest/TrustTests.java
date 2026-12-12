@@ -1,5 +1,6 @@
 package com.daisychain.gametest;
 
+import com.daisychain.config.DaisychainConfig;
 import com.daisychain.network.TrustCache;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -14,10 +15,11 @@ import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 
 /**
- * Step P60: which item handlers count as trusted (NeoForge's own wrapper of a plain vanilla container), so moves between
- * them can later share one transaction (step P61). Asked straight from the capability, as the pipes ask.
+ * Which item handlers can safely share a transaction. Vanilla containers are checked through their capability,
+ * and the standard NeoForge handler is checked directly, including its config and revocation rules.
  */
 public final class TrustTests {
     private static final String EMPTY = "empty";
@@ -55,6 +57,32 @@ public final class TrustTests {
         boolean modded = trusted(helper, new TrustCache(), table);
         SwitchableInventory.set(helper.absolutePos(table), false);
         helper.assertFalse(modded, "Another mod's handler is trusted");
+        helper.succeed();
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 20, batch = "standardHandlerConfig")
+    public static void standardHandlerTrustFollowsConfigAndIdentity(GameTestHelper helper) {
+        var cache = new TrustCache();
+        var pos = helper.absolutePos(AT);
+        var level = helper.getLevel();
+        var inventory = new ItemStacksResourceHandler(1024);
+        boolean before = DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.get();
+        try {
+            DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.set(true);
+            helper.assertTrue(cache.trusted(level, pos, inventory), "Standard storage should be eligible");
+            DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.set(false);
+            helper.assertFalse(cache.trusted(level, pos, inventory), "Cached storage ignored the switch");
+            DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.set(true);
+            helper.assertTrue(cache.trusted(level, pos, inventory), "Storage stayed disabled");
+            cache.revoke();
+            helper.assertFalse(cache.trusted(level, pos, inventory), "Revoked storage was trusted again");
+            helper.assertFalse(cache.trusted(level, pos, new ItemStacksResourceHandler(1024) {}),
+                    "Even an empty subclass must stay isolated");
+            helper.assertTrue(cache.trusted(level, pos, new ItemStacksResourceHandler(1024)),
+                    "A replacement did not get its own check");
+        } finally {
+            DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.set(before);
+        }
         helper.succeed();
     }
 

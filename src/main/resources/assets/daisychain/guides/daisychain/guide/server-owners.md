@@ -22,6 +22,11 @@ Everything lives in `config/daisychain-server.toml`: speeds for every upgrade ti
 apply while the server is running, so there's no restart needed. Every value has a safe range too, so a typo won't take anything
 down.
 
+**Item transfers.** With `group_vanilla_moves` enabled, pipes can share a transaction across several moves
+between plain containers. The `group_standard_item_moves` setting includes storage that uses NeoForge's standard
+item handler unchanged. Both settings default to on. Turn off the second one to keep sharing only for vanilla
+containers. Custom handlers always run separately.
+
 Each player also gets their own `config/daisychain-client.toml` for personal things like hints and which view screens open in.
 
 ## Block tags

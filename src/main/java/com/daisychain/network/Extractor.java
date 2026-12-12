@@ -48,7 +48,7 @@ final class Extractor {
     int holdRecheck;
     /** Step P58: transfers of this pipe rolled back whole for a leak (only ever counted on a leak). */
     int undoneBatches;
-    /** Step P61: per side, whether the item handler pulled from is a plain vanilla container's (made on first ask). */
+    /** Step P61: per side, whether the item handler pulled from can share a transaction (made on first ask). */
     final TrustCache[] sourceTrust = new TrustCache[6];
     /** Step P61, for the tests: this pipe's moves never share a root across transfers. */
     boolean groupingOff;

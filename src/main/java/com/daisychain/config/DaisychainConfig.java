@@ -48,6 +48,7 @@ public final class DaisychainConfig {
     public static final ModConfigSpec.IntValue MAX_SLOTS_COUNTED;
     public static final ModConfigSpec.DoubleValue MAX_MILLISECONDS_PER_TICK;
     public static final ModConfigSpec.BooleanValue GROUP_VANILLA_MOVES;
+    public static final ModConfigSpec.BooleanValue GROUP_STANDARD_ITEM_MOVES;
     public static final ModConfigSpec.IntValue MAX_IDLE_BACKOFF;
     public static final ModConfigSpec.IntValue MAX_EMPTY_WAIT_TICKS;
     public static final ModConfigSpec.IntValue BLOCKED_WAIT_TICKS;
@@ -199,6 +200,11 @@ public final class DaisychainConfig {
                         "cheaper. If something goes wrong inside a shared one, that tick's moves are undone and sharing",
                         "pauses for 10 seconds. Set to false to give every move its own transaction (slower).")
                 .define("group_vanilla_moves", true);
+        GROUP_STANDARD_ITEM_MOVES = builder
+                .comment("Also group item moves using NeoForge's unmodified ItemStacksResourceHandler.",
+                        "Requires group_vanilla_moves. Custom handlers and subclasses always stay separate.",
+                        "Turn this off to limit sharing to vanilla containers.")
+                .define("group_standard_item_moves", true);
         builder.pop();
 
         builder.comment("Idle behaviour").push("idle");

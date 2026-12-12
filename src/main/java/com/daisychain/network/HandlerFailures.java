@@ -55,7 +55,7 @@ final class HandlerFailures {
     }
 
     /**
-     * Step P61: something went wrong in the root that moves between plain vanilla containers share across transfers.
+     * Step P61: something went wrong in the root that moves between trusted handlers share across transfers.
      * applied: its commit callback threw after everything was applied; otherwise the whole group was rolled back (nothing
      * of it moved). Either way the pipes move transfer by transfer, as before, for QUARANTINE_TICKS.
      */

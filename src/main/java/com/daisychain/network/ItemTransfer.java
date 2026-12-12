@@ -91,7 +91,7 @@ final class ItemTransfer {
         BlockPos sourcePos = extractor.pos.relative(side);
         MoveBatch batch = MoveBatch.MOVES;
         if (batch.pure) {
-            // Step P61: moves may share the group root only while every handler asked is a plain vanilla container's.
+            // A group can stay open only while every handler is trusted.
             TrustCache trust = extractor.sourceTrust(side);
             if (trust.trusted(level, sourcePos, source)) {
                 batch.sourceTrust = trust;
@@ -624,7 +624,7 @@ final class ItemTransfer {
 
     /**
      * Step P61: target, after leaving the shared group root if the move from source to it can't run there: target isn't
-     * a plain vanilla container's, or it is the source itself (a move inside one container can change the slot it takes
+     * trusted, or it is the source itself (a move inside one container can change the slot it takes
      * from). Before anything else asks target, so no other mod's handler runs inside the group.
      */
     @Nullable

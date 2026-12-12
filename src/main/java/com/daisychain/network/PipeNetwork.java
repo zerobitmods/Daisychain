@@ -660,7 +660,7 @@ public final class PipeNetwork {
         }
 
         /**
-         * Step P61: whether handler (this destination's item handler, just read) is a plain vanilla container's
+         * Step P61: whether this destination's item handler can share a transaction
          * (TrustCache). A few field reads once proved.
          */
         boolean itemTrusted(ServerLevel level, ResourceHandler<ItemResource> handler) {
@@ -787,7 +787,7 @@ public final class PipeNetwork {
         long failedUntil;
         @Nullable
         Object failedTarget;
-        /** Step P61: whether the item handler is a plain vanilla container's (made on first ask). */
+        /** Step P61: whether the item handler can share a transaction (made on first ask). */
         @Nullable
         TrustCache itemTrust;
         /** Valid networks with an endpoint using these. */

@@ -98,6 +98,7 @@
   "daisychain.configuration.max_handler_calls_per_tick": "Inventory calls per tick (per dimension)",
   "daisychain.configuration.max_milliseconds_per_tick": "Milliseconds per tick (per dimension)",
   "daisychain.configuration.group_vanilla_moves": "Share one transaction for vanilla container moves",
+  "daisychain.configuration.group_standard_item_moves": "Include standard NeoForge item storage in shared transactions",
   "daisychain.configuration.idle": "Idle behavior",
   "daisychain.configuration.max_backoff_multiplier": "Max slow-down when blocked",
   "daisychain.configuration.max_empty_wait_ticks": "Max wait when there is nothing to pull",
