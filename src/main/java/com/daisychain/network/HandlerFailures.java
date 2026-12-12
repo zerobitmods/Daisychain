@@ -30,6 +30,11 @@ final class HandlerFailures {
         warn("pulling from the block next to " + extractor.pos.toShortString() + " (" + side.getName() + " side)", e);
     }
 
+    /** Step 217: a source threw while being given back what it had handed over; the rest goes to other destinations. */
+    static void putBackSource(Extractor extractor, RuntimeException e) {
+        warn("giving back to the block a pipe at " + extractor.pos.toShortString() + " pulled from", e);
+    }
+
     private static void warn(String what, RuntimeException e) {
         warnings++;
         if (warnings == 1) {

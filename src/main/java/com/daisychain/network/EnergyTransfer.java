@@ -368,19 +368,29 @@ final class EnergyTransfer {
      */
     private static void putBack(ServerLevel level, Extractor extractor, IEnergyStorage source, int rest,
                                 IEnergyStorage failed, List<PipeNetwork.Endpoint> others) {
-        rest -= Math.max(0, Math.min(rest, source.receiveEnergy(rest, false)));
-        extractor.calls++;
+        // Step 217: each call is guarded, so a storage that throws here can't stop the rest going to the next one.
+        try {
+            extractor.calls++;
+            rest -= Math.max(0, Math.min(rest, source.receiveEnergy(rest, false)));
+        } catch (RuntimeException e) {
+            HandlerFailures.putBackSource(extractor, e);
+        }
         // Step 190: first into destinations that take energy; only if some is still left, into the ones switched off
         // for energy rather than lose it.
         for (int pass = 0; pass < 2 && rest > 0; pass++) {
             for (int i = 0; i < others.size() && rest > 0; i++) {
-                if (others.get(i).acceptsEnergy() != (pass == 0)) {
+                PipeNetwork.Endpoint endpoint = others.get(i);
+                if (endpoint.acceptsEnergy() != (pass == 0)) {
                     continue;
                 }
-                IEnergyStorage other = others.get(i).energyHandler(level);
+                IEnergyStorage other = endpoint.energyHandler(level);
                 if (other != null && other != failed && other != source) {
-                    rest -= Math.max(0, Math.min(rest, other.receiveEnergy(rest, false)));
-                    extractor.calls++;
+                    try {
+                        extractor.calls++;
+                        rest -= Math.max(0, Math.min(rest, other.receiveEnergy(rest, false)));
+                    } catch (RuntimeException e) {
+                        HandlerFailures.destination(level, endpoint, "energy", e);
+                    }
                 }
             }
         }

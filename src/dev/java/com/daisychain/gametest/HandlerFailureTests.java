@@ -134,16 +134,30 @@ public final class HandlerFailureTests {
      */
     @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void fluidPutBackNeverDeletes(GameTestHelper helper) {
-        fluidPutBack(helper, false);
+        fluidPutBack(helper, false, false);
+    }
+
+    /**
+     * Step 217: the same, but the source throws when the rest is given back to it: the other half still goes to the
+     * switched-off destination instead of being lost.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void fluidPutBackPastThrowingSource(GameTestHelper helper) {
+        fluidPutBack(helper, false, true);
     }
 
     private static void fluidPutBack(GameTestHelper helper, boolean withAccepting) {
+        fluidPutBack(helper, withAccepting, false);
+    }
+
+    private static void fluidPutBack(GameTestHelper helper, boolean withAccepting, boolean throwingSource) {
         BlockPos source = helper.absolutePos(SOURCE);
         BlockPos half = helper.absolutePos(THROWING);
         BlockPos off = helper.absolutePos(NORMAL);
         BlockPos accepting = helper.absolutePos(new BlockPos(4, 1, 3)); // south of the last pipe
-        FluidTestHandlers.GiveOnly giver =
-                new FluidTestHandlers.GiveOnly(new FluidStack(net.minecraft.world.level.material.Fluids.WATER, 1_000));
+        FluidStack water = new FluidStack(net.minecraft.world.level.material.Fluids.WATER, 1_000);
+        net.neoforged.neoforge.fluids.capability.templates.FluidTank giver = throwingSource
+                ? new FluidTestHandlers.ThrowsBack(water) : new FluidTestHandlers.GiveOnly(water);
         FluidTestHandlers.TakesHalf taker = new FluidTestHandlers.TakesHalf();
         net.neoforged.neoforge.fluids.capability.templates.FluidTank offTank =
                 new net.neoforged.neoforge.fluids.capability.templates.FluidTank(1_000_000);
