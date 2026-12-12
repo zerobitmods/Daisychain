@@ -253,6 +253,35 @@ public final class SlotMemoryTests {
         }
     }
 
+    /**
+     * Step P66: a destination with thousands of slots, the first 3000 full, and a pull side woken every tick (a
+     * redstone clock elsewhere on the network does that). The wake drops the side's own resume point, so the
+     * destination's slot hint must move on when the call limit runs out, or every transfer re-asks the same full
+     * slots and the item never goes in (P65 code: 0 delivered).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100, batch = "hintWake")
+    public static void bigDestinationHintSurvivesWake(GameTestHelper helper) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 1));
+        var big = new TestInventories.Counting(4096);
+        for (int i = 0; i < 3000; i++) {
+            big.setStackInSlot(i, new ItemStack(Items.STONE, 64));
+        }
+        table(helper, A, source);
+        table(helper, C, big);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        var pipe = helper.absolutePos(A.east());
+        helper.onEachTick(() -> com.daisychain.network.NetworkManager.get(helper.getLevel()).wakeExtractor(pipe));
+        helper.runAfterDelay(60, () -> {
+            close(helper, A, C);
+            helper.assertTrue(source.total() == 0 && big.total() == 3000 * 64 + 1,
+                    "The item never reached the open slots past the full ones (source still has " + source.total()
+                            + ", " + big.calls + " calls on the big storage)");
+            helper.succeed();
+        });
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private static void expect(GameTestHelper helper, TestInventories.Counting inventory, int slot, Item item, int count) {

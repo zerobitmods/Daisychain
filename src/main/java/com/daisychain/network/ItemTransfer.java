@@ -735,6 +735,10 @@ final class ItemTransfer {
             if (hinted) {
                 s = asked >= targetSlots - start ? asked - (targetSlots - start) : start + asked;
                 if (extractor.calls >= maxCalls) {
+                    // Step 188: a destination with thousands of slots stops at the call limit like everything else;
+                    // the next transfer starts at this slot, so the slots past it are still reached. Step P66: kept
+                    // next to the side's own resume point (P65), which a wake or a different first item drops.
+                    destination.itemSlotHint = s;
                     extractor.itemScans[sideIndex] = new Scan(offer.copyWithCount(1), index,
                             new java.lang.ref.WeakReference<>(target), targetSlots, s, rounds - asked);
                     outOfCalls = true;
