@@ -352,33 +352,6 @@ public final class ItemFilter {
         return slot >= 0 && slot < SIZE ? display[slot] : ItemStack.EMPTY;
     }
 
-    /** True if an ITEM-mode entry already lists this item (or, for a fluid ghost, this fluid). */
-    public boolean listsItem(ItemStack stack) {
-        if (stack.isEmpty()) {
-            return false;
-        }
-        SimpleFluidContent content = FluidGhost.contentOf(stack);
-        if (ChemicalGhost.isGhost(stack)) {
-            for (int i = 0; i < SIZE; i++) {
-                if (chemicalEntry[i] && modes[i] == MatchMode.ITEM && ChemicalGhost.sameChemical(entries[i], stack)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        return content != null ? fluids.contains(content.getFluid()) : items.contains(stack.getItem());
-    }
-
-    /** The first empty entry, or -1 if all 54 are used. */
-    public int firstEmpty() {
-        for (int i = 0; i < SIZE; i++) {
-            if (entries[i].isEmpty()) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
     // ---------------------------------------------------------------- editing (server)
 
     /**

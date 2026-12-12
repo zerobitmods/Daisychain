@@ -364,18 +364,20 @@ final class ChemicalTransfer {
         long now = level.getGameTime();
         int groupStart = 0;
         while (groupStart < count && remaining > 0 && extractor.calls < maxCalls) {
-            int priority = destinations.get(groupStart).priority();
-            int groupEnd = groupStart + 1;
-            while (groupEnd < count && destinations.get(groupEnd).priority() == priority) {
-                groupEnd++;
-            }
+            int groupEnd = PipeNetwork.priorityEnd(destinations, groupStart);
             int size = groupEnd - groupStart;
-            int eligible = 0;
-            for (int i = groupStart; i < groupEnd; i++) {
-                PipeNetwork.Endpoint destination = destinations.get(i);
-                if ((allowSelfFeed || !destination.targetPos().equals(sourcePos))
-                        && destination.acceptsChemical(ops, chemical) && destination.chemicalFailedUntil <= now) {
-                    eligible++;
+            // One unit or one destination needs just the live acceptance check below.
+            int eligible = size;
+            if (remaining > 1 && size > 1) {
+                eligible = 0;
+                for (int i = groupStart; i < groupEnd; i++) {
+                    PipeNetwork.Endpoint destination = destinations.get(i);
+                    if ((allowSelfFeed || !destination.targetPos().equals(sourcePos))
+                            && destination.acceptsChemical(ops, chemical) && destination.chemicalFailedUntil <= now) {
+                        if (++eligible > remaining) {
+                            break; // only the remainder matters once each share is below one
+                        }
+                    }
                 }
             }
             int remembered = extractor.turn(RESOURCE, sideIndex, groupStart);
@@ -387,6 +389,9 @@ final class ChemicalTransfer {
                 int nextPosition = position;
                 boolean sourceEmpty = false;
                 for (int k = 0; k < size && extractor.calls < maxCalls; k++) {
+                    if (base == 0 && extra == 0) {
+                        break;
+                    }
                     int index = groupStart + (position - groupStart + k) % size;
                     PipeNetwork.Endpoint destination = destinations.get(index);
                     if ((!allowSelfFeed && destination.targetPos().equals(sourcePos))
@@ -394,9 +399,6 @@ final class ChemicalTransfer {
                         continue;
                     }
                     long share = base + (extra > 0 ? 1 : 0);
-                    if (share <= 0) {
-                        continue;
-                    }
                     H target = (H) destination.chemicalHandler(level, type);
                     if (target == null) {
                         continue;
