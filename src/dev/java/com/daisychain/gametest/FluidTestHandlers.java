@@ -74,6 +74,19 @@ public final class FluidTestHandlers {
         }
     }
 
+    /** Step F136: gives what it holds and throws when anything is put back into it. */
+    static final class ThrowsBack extends FluidTank {
+        ThrowsBack(FluidStack contents) {
+            super(1_000_000);
+            setFluid(contents.copy());
+        }
+
+        @Override
+        public int fill(FluidStack resource, FluidAction action) {
+            throw new IllegalStateException("Daisychain test: this tank throws when given fluid");
+        }
+    }
+
     /** Promises to take everything (simulation) and really takes only half. */
     static final class TakesHalf extends FluidTank {
         TakesHalf() {

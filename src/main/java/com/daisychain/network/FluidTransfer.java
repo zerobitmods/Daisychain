@@ -442,22 +442,32 @@ final class FluidTransfer {
         // Step F110 (port of 186 and 190): clamped (a handler answering more than it was given can't grow what is left).
         // First into destinations that take this fluid; only if some is still left, into the others (switched off,
         // redstone-blocked or filtered against it) rather than lose it. Never back through the source or the failed one.
-        rest.shrink(Math.max(0, Math.min(rest.getAmount(), source.fill(rest.copy(), FluidAction.EXECUTE))));
-        extractor.calls++;
+        // Step F136: each fill is guarded, so a handler that throws here can't stop the rest going to the next one.
+        try {
+            extractor.calls++;
+            rest.shrink(Math.max(0, Math.min(rest.getAmount(), source.fill(rest.copy(), FluidAction.EXECUTE))));
+        } catch (RuntimeException e) {
+            HandlerFailures.putBackSource(extractor, e);
+        }
         if (rest.isEmpty()) {
             return;
         }
         if (extractor.data != null && extractor.data.getLevel() instanceof ServerLevel level) {
             for (int pass = 0; pass < 2 && !rest.isEmpty(); pass++) {
                 for (int i = 0; i < others.size() && !rest.isEmpty(); i++) {
-                    if (others.get(i).acceptsFluid(rest) != (pass == 0)) {
+                    PipeNetwork.Endpoint endpoint = others.get(i);
+                    if (endpoint.acceptsFluid(rest) != (pass == 0)) {
                         continue; // pass 0: the ones that take it; pass 1: the rest, as a last resort
                     }
-                    IFluidHandler other = others.get(i).fluidHandler(level);
+                    IFluidHandler other = endpoint.fluidHandler(level);
                     if (other != null && other != failed && other != source) {
-                        rest.shrink(Math.max(0, Math.min(rest.getAmount(),
-                                other.fill(rest.copy(), FluidAction.EXECUTE))));
-                        extractor.calls++;
+                        try {
+                            extractor.calls++;
+                            rest.shrink(Math.max(0, Math.min(rest.getAmount(),
+                                    other.fill(rest.copy(), FluidAction.EXECUTE))));
+                        } catch (RuntimeException e) {
+                            HandlerFailures.destination(level, endpoint, "fluid", e);
+                        }
                     }
                 }
             }
