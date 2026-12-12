@@ -47,6 +47,7 @@ public final class DaisychainConfig {
     public static final ModConfigSpec.IntValue MAX_HANDLER_CALLS_PER_TICK;
     public static final ModConfigSpec.IntValue MAX_SLOTS_COUNTED;
     public static final ModConfigSpec.DoubleValue MAX_MILLISECONDS_PER_TICK;
+    public static final ModConfigSpec.BooleanValue GROUP_VANILLA_MOVES;
     public static final ModConfigSpec.IntValue MAX_IDLE_BACKOFF;
     public static final ModConfigSpec.IntValue MAX_EMPTY_WAIT_TICKS;
     public static final ModConfigSpec.IntValue BLOCKED_WAIT_TICKS;
@@ -192,6 +193,12 @@ public final class DaisychainConfig {
                 .comment("Most time Daisychain's item transfers may use per tick in one dimension, in milliseconds.",
                         "A tick is 50 ms. Same waiting rule as above. Catches slow inventories from other mods.")
                 .defineInRange("max_milliseconds_per_tick", 10.0, 0.1, 50.0);
+        GROUP_VANILLA_MOVES = builder
+                .comment("Item moves between plain vanilla containers (chests, barrels, hoppers, dispensers, droppers)",
+                        "in one tick share one transaction instead of one each, which makes busy item networks a lot",
+                        "cheaper. If something goes wrong inside a shared one, that tick's moves are undone and sharing",
+                        "pauses for 10 seconds. Set to false to give every move its own transaction (slower).")
+                .define("group_vanilla_moves", true);
         builder.pop();
 
         builder.comment("Idle behaviour").push("idle");

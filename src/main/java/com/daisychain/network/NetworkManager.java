@@ -731,6 +731,8 @@ public final class NetworkManager {
     private long resortBudget;
     private long tickStartNanos;
     private long nanoBudget;
+    /** Step P63: the server config's group_vanilla_moves, read once per tick. */
+    private boolean groupingAllowed;
 
     // Stats over the current one-second window, published every 20 ticks for /daisychain stats.
     private int windowTicks;
@@ -804,6 +806,7 @@ public final class NetworkManager {
         blockedWait = DaisychainConfig.BLOCKED_WAIT_TICKS.getAsInt();
         callBudget = DaisychainConfig.MAX_HANDLER_CALLS_PER_TICK.getAsInt();
         nanoBudget = (long) (DaisychainConfig.MAX_MILLISECONDS_PER_TICK.getAsDouble() * 1_000_000.0);
+        groupingAllowed = DaisychainConfig.GROUP_VANILLA_MOVES.getAsBoolean();
         tickCalls = 0;
         outOfBudget = false;
         // Step P61: a shared root's commit lands where it is flushed; keep it small when the time limit is small.
@@ -1062,8 +1065,8 @@ public final class NetworkManager {
         batch.off = extractor.batchOffUntil > level.getGameTime(); // step P10: after a batch commit threw
         batch.undoneWhole = false;
         // Step P61: only item moves share a root across transfers (between plain vanilla containers), and not while
-        // /daisychain lag times each transfer by itself.
-        batch.startTransfer(resource == PipeKind.ITEMS && lagProbe == null && !extractor.groupingOff,
+        // /daisychain lag times each transfer by itself. Step P63: nor when the server config turns sharing off.
+        batch.startTransfer(groupingAllowed && resource == PipeKind.ITEMS && lagProbe == null && !extractor.groupingOff,
                 resource != PipeKind.ITEMS);
         int moved = 0;
         try {

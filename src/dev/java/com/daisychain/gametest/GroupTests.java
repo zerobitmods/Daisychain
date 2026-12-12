@@ -4,6 +4,7 @@ import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.Distribution;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
+import com.daisychain.config.DaisychainConfig;
 import com.daisychain.network.NetworkManager;
 import com.daisychain.network.TransactionLeaks;
 import com.daisychain.registry.ModBlocks;
@@ -212,6 +213,30 @@ public final class GroupTests {
                             + " with grouping and " + b + " without");
                 }
             }
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Step P63: with the server config's group_vanilla_moves off, the same chest-to-chest line moves everything with
+     * no shared root at all. The config is put back before the checks, so a failure can't leave it off for later tests.
+     */
+    @GameTest(template = EMPTY, batch = "groupConfig", timeoutTicks = 100)
+    public static void configSwitchTurnsSharingOff(GameTestHelper helper) {
+        NetworkManager.endGroupPauseForTest();
+        boolean before = DaisychainConfig.GROUP_VANILLA_MOVES.get();
+        DaisychainConfig.GROUP_VANILLA_MOVES.set(false);
+        int opened = TransactionLeaks.groupsOpened();
+        Container source = chest(helper, SOURCE);
+        fill(source);
+        Container one = chest(helper, ONE);
+        line(helper, SOURCE.east(), 3);
+        pull(helper, SOURCE.east(), NETHER_STAR);
+        helper.runAfterDelay(60, () -> {
+            DaisychainConfig.GROUP_VANILLA_MOVES.set(before);
+            int o = TransactionLeaks.groupsOpened() - opened;
+            helper.assertTrue(total(one) == TOTAL, "The destination holds " + total(one) + " (should be " + TOTAL + ")");
+            helper.assertTrue(o == 0, o + " shared roots opened with sharing turned off in the config");
             helper.succeed();
         });
     }
