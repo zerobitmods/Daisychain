@@ -1,5 +1,6 @@
 package com.daisychain.filter;
 
+import com.daisychain.Daisychain;
 import com.daisychain.block.PipeKind;
 import com.daisychain.compat.ChemicalOps;
 import com.daisychain.compat.Chemicals;
@@ -8,6 +9,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -71,6 +73,8 @@ public final class ItemFilter {
 
     // Compiled form, rebuilt on every edit.
     private int entryCount;
+    /** Step P68: marks a saved entry whose item couldn't be written; it loads as a missing entry (MissingGhost). */
+    public static final String SAVE_FAILED = "SaveFailed";
     private final ReferenceOpenHashSet<Item> items = new ReferenceOpenHashSet<>();
     private final Reference2ObjectOpenHashMap<Item, ObjectArrayList<ItemStack>> dataByItem = new Reference2ObjectOpenHashMap<>();
     private final ObjectArrayList<TagKey<Item>> tagList = new ObjectArrayList<>();
@@ -684,6 +688,15 @@ public final class ItemFilter {
      * Step P44: an entry whose item can't be read is kept as a missing entry and written back exactly as it was saved.
      */
     public ListTag save(HolderLookup.Provider registries) {
+        return save(registries, null, "", 0);
+    }
+
+    /**
+     * Step P68: an entry that can't be written (an item whose data won't encode) must not take the side's other
+     * entries with it (P64 left the whole filter out). It is saved as its item id with SAVE_FAILED and comes back as a
+     * missing entry, which matches nothing, like an item that's gone (P44).
+     */
+    public ListTag save(HolderLookup.Provider registries, @Nullable BlockPos pos, String key, int index) {
         ListTag list = new ListTag();
         for (int i = 0; i < SIZE; i++) {
             if (entries[i].isEmpty()) {
@@ -697,7 +710,18 @@ public final class ItemFilter {
             }
             CompoundTag entry = new CompoundTag();
             entry.putByte("Slot", (byte) i);
-            entry.put("Item", StackNbt.save(entries[i], registries));
+            try {
+                entry.put("Item", StackNbt.save(entries[i], registries));
+            } catch (RuntimeException failure) {
+                // Keep the id for the missing-entry display, never as a plain match on the bare item.
+                CompoundTag item = new CompoundTag();
+                item.putString("id", BuiltInRegistries.ITEM.getKey(entries[i].getItem()).toString());
+                entry.put("Item", item);
+                entry.putBoolean(SAVE_FAILED, true);
+                Daisychain.LOGGER.warn("Daisychain: failed to encode {} at {}, side {}, resource {}, slot {} ({}). "
+                                + "Saved a missing entry. Replace it to restore the rule.",
+                        key, pos, index % 6, index / 6, i, failure.getClass().getSimpleName());
+            }
             entry.putInt(StackNbt.VERSION_KEY, StackNbt.currentVersion()); // step P41: see load
             entry.putByte("Mode", (byte) modes[i].id());
             Identifier tag = tagId(i);
@@ -740,6 +764,10 @@ public final class ItemFilter {
             CompoundTag entry = list.getCompoundOrEmpty(i);
             int slot = entry.getByteOr("Slot", (byte) 0);
             if (slot < 0 || slot >= SIZE || !entry.getCompound("Item").isPresent()) {
+                continue;
+            }
+            if (entry.getBooleanOr(SAVE_FAILED, false)) {
+                entries[slot] = MissingGhost.of(entry.copy());
                 continue;
             }
             // Step P41: entries saved without a data version come from 1.21.1; Minecraft's fixers update them first.

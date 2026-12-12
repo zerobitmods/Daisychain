@@ -141,4 +141,39 @@ public final class MissingEntryTests {
             helper.succeed();
         });
     }
+
+    /**
+     * Step P68: one entry whose item won't encode doesn't take the side's other entries with it (P64 left the whole
+     * filter out of the save, so the side lost its filter). It comes back as a missing entry that matches nothing.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 40, batch = "filterSave")
+    public static void brokenCodecKeepsOtherEntries(GameTestHelper helper) throws ReflectiveOperationException {
+        var pos = new BlockPos(2, 1, 2);
+        helper.setBlock(pos, ModBlocks.ITEM_PIPE.get().defaultBlockState().setValue(BasePipeBlock.HAS_DATA, true));
+        var level = helper.getLevel();
+        var at = helper.absolutePos(pos);
+        var data = (PipeDataBlockEntity) level.getBlockEntity(at);
+        data.setFilterEntry(Direction.NORTH, 0, new ItemStack(Items.STONE), false, PipeKind.ITEMS);
+        data.setFilterEntry(Direction.NORTH, 1, new ItemStack(Items.DIRT), false, PipeKind.ITEMS);
+        // Simulate a component which was valid when listed, but now fails its codec on save.
+        var entries = ItemFilter.class.getDeclaredField("entries");
+        entries.setAccessible(true);
+        var stacks = (ItemStack[]) entries.get(data.activeFilter(Direction.NORTH, PipeKind.ITEMS));
+        stacks[0].set(net.minecraft.core.component.DataComponents.MAX_STACK_SIZE, 999);
+        var registries = level.registryAccess();
+        CompoundTag saved = data.saveWithoutMetadata(registries);
+        var copy = new PipeDataBlockEntity(BlockPos.ZERO, level.getBlockState(at));
+        copy.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, saved));
+        var filter = copy.activeFilter(Direction.NORTH, PipeKind.ITEMS);
+        helper.assertTrue(filter != null && MissingGhost.isGhost(filter.display(0)), "Failed entry lost its placeholder");
+        helper.assertTrue(filter.test(new ItemStack(Items.DIRT), false), "Valid entry was lost");
+        helper.assertTrue(!filter.test(new ItemStack(Items.STONE), false), "Failed entry became a plain match");
+        // Step P68: the failed entry matches nothing (like a missing item), in Deny too; the other entry still denies.
+        helper.assertTrue(filter.test(new ItemStack(Items.STONE), true), "A failed deny rule blocked everything");
+        helper.assertTrue(!filter.test(new ItemStack(Items.DIRT), true), "The valid deny entry stopped denying");
+        helper.assertTrue(MissingGhost.saveFailed(filter.display(0)), "The failed entry isn't marked as a failed save");
+        helper.assertTrue(saved.get("Filters").equals(copy.saveWithoutMetadata(registries).get("Filters")),
+                "A detached copy lost the failed entry");
+        helper.succeed();
+    }
 }

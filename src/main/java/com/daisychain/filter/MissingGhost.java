@@ -43,6 +43,12 @@ public final class MissingGhost {
         return data == null ? null : data.copyTag();
     }
 
+    /** Step P68: true if this entry is here because its item couldn't be saved (not because the item is gone). */
+    public static boolean saveFailed(ItemStack stack) {
+        CompoundTag entry = entryOf(stack);
+        return entry != null && entry.getBooleanOr(ItemFilter.SAVE_FAILED, false);
+    }
+
     /** The missing item's id as it was saved ("?" if it can't be told). */
     public static String idOf(ItemStack stack) {
         CompoundTag entry = entryOf(stack);

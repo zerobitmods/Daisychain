@@ -1,6 +1,5 @@
 package com.daisychain.block;
 
-import com.daisychain.Daisychain;
 import com.daisychain.filter.ItemFilter;
 import com.daisychain.filter.StackNbt;
 import com.daisychain.filter.MatchMode;
@@ -1067,7 +1066,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         super.saveAdditional(output);
         // 26.1 port: the same tag as on 1.21.1, written at the top level with the same keys, so worlds carry over.
         // Registries as BlockEntity.saveAdditional gets them. Step P64: a pipe outside a world (made from saved data by a
-        // copy or schematic tool) uses the running server's; with none at all, saveFilters skips what it can't write.
+        // copy or schematic tool) uses the running server's; unencodable entries become visible placeholders.
         HolderLookup.Provider registries = saveRegistries();
         CompoundTag tag = new CompoundTag();
         saveSettings(tag);
@@ -1085,20 +1084,14 @@ public final class PipeDataBlockEntity extends BlockEntity {
         return server != null ? server.registryAccess() : RegistryAccess.EMPTY;
     }
 
-    private static void saveFilters(CompoundTag tag, String key, ItemFilter[] array, HolderLookup.Provider registries) {
+    private void saveFilters(CompoundTag tag, String key, ItemFilter[] array, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         for (int i = 0; i < SLOTS; i++) {
             if (array[i] != null && array[i].isActive()) {
                 CompoundTag entry = new CompoundTag();
                 entry.putByte("Side", (byte) (i % 6));
                 entry.putByte("Resource", (byte) (i / 6));
-                try {
-                    entry.put("Entries", array[i].save(registries));
-                } catch (RuntimeException e) {
-                    // Step P64: only without any registries (a copy saved on a client with no server). Never crash a save.
-                    Daisychain.LOGGER.warn("Daisychain: left a filter out of a pipe saved outside a world: {}", e.toString());
-                    continue;
-                }
+                entry.put("Entries", array[i].save(registries, worldPosition, key, i));
                 list.add(entry);
             }
         }

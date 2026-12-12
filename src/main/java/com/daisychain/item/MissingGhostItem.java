@@ -23,7 +23,9 @@ public final class MissingGhostItem extends Item {
     public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
                                 Consumer<Component> tooltip, TooltipFlag flag) {
         tooltip.accept(Component.literal(MissingGhost.idOf(stack)).withStyle(ChatFormatting.GRAY));
-        tooltip.accept(Component.translatable("tooltip.daisychain.missing").withStyle(ChatFormatting.GRAY));
+        // Step P68: an entry whose item couldn't be saved is in the game; say what really happened.
+        tooltip.accept(Component.translatable(MissingGhost.saveFailed(stack) ? "tooltip.daisychain.missing.save_failed"
+                : "tooltip.daisychain.missing").withStyle(ChatFormatting.GRAY));
         tooltip.accept(Component.translatable("tooltip.daisychain.missing.remove").withStyle(ChatFormatting.DARK_GRAY));
     }
 }

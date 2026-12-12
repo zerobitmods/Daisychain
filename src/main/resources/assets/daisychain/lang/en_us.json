@@ -217,6 +217,7 @@
   "item.daisychain.chemical.unknown": "Unknown chemical (%s)",
   "item.daisychain.missing": "Missing item",
   "tooltip.daisychain.missing": "Not in this game, so it matches nothing.",
+  "tooltip.daisychain.missing.save_failed": "This entry couldn't be saved, so it matches nothing.",
   "tooltip.daisychain.missing.remove": "Shift-click to remove.",
   "screen.daisychain.match.fluid": "Fluid",
   "screen.daisychain.match.fluid_data": "Fluid+data",
