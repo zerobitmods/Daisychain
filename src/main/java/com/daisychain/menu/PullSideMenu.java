@@ -403,13 +403,23 @@ public final class PullSideMenu extends AbstractContainerMenu {
             return true; // the client screen does its own check; the server's answer is the one that counts
         }
         Level level = player.level();
-        if (data.isRemoved() || level.getBlockEntity(pos) != data) {
+        if (data.isRemoved() || data.getLevel() != level || player.isSpectator() || !player.mayBuild()
+                || !level.isLoaded(pos) || level.getBlockEntity(pos) != data) {
             return false;
         }
         BlockState state = level.getBlockState(pos);
         boolean rightKind = insert ? BasePipeBlock.isInsertSide(level, pos, state, side)
                 : BasePipeBlock.isPullSide(level, pos, state, side);
         return rightKind && player.distanceToSqr(Vec3.atCenterOf(pos)) <= MAX_DISTANCE_SQR;
+    }
+
+    /** Recheck claims on server edits, without firing a protection event on every menu tick. */
+    public boolean mayEdit(Player player) {
+        if (!(player.level() instanceof ServerLevel level)) {
+            return true; // client prediction
+        }
+        return data != null && stillValid(player) && com.daisychain.block.ClaimCheck.mayChange(level, pos, player)
+                && !data.isRemoved() && level.getBlockEntity(pos) == data;
     }
 
     /**
@@ -430,6 +440,9 @@ public final class PullSideMenu extends AbstractContainerMenu {
      */
     @Override
     public void clicked(int slotId, int button, ContainerInput clickType, Player player) {
+        if (!mayEdit(player)) {
+            return;
+        }
         if (isFilterSlot(slotId)) {
             if (hasFilter()) {
                 clickFilterSlot(slots.get(slotId), button, clickType, player);
@@ -598,6 +611,9 @@ public final class PullSideMenu extends AbstractContainerMenu {
      */
     @Override
     public boolean clickMenuButton(Player player, int id) {
+        if (!mayEdit(player)) {
+            return false;
+        }
         if (id == BUTTON_CLEAR_FILTER && data != null && hasFilter()) {
             data.clearFilter(side, insert, resource);
             return true;

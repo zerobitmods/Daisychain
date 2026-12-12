@@ -379,8 +379,21 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         return state;
     }
 
+    // Reject the placement before consuming the item or changing any neighbor. Commands and
+    // schematics with no acting player retain their existing placement behavior.
     @Override
+    @Nullable
     public BlockState getStateForPlacement(BlockPlaceContext context) {
+        Player player = context.getPlayer();
+        if (player != null && context.getLevel() instanceof ServerLevel level) {
+            for (Direction direction : DIRECTIONS) {
+                BlockPos neighbor = context.getClickedPos().relative(direction);
+                if (level.isLoaded(neighbor) && !mayJoin(level, neighbor, level.getBlockState(neighbor),
+                        direction.getOpposite(), player)) {
+                    return null;
+                }
+            }
+        }
         return computeAllSides(context.getLevel(), context.getClickedPos(), defaultBlockState(), 0, 0);
     }
 
@@ -413,7 +426,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 openScreen(state, level, pos, player, hit);
                 return InteractionResult.SUCCESS;
             }
-            if (level instanceof ServerLevel serverLevel && player.mayBuild()) { // review R12
+            if (level instanceof ServerLevel serverLevel && mayChange(serverLevel, pos, player)) { // review R12
                 cycleSide(serverLevel, pos, state, targetedSide(state, pos, hit), player, false);
             }
             return InteractionResult.SUCCESS;
@@ -445,7 +458,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             if (kind().isRedstone()) {
                 return InteractionResult.SUCCESS; // step 161: redstone pipes take no upgrades
             }
-            if (level instanceof ServerLevel serverLevel && player.mayBuild()) { // review R12
+            if (level instanceof ServerLevel serverLevel && mayChange(serverLevel, pos, player)) { // review R12
                 installUpgrade(serverLevel, pos, state, targetedSide(state, pos, hit), player, stack, upgrade);
             }
             return InteractionResult.SUCCESS;
@@ -464,7 +477,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             }
             Direction side = targetedSide(state, pos, hit);
             if (data != null && data.upgradeLevel(side) > 0) {
-                if (level instanceof ServerLevel serverLevel && player.mayBuild()) { // review R12
+                if (level instanceof ServerLevel serverLevel && mayChange(serverLevel, pos, player)) { // review R12
                     removeUpgrade(serverLevel, pos, side, player);
                 }
                 return InteractionResult.SUCCESS;
@@ -512,7 +525,14 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (!isResourcePipe(state)) {
             return; // step 161: a redstone pipe has no settings screens (the wrench sets its sides)
         }
-        if (player instanceof ServerPlayer clicker) {
+        if (player instanceof ServerPlayer clicker && level instanceof ServerLevel serverLevel) {
+            // Step P67: a claim can let a player click (interact) but not change (build) here. Every edit from the
+            // screens is checked for build rights, so say so now and open nothing, rather than a screen whose
+            // edits all do nothing. (The client-only "Pipe sides" screen may still show; it can't change anything.)
+            if (!ClaimCheck.mayChange(serverLevel, pos, clicker)) {
+                clicker.sendOverlayMessage(Component.translatable("message.daisychain.protected"));
+                return;
+            }
             // Review R3: the server ran this click (no claim mod or spawn protection stopped it), so the packets of
             // the screens it opens are accepted for this pipe (net/PipeAccess).
             PipeAccess.grant(clicker, pos);
@@ -750,6 +770,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         }
         BlockState neighborState = level.getBlockState(neighborPos);
         boolean neighborIsPipe = linksWith(neighborState);
+        if (neighborIsPipe && player != null && !ClaimCheck.mayChange(level, neighborPos, player)) {
+            return; // a mirrored link edit must be allowed at both ends before either end changes
+        }
         boolean neighborIsInventory = !neighborIsPipe && connectsToBlock(level, neighborPos, neighborState, side);
 
         int extract = extractMask(level, pos, state);
@@ -909,14 +932,15 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             }
             NetworkManager manager = NetworkManager.get(serverLevel);
             manager.onPipeChanged(pos);
-            if (manager.takePlacement(pos)) {
-                claimSpotFromNeighbors(serverLevel, pos, true); // step 118: the place event has passed
+            NetworkManager.Placement placement = manager.takePlacement(pos);
+            if (placement != null) {
+                claimSpotFromNeighbors(serverLevel, pos, true, placement.player()); // step 118: the place event has passed
             } else if (!(oldState.getBlock() instanceof BasePipeBlock) && !swappingTier) {
                 // Step 124: a new pipe put here without a player (/setblock, /fill, a building tool or schematic). No
                 // place event can undo it, so neighbors that pulled from this spot stop and their upgrades pop out,
                 // as for a player's placement. Their "Off" marks toward it stay: a pasted build keeps its Off links.
                 // Tier swaps (old block is a pipe) never get here.
-                claimSpotFromNeighbors(serverLevel, pos, false);
+                claimSpotFromNeighbors(serverLevel, pos, false, null);
             }
             // Step 109: a side may have become or stopped being a pull side, which decides whether that side offers an
             // energy input; blocks that cached it ask again.
@@ -1067,15 +1091,27 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (!(level instanceof ServerLevel serverLevel)) {
             return;
         }
+        Player player = placer instanceof Player actor ? actor : null;
         if (serverLevel.captureBlockSnapshots) {
             // Step 118 (review R12): a player's placement, and the place event can still cancel it (claims, spawn
             // protection). The loader holds onPlace back until the event has passed, so the neighbors are changed
             // there (onPlace -> NetworkManager.takePlacement), never for a placement that gets undone.
-            NetworkManager.get(serverLevel).markPlacement(pos);
+            NetworkManager.get(serverLevel).markPlacement(pos, player);
             return;
         }
         // No cancellable event around this placement (onPlace has already run): change the neighbors now.
-        claimSpotFromNeighbors(serverLevel, pos, true);
+        claimSpotFromNeighbors(serverLevel, pos, true, player);
+    }
+
+    /** Only probe claims when joining would actually change stored settings or drop an upgrade. */
+    private boolean mayJoin(ServerLevel level, BlockPos pos, BlockState state, Direction side, Player player) {
+        if (!linksWith(state)) {
+            return true;
+        }
+        PipeDataBlockEntity data = getData(level, pos, state);
+        boolean changes = hasBit(extractMask(level, pos, state) | disconnectMask(level, pos, state), side)
+                || (data != null && data.upgradeLevel(side) > 0);
+        return !changes || ClaimCheck.mayChange(level, pos, player);
     }
 
     /**
@@ -1084,13 +1120,16 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
      * forgotten. byPlayer: a player's or item's placement (setPlacedBy). Otherwise (step 124) a pipe put there by other
      * code (/setblock, building tools, schematics); tier swaps never call this.
      */
-    private void claimSpotFromNeighbors(ServerLevel level, BlockPos pos, boolean byPlayer) {
+    private void claimSpotFromNeighbors(ServerLevel level, BlockPos pos, boolean byPlayer, @Nullable Player player) {
         for (Direction direction : DIRECTIONS) {
             BlockPos neighborPos = pos.relative(direction);
             if (!level.isLoaded(neighborPos)) {
                 continue;
             }
             BlockState neighborState = level.getBlockState(neighborPos);
+            if (player != null && !mayJoin(level, neighborPos, neighborState, direction.getOpposite(), player)) {
+                continue; // recheck after the loader's placement event, including any permission changes
+            }
             if (linksWith(neighborState)
                     && hasBit(extractMask(level, neighborPos, neighborState), direction.getOpposite())) {
                 // The neighbor pulled from this spot. Pipes connect instead of pulling from each other, so its pull
@@ -1153,6 +1192,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     @Override
     protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean movedByPiston) {
         NetworkManager.get(level).onPipeChanged(pos);
+        PipeAccess.invalidate(level, pos);
         NetworkManager.get(level).takePlacement(pos); // step 118: a cancelled placement is undone here
         super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston);
     }
