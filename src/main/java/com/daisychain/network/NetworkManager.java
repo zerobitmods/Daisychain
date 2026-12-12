@@ -250,9 +250,7 @@ public final class NetworkManager {
         if (extractor.poweredKnown && powered == extractor.lastPowered) {
             return;
         }
-        if (extractor.poweredKnown && powered) {
-            extractor.pendingPulse = 0b111111;
-        }
+        boolean rising = extractor.poweredKnown && powered;
         extractor.poweredKnown = true;
         extractor.lastPowered = powered;
         PipeDataBlockEntity data = extractor.data;
@@ -261,6 +259,9 @@ public final class NetworkManager {
         for (Direction direction : DIRECTIONS) {
             int i = direction.get3DDataValue();
             if ((extractor.extractMask & (1 << i)) != 0) {
+                if (rising && data != null && data.redstoneMode(direction) == RedstoneMode.PULSE) {
+                    extractor.pendingPulse |= 1 << i;
+                }
                 int tier = extractor.speedTier(data, direction);
                 int interval = data == null ? UpgradeSpeeds.interval(extractor.kind, tier)
                         : sideInterval(extractor, data, direction, tier);
@@ -1130,10 +1131,18 @@ public final class NetworkManager {
                 next = Math.min(next, extractor.sideNextRun[side]);
                 continue;
             }
-            extractor.pendingPulse &= ~bit;
-
             int tier = extractor.speedTier(data, direction);
-            int interval = sideInterval(extractor, data, direction, tier); // step 123: Send every
+            int interval = sideInterval(extractor, data, direction, tier);
+            // Wakes cancel idle retries, but a successful send still owns its full interval.
+            if (extractor.kind != PipeKind.UNIVERSAL) {
+                long due = extractor.resourceLastRun[extractor.kind.resource() * 6 + side] + interval;
+                if (now < due) {
+                    extractor.sideNextRun[side] = due;
+                    next = Math.min(next, due);
+                    continue;
+                }
+            }
+            extractor.pendingPulse &= ~bit; // step 123: Send every
             boolean wasWoken = extractor.sideNextRun[side] == 0;
             extractor.sawItems = false;
             extractor.sideLastRun[side] = now;
@@ -1166,6 +1175,9 @@ public final class NetworkManager {
                 noteStuck(extractor, side, moved, noDestination, saw, now);
             } else if (data.pullsResource(direction, extractor.kind.resource())) {
                 moved = transfer(extractor, direction, extractor.kind.resource(), tier, data, maxSlots, maxCalls);
+                if (moved > 0) {
+                    extractor.resourceLastRun[extractor.kind.resource() * 6 + side] = now;
+                }
                 calls = extractor.calls;
                 itemsBlocked = extractor.kind.resource() == PipeKind.ITEMS && moved == 0 && extractor.sawItems;
                 extractor.sideStatus[extractor.kind.resource() * 6 + side] =

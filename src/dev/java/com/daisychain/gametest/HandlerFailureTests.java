@@ -235,4 +235,82 @@ public final class HandlerFailureTests {
             helper.succeed();
         });
     }
+
+    @GameTest(template = EMPTY, timeoutTicks = 50, batch = "audit")
+    public static void auditRouteLimit(GameTestHelper helper) {
+        var firstPipe = SOURCE.east();
+        var slowTarget = firstPipe.east(2);
+        helper.setBlock(firstPipe.west(), Blocks.STONE.defaultBlockState());
+        helper.setBlock(firstPipe, ModBlocks.energyPipes()[1].defaultBlockState());
+        helper.setBlock(firstPipe.east(), ModBlocks.energyPipes()[0].defaultBlockState());
+        helper.setBlock(firstPipe.north(), Blocks.LECTERN.defaultBlockState());
+        helper.setBlock(slowTarget, Blocks.LECTERN.defaultBlockState());
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(firstPipe));
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(firstPipe.east()));
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(firstPipe), 1 << Direction.WEST.get3DDataValue());
+        var slowPipe = helper.absolutePos(firstPipe.east());
+        BasePipeBlock.ensureData(helper.getLevel(), slowPipe);
+        helper.runAfterDelay(10, () -> {
+            var input = helper.getLevel().getCapability(
+                    net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,
+                    helper.absolutePos(firstPipe), Direction.WEST);
+            int simulated = input.receiveEnergy(50_000, true);
+            helper.assertTrue(simulated == 50_000, "Simulation predicted " + simulated);
+            int first = input.receiveEnergy(50_000, false);
+            // Resort in the same tick. Neither the simulation nor a priority edit resets the limit.
+            ((PipeDataBlockEntity) helper.getLevel().getBlockEntity(slowPipe)).applySetting(
+                    Direction.EAST, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ENERGY_RES);
+            int second = input.receiveEnergy(50_000, false);
+            long slow = StressTestEnergy.received(
+                    helper.getLevel().getBlockEntity(helper.absolutePos(slowTarget)));
+            long fast = StressTestEnergy.received(
+                    helper.getLevel().getBlockEntity(helper.absolutePos(firstPipe.north())));
+            helper.assertTrue(first + second == 100_000 && slow == 20_000 && fast == 80_000,
+                    "Two pushes " + first + " and " + second + ", slow got " + slow + ", fast got " + fast);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 140, batch = "audit")
+    public static void auditLastTank(GameTestHelper helper) {
+        class Wide extends net.neoforged.neoforge.fluids.capability.templates.FluidTank {
+            Wide() {
+                super(1000);
+                setFluid(new FluidStack(net.minecraft.world.level.material.Fluids.WATER, 1000));
+            }
+
+            @Override
+            public int getTanks() {
+                return 257;
+            }
+
+            @Override
+            public FluidStack getFluidInTank(int index) {
+                return index == 256 ? getFluid() : FluidStack.EMPTY;
+            }
+        }
+        var src = new Wide();
+        var target = new net.neoforged.neoforge.fluids.capability.templates.FluidTank(1000);
+        FluidTestHandlers.put(helper.absolutePos(SOURCE), src);
+        FluidTestHandlers.put(helper.absolutePos(NORMAL), target);
+        helper.setBlock(SOURCE, Blocks.OAK_SIGN.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.OAK_SIGN.defaultBlockState());
+        for (int x = 2; x <= 4; x++) {
+            helper.setBlock(new BlockPos(x, 1, 2), ModBlocks.FLUID_PIPE.get().defaultBlockState());
+        }
+        for (int x = 2; x <= 4; x++) {
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(x, 1, 2)));
+        }
+        var pipe = helper.absolutePos(SOURCE.east());
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pipe, 1 << Direction.WEST.get3DDataValue());
+        ((PipeDataBlockEntity) helper.getLevel().getBlockEntity(pipe)).setUpgradeLevel(Direction.WEST, 5);
+        helper.runAfterDelay(100, () -> {
+            FluidTestHandlers.remove(helper.absolutePos(SOURCE));
+            FluidTestHandlers.remove(helper.absolutePos(NORMAL));
+            helper.assertTrue(target.getFluidAmount() == 1000,
+                    "Tank 257 still holds " + src.getFluidAmount() + ", target got " + target.getFluidAmount());
+            helper.succeed();
+        });
+    }
+
 }

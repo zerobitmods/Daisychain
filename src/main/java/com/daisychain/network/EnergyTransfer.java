@@ -86,7 +86,6 @@ final class EnergyTransfer {
             long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval / Math.max(1, UpgradeSpeeds.energyInterval(t));
             extractor.tierCap[t] = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, cap));
         }
-        java.util.Arrays.fill(extractor.routeSent, 0);
     }
 
     /**
@@ -105,7 +104,7 @@ final class EnergyTransfer {
         setUpRoutes(extractor);
         BlockPos sourcePos = extractor.pos.relative(side);
         if (simulate) {
-            return simulatePush(level, extractor, amount, destinations, sourcePos, allowSelfFeed, fill, maxCalls);
+            return simulatePush(level, extractor, side.get3DDataValue(), amount, destinations, sourcePos, allowSelfFeed, fill, maxCalls);
         }
         PushSource source = extractor.pushSource;
         source.offer(amount);
@@ -121,7 +120,7 @@ final class EnergyTransfer {
     }
 
     /** Step 109: how much a push of amount FE would be taken, asking each destination in simulation only. */
-    private static int simulatePush(ServerLevel level, Extractor extractor, int amount,
+    private static int simulatePush(ServerLevel level, Extractor extractor, int sideIndex, int amount,
                                     List<PipeNetwork.Endpoint> destinations, BlockPos sourcePos, boolean allowSelfFeed,
                                     int fill, int maxCalls) {
         int remaining = amount;
@@ -135,7 +134,7 @@ final class EnergyTransfer {
             if (target == null) {
                 continue;
             }
-            int want = Math.min(remaining, extractor.routeCap(destination));
+            int want = Math.min(remaining, extractor.routeCap(sideIndex, destination));
             if (want <= 0) {
                 continue;
             }
@@ -258,13 +257,12 @@ final class EnergyTransfer {
                     eligible++;
                 }
             }
-            int remembered = extractor.roundRobin[RESOURCE * 6 + sideIndex];
+            int remembered = extractor.turn(RESOURCE, sideIndex, groupStart);
             int position = remembered >= groupStart && remembered < groupEnd ? remembered : groupStart;
             while (eligible > 0 && remaining > 0 && extractor.calls < maxCalls) {
                 int base = remaining / eligible;
                 int extra = remaining % eligible;
                 int movedThisPass = 0;
-                int visited = 0;
                 int nextPosition = position;
                 boolean sourceEmpty = false;
                 for (int k = 0; k < size && extractor.calls < maxCalls; k++) {
@@ -273,12 +271,8 @@ final class EnergyTransfer {
                     if ((!allowSelfFeed && destination.targetPos().equals(sourcePos)) || !destination.acceptsEnergy()) {
                         continue;
                     }
-                    int share = base + (visited < extra ? 1 : 0);
-                    visited++;
-                    if (visited == extra) {
-                        nextPosition = groupStart + (index - groupStart + 1) % size;
-                    }
-                    share = Math.min(share, extractor.routeCap(destination)); // step 84: route speed
+                    int share = base + (extra > 0 ? 1 : 0);
+                    share = Math.min(share, extractor.routeCap(sideIndex, destination)); // step 84: route speed
                     if (share <= 0) {
                         continue;
                     }
@@ -298,7 +292,12 @@ final class EnergyTransfer {
                         sourceEmpty = true;
                         break;
                     }
-                    extractor.addRouteSent(destination, result);
+                    extractor.addRouteSent(sideIndex, destination, result);
+                    // A refused extra is still available to the next peer at this priority.
+                    if (result > base) {
+                        extra--;
+                        nextPosition = groupStart + (index - groupStart + 1) % size;
+                    }
                     movedThisPass += result;
                 }
                 position = nextPosition;
@@ -308,7 +307,7 @@ final class EnergyTransfer {
                     break; // nothing more to give, or nobody here takes more
                 }
             }
-            extractor.roundRobin[RESOURCE * 6 + sideIndex] = position;
+            extractor.rememberTurn(RESOURCE, sideIndex, groupStart, position);
             groupStart = groupEnd;
         }
         return moved;

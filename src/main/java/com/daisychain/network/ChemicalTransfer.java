@@ -119,7 +119,11 @@ final class ChemicalTransfer {
         }
         long tierLeft = tierAmount;
         long sideLeft = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
-        for (int tank = 0; tank < tanks && tierLeft > 0 && extractor.calls < maxCalls; tank++) {
+        int cursor = 6 + sideIndex;
+        int nextTank = extractor.firstTank(cursor, allTanks);
+        for (int scanned = 0; scanned < tanks && tierLeft > 0 && extractor.calls < maxCalls; scanned++) {
+            int tank = nextTank;
+            nextTank = tank + 1 == allTanks ? 0 : tank + 1;
             S inTank = ops.inTank(source, tank);
             extractor.calls++;
             if (ops.isEmpty(inTank)) {
@@ -184,6 +188,9 @@ final class ChemicalTransfer {
                 sideLeft -= sent;
             }
         }
+        // Preserve normal tank order unless the scan was cut short by a work limit.
+        extractor.rememberTank(cursor, tierLeft > 0 && (tanks < allTanks || extractor.calls >= maxCalls)
+                ? nextTank : 0);
         if (!anyFill) {
             extractor.fillPausedMask &= ~Extractor.statusBit(RESOURCE, sideIndex);
         } else if (extractor.fillChecked) {
@@ -379,13 +386,12 @@ final class ChemicalTransfer {
                     eligible++;
                 }
             }
-            int remembered = extractor.roundRobin[RESOURCE * 6 + sideIndex];
+            int remembered = extractor.turn(RESOURCE, sideIndex, groupStart);
             int position = remembered >= groupStart && remembered < groupEnd ? remembered : groupStart;
             while (eligible > 0 && remaining > 0 && extractor.calls < maxCalls) {
                 long base = remaining / eligible;
                 long extra = remaining % eligible;
                 long movedThisPass = 0;
-                int visited = 0;
                 int nextPosition = position;
                 boolean sourceEmpty = false;
                 for (int k = 0; k < size && extractor.calls < maxCalls; k++) {
@@ -395,11 +401,7 @@ final class ChemicalTransfer {
                             || !destination.acceptsChemical(ops, chemical) || destination.chemicalFailedUntil > now) {
                         continue;
                     }
-                    long share = base + (visited < extra ? 1 : 0);
-                    visited++;
-                    if (visited == extra) {
-                        nextPosition = groupStart + (index - groupStart + 1) % size;
-                    }
+                    long share = base + (extra > 0 ? 1 : 0);
                     if (share <= 0) {
                         continue;
                     }
@@ -433,6 +435,11 @@ final class ChemicalTransfer {
                     if (result > 0 && room != NO_LIMIT) {
                         addedToTarget(extractor, target, chemical, result);
                     }
+                    // A refused extra is still available to the next peer at this priority.
+                    if (result > base) {
+                        extra--;
+                        nextPosition = groupStart + (index - groupStart + 1) % size;
+                    }
                     movedThisPass += result;
                 }
                 position = nextPosition;
@@ -442,7 +449,7 @@ final class ChemicalTransfer {
                     break;
                 }
             }
-            extractor.roundRobin[RESOURCE * 6 + sideIndex] = position;
+            extractor.rememberTurn(RESOURCE, sideIndex, groupStart, position);
             groupStart = groupEnd;
         }
         return sent;

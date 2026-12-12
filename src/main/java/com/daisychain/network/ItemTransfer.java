@@ -44,6 +44,19 @@ final class ItemTransfer {
     /** Step 139: the last Extractor.itemTransferId handed out (server thread only). 0 is never used. */
     private static int lastTransferId;
 
+    // Saved only at a budget stop. Each pull side owns its own sweep, even if another
+    // extractor moves the shared insertion hint in between. Never retain a machine here.
+    record Scan(ItemStack item, int destination, @Nullable java.lang.ref.WeakReference<Object> handler,
+                int slots, int nextSlot, int left) {
+        static Scan at(ItemStack offer, int destination) {
+            return new Scan(offer.copyWithCount(1), destination, null, 0, 0, 0);
+        }
+
+        boolean resumes(int index, Object target, int size) {
+            return index == destination && handler != null && handler.get() == target && slots == size;
+        }
+    }
+
     private ItemTransfer() {
     }
 
@@ -97,6 +110,8 @@ final class ItemTransfer {
         boolean farthestFirst = distribution == Distribution.FARTHEST;
 
         int start = Math.floorMod(extractor.slotCursor[sideIndex], slots);
+        Scan pending = extractor.itemScans[sideIndex];
+        extractor.itemScans[sideIndex] = null;
         int slotLimit = Math.min(slots, maxSlots);
         int tierLeft = tierItems;
         int sideLeft = sideBatch > 0 ? Math.min(sideBatch, tierItems) : tierItems;
@@ -108,7 +123,7 @@ final class ItemTransfer {
         int scanned = 0;
 
         while (scanned < slotLimit && tierLeft > 0 && (sideLeft > 0 || overrides) && extractor.calls < maxCalls) {
-            slot = (start + scanned) % slots;
+            slot = scanned >= slots - start ? scanned - (slots - start) : start + scanned;
             if (filter != null) {
                 // Look first (one cheap call), so slots the filter rejects never get a simulated extract.
                 ItemStack present = source.getStackInSlot(slot);
@@ -165,10 +180,12 @@ final class ItemTransfer {
                 offer = offer.copyWithCount(limit); // the simulation allowed more, so less is fine too
             }
             Item movedItem = offer.getItem();
+            Scan resume = pending != null && scanned == 0 && ItemStack.isSameItemSameComponents(pending.item, offer)
+                    ? pending : null;
             int movedFromSlot = roundRobin
-                    ? splitRoundRobin(level, extractor, sideIndex, source, slot, offer, destinations, sourcePos,
+                    ? splitRoundRobin(level, extractor, sideIndex, resume, source, slot, offer, destinations, sourcePos,
                             allowSelfFeed, limit, itemFill, maxCounted, maxCalls)
-                    : sendInOrder(level, extractor, source, slot, offer, destinations, sourcePos,
+                    : sendInOrder(level, extractor, sideIndex, resume, source, slot, offer, destinations, sourcePos,
                             allowSelfFeed, farthestFirst, limit, itemFill, maxCounted, maxCalls);
             if (movedFromSlot < 0) {
                 scanned++; // the source changed under us; move on
@@ -184,12 +201,15 @@ final class ItemTransfer {
             } else {
                 sideLeft -= movedFromSlot;
             }
-            if (tierLeft > 0) {
+            if (extractor.itemScans[sideIndex] != null) {
+                break; // finish this slot's destination sweep next time
+            }
+            if (tierLeft > 0 && (sideLeft > 0 || overrides)) {
                 scanned++;
             }
         }
         // Continue where we stopped next time, so big storages are worked through over time.
-        extractor.slotCursor[sideIndex] = slot;
+        extractor.slotCursor[sideIndex] = (int) (((long) start + scanned) % slots);
         // Remembered so the Pull side screen can say why a destination gets nothing.
         if (!anyFill) {
             extractor.fillPausedMask &= ~Extractor.statusBit(RESOURCE, sideIndex);
@@ -221,7 +241,7 @@ final class ItemTransfer {
         extractor.fillChecked = true;
         for (int i = 0; i < extractor.fillSize; i++) {
             if (extractor.fillTargets[i] == target && extractor.fillItems[i] == item) {
-                return fill - extractor.fillTotals[i];
+                return (int) Math.max(0L, fill - extractor.fillTotals[i]);
             }
         }
         int slots = target.getSlots();
@@ -229,7 +249,7 @@ final class ItemTransfer {
             extractor.fillSkipped = true;
             return CANT_COUNT;
         }
-        int total = 0;
+        long total = 0;
         for (int i = 0; i < slots; i++) {
             ItemStack stack = target.getStackInSlot(i);
             if (stack.is(item)) {
@@ -243,7 +263,7 @@ final class ItemTransfer {
             extractor.fillTotals[extractor.fillSize] = total;
             extractor.fillSize++;
         }
-        return fill - total;
+        return (int) Math.max(0L, fill - total);
     }
 
     /**
@@ -291,13 +311,13 @@ final class ItemTransfer {
                                       int maxCounted) {
         for (int i = 0; i < extractor.countSize; i++) {
             if (extractor.countItems[i] == item) {
-                return extractor.countTotals[i] - keep;
+                return (int) Math.min(Integer.MAX_VALUE, extractor.countTotals[i] - keep);
             }
         }
         if (slots > maxCounted) {
             return 0;
         }
-        int total = 0;
+        long total = 0;
         for (int i = 0; i < slots; i++) {
             ItemStack stack = source.getStackInSlot(i);
             if (stack.is(item)) {
@@ -310,7 +330,7 @@ final class ItemTransfer {
             extractor.countTotals[extractor.countSize] = total;
             extractor.countSize++;
         }
-        return total - keep;
+        return (int) Math.min(Integer.MAX_VALUE, total - keep);
     }
 
     /** Keeps the counted total right after items really left the source. */
@@ -327,14 +347,22 @@ final class ItemTransfer {
      * Nearest/farthest first: fill destinations in order (highest priority first, then by distance).
      * Destinations whose insert filter refuses the item are skipped. Returns items moved, or -1 if the source changed.
      */
-    private static int sendInOrder(ServerLevel level, Extractor extractor, IItemHandler source, int slot, ItemStack offer,
+    private static int sendInOrder(ServerLevel level, Extractor extractor, int sideIndex, @Nullable Scan resume,
+                                   IItemHandler source, int slot, ItemStack offer,
                                    List<PipeNetwork.Endpoint> destinations, BlockPos sourcePos, boolean allowSelfFeed,
                                    boolean farthestFirst, int remaining, int fill, int maxCounted, int maxCalls) {
         // Both lists are highest priority first; they differ only in the order within one priority.
         List<PipeNetwork.Endpoint> ordered = farthestFirst ? extractor.destinationsFarthest : destinations;
         int count = ordered.size();
         int moved = 0;
-        for (int step = 0; step < count && remaining > 0 && extractor.calls < maxCalls; step++) {
+        int first = resume == null ? 0 : resume.destination;
+        for (int step = first; step < count && remaining > 0; step++) {
+            if (extractor.calls >= maxCalls) {
+                if (moved == 0) {
+                    extractor.itemScans[sideIndex] = Scan.at(offer, step);
+                }
+                break;
+            }
             PipeNetwork.Endpoint destination = ordered.get(step);
             IItemHandler target = usableTarget(level, destination, sourcePos, allowSelfFeed, offer);
             if (target == null) {
@@ -350,9 +378,12 @@ final class ItemTransfer {
                     toSend = offer.copyWithCount(room);
                 }
             }
-            int result = tryMove(level, extractor, source, slot, toSend, target, destination, extractor.pos, maxCalls);
+            int result = tryMove(level, extractor, sideIndex, step, resume, source, slot, toSend, target, destination, extractor.pos, maxCalls);
             if (result == SOURCE_CHANGED) {
                 return moved > 0 ? moved : -1;
+            }
+            if (extractor.itemScans[sideIndex] != null) {
+                return moved + result;
             }
             if (result == 0) {
                 continue;
@@ -386,7 +417,7 @@ final class ItemTransfer {
      * accepts everything this gives exactly the same result as sending one item at a time.
      * Returns items moved, or -1 if the source changed.
      */
-    private static int splitRoundRobin(ServerLevel level, Extractor extractor, int sideIndex, IItemHandler source,
+    private static int splitRoundRobin(ServerLevel level, Extractor extractor, int sideIndex, @Nullable Scan resume, IItemHandler source,
                                        int slot, ItemStack offer, List<PipeNetwork.Endpoint> destinations,
                                        BlockPos sourcePos, boolean allowSelfFeed, int remaining, int fill,
                                        int maxCounted, int maxCalls) {
@@ -399,15 +430,30 @@ final class ItemTransfer {
             while (groupEnd < count && destinations.get(groupEnd).priority() == priority) {
                 groupEnd++;
             }
-            int result = splitGroup(level, extractor, sideIndex, source, slot, offer, destinations, groupStart, groupEnd,
+            if (resume != null && resume.destination >= groupEnd) {
+                groupStart = groupEnd;
+                continue;
+            }
+            int result = splitGroup(level, extractor, sideIndex, resume, source, slot, offer, destinations, groupStart, groupEnd,
                     sourcePos, allowSelfFeed, remaining, fill, maxCounted, maxCalls);
             if (result < 0) {
                 return moved > 0 ? moved : -1;
             }
+            resume = null;
             moved += result;
             remaining -= result;
             groupStart = groupEnd;
+            if (extractor.itemScans[sideIndex] != null) {
+                break;
+            }
             if (remaining > 0 && groupStart < count) {
+                // Leave room for a fresh source lookup before starting another priority.
+                if (extractor.calls >= maxCalls - 1) {
+                    if (moved == 0) {
+                        extractor.itemScans[sideIndex] = Scan.at(offer, groupStart);
+                    }
+                    break;
+                }
                 // Whatever this priority couldn't take: see what the slot still has for the next priority.
                 ItemStack next = source.extractItem(slot, remaining, true);
                 extractor.calls++;
@@ -421,7 +467,7 @@ final class ItemTransfer {
     }
 
     /** Round robin within destinations [from, to) (all the same priority). Returns items moved, or -1. */
-    private static int splitGroup(ServerLevel level, Extractor extractor, int sideIndex, IItemHandler source,
+    private static int splitGroup(ServerLevel level, Extractor extractor, int sideIndex, @Nullable Scan resume, IItemHandler source,
                                   int slot, ItemStack offer, List<PipeNetwork.Endpoint> destinations, int from, int to,
                                   BlockPos sourcePos, boolean allowSelfFeed, int remaining, int fill, int maxCounted,
                                   int maxCalls) {
@@ -437,27 +483,28 @@ final class ItemTransfer {
             return 0;
         }
         int moved = 0;
-        int remembered = extractor.roundRobin[RESOURCE * 6 + sideIndex];
+        int remembered = extractor.turn(RESOURCE, sideIndex, from);
         int position = remembered >= from && remembered < to ? remembered : from;
         while (remaining > 0 && extractor.calls < maxCalls && !offer.isEmpty()) {
             int available = Math.min(offer.getCount(), remaining);
             int base = available / eligible;
             int extra = available % eligible;
             int movedThisPass = 0;
-            int visited = 0;
             int nextPosition = position;
-            for (int k = 0; k < size && extractor.calls < maxCalls; k++) {
+            int first = resume == null ? 0 : Math.floorMod(resume.destination - position, size);
+            for (int k = first; k < size; k++) {
                 int index = from + (position - from + k) % size;
+                if (extractor.calls >= maxCalls) {
+                    if (moved + movedThisPass == 0) {
+                        extractor.itemScans[sideIndex] = Scan.at(offer, index);
+                    }
+                    break;
+                }
                 PipeNetwork.Endpoint destination = destinations.get(index);
                 if ((!allowSelfFeed && destination.targetPos().equals(sourcePos)) || !destination.accepts(offer)) {
                     continue;
                 }
-                int share = base + (visited < extra ? 1 : 0);
-                visited++;
-                if (visited == extra) {
-                    // next batch starts after the last one that got an extra item
-                    nextPosition = from + (index - from + 1) % size;
-                }
+                int share = base + (extra > 0 ? 1 : 0);
                 if (share <= 0) {
                     continue;
                 }
@@ -472,17 +519,27 @@ final class ItemTransfer {
                     }
                     share = Math.min(share, room);
                 }
-                int result = tryMove(level, extractor, source, slot, offer.copyWithCount(share), target,
+                int result = tryMove(level, extractor, sideIndex, index, resume, source, slot, offer.copyWithCount(share), target,
                         destination, extractor.pos, maxCalls);
                 if (result == SOURCE_CHANGED) {
-                    extractor.roundRobin[RESOURCE * 6 + sideIndex] = nextPosition;
-                    return moved > 0 ? moved : -1;
+                    extractor.rememberTurn(RESOURCE, sideIndex, from, nextPosition);
+                    int delivered = moved + movedThisPass;
+                    return delivered > 0 ? delivered : -1;
                 }
                 if (room != NO_LIMIT && result > 0) {
                     addedToTarget(extractor, target, offer.getItem(), result);
                 }
+                // A refused extra is still available to the next peer at this priority.
+                if (result > base) {
+                    extra--;
+                    nextPosition = from + (index - from + 1) % size;
+                }
                 movedThisPass += result;
+                if (extractor.itemScans[sideIndex] != null) {
+                    break;
+                }
             }
+            resume = null;
             position = nextPosition;
             moved += movedThisPass;
             remaining -= movedThisPass;
@@ -497,7 +554,7 @@ final class ItemTransfer {
             }
             offer = next;
         }
-        extractor.roundRobin[RESOURCE * 6 + sideIndex] = position;
+        extractor.rememberTurn(RESOURCE, sideIndex, from, position);
         return moved;
     }
 
@@ -540,7 +597,8 @@ final class ItemTransfer {
      * transfer of 13 stacks into a chest asked its first slot 13 times, its second 12 times, and so on: a Nether Star
      * pull side spent more calls per item than a diamond one and moved fewer items under the per-tick call limit.
      */
-    private static int tryMove(ServerLevel level, Extractor extractor, IItemHandler source, int slot, ItemStack offer,
+    private static int tryMove(ServerLevel level, Extractor extractor, int sideIndex, int index, @Nullable Scan resume,
+                               IItemHandler source, int slot, ItemStack offer,
                                IItemHandler target, PipeNetwork.Endpoint destination, BlockPos pipePos,
                                int maxCalls) {
         if (refusedBefore(extractor, target, offer)) {
@@ -561,6 +619,10 @@ final class ItemTransfer {
         // Small destinations get two rounds: the first skips the slots the memory rules out, the second (only if part
         // of the stack is still left) asks exactly those skipped slots, so every slot is asked before "full".
         int rounds = hinted ? targetSlots : targetSlots * 2;
+        if (hinted && resume != null && resume.resumes(index, target, targetSlots)) {
+            start = resume.nextSlot;
+            rounds = resume.left;
+        }
         long skipped = 0L;
         int moved = 0;
         ItemStack rest = offer;
@@ -569,14 +631,10 @@ final class ItemTransfer {
             int s;
             long bit = 0L;
             if (hinted) {
-                s = start + asked;
-                if (s >= targetSlots) {
-                    s -= targetSlots;
-                }
+                s = asked >= targetSlots - start ? asked - (targetSlots - start) : start + asked;
                 if (extractor.calls >= maxCalls) {
-                    // Step 188: a destination with thousands of slots stops at the call limit like everything else;
-                    // the next transfer starts at this slot, so the slots past it are still reached.
-                    destination.itemSlotHint = s;
+                    extractor.itemScans[sideIndex] = new Scan(offer.copyWithCount(1), index,
+                            new java.lang.ref.WeakReference<>(target), targetSlots, s, rounds - asked);
                     outOfCalls = true;
                     break;
                 }
