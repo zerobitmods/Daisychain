@@ -84,7 +84,7 @@ public final class DaisychainNetwork {
             return;
         }
         if (!(player.containerMenu instanceof PullSideMenu menu) || menu.containerId != payload.containerId()
-                || !menu.stillValid(player)) {
+                || !menu.mayEdit(player)) {
             return;
         }
         menu.listDropped(payload.slot(), payload.stack(), player);
@@ -96,7 +96,7 @@ public final class DaisychainNetwork {
             return;
         }
         if (!(player.containerMenu instanceof PullSideMenu menu) || menu.containerId != payload.containerId()
-                || !menu.stillValid(player)) {
+                || !menu.mayEdit(player)) {
             return;
         }
         menu.setNumber(payload.slot(), payload.which(), payload.value());
@@ -108,7 +108,7 @@ public final class DaisychainNetwork {
             return;
         }
         if (!(player.containerMenu instanceof PullSideMenu menu) || menu.containerId != payload.containerId()
-                || !menu.stillValid(player)) {
+                || !menu.mayEdit(player)) {
             return;
         }
         menu.setMatch(payload.slot(), payload.mode(), payload.value());
@@ -171,7 +171,7 @@ public final class DaisychainNetwork {
         // Review R3: only for the side whose settings screen this player has open right now. The server opened that
         // screen itself, after a click it allowed.
         if (!(player.containerMenu instanceof PullSideMenu menu) || !menu.pos().equals(pos) || menu.side() != side
-                || !menu.stillValid(player)) {
+                || !menu.mayEdit(player)) {
             return;
         }
         BlockState state = level.getBlockState(pos);

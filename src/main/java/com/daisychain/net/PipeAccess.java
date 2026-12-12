@@ -1,5 +1,6 @@
 package com.daisychain.net;
 
+import com.daisychain.block.ClaimCheck;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -35,8 +36,28 @@ public final class PipeAccess {
     /** True if this is the pipe the player last clicked with the server's consent, and they may still touch it. */
     public static boolean allowed(ServerPlayer player, ServerLevel level, BlockPos pos) {
         Grant grant = GRANTS.get(player.getUUID());
-        return grant != null && grant.dimension() == level.dimension() && grant.pos() == pos.asLong()
-                && level.mayInteract(player, pos);
+        if (grant == null || grant.dimension() != level.dimension() || grant.pos() != pos.asLong()) {
+            return false;
+        }
+        // Step 212: no time limit. Replacing the pipe ends the grant (invalidate), and every packet rechecks the claim.
+        if (!level.isLoaded(pos) || player.isSpectator()) {
+            GRANTS.remove(player.getUUID(), grant);
+            return false;
+        }
+        if (!ClaimCheck.mayChange(level, pos, player)) {
+            GRANTS.remove(player.getUUID(), grant);
+            ClaimCheck.tellRefused(player);
+            return false;
+        }
+        return true;
+    }
+
+    /** A replacement at the same coordinates needs a new server-approved click. */
+    public static void invalidate(ServerLevel level, BlockPos pos) {
+        if (!GRANTS.isEmpty()) {
+            long key = pos.asLong();
+            GRANTS.values().removeIf(g -> g.pos() == key && g.dimension() == level.dimension());
+        }
     }
 
     public static void remove(UUID player) {

@@ -7,6 +7,7 @@
   "tooltip.daisychain.bloom_wrench.holograms": "Sneak and right-click anything else to turn the side holograms on or off",
   "message.daisychain.side_mode": "%s side: %s",
   "message.daisychain.nothing_to_connect": "Nothing to connect on that side",
+  "message.daisychain.claim_refused": "You can't change pipes in this claim",
   "message.daisychain.mode.normal": "Normal",
   "message.daisychain.mode.pull": "Pull",
   "message.daisychain.mode.disconnected": "Disconnected",
