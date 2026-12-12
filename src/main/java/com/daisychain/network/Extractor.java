@@ -4,6 +4,7 @@ import com.daisychain.compat.Chemicals;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -54,10 +55,34 @@ final class Extractor {
      * a neighbor changes (BasePipeBlock.neighborChanged) or a neighbor's capability changes (the caches' listener).
      */
     int idleMask;
-    /** Universal pipes: tick each resource of each side last ran (index = resource * 6 + side). */
+    /** Universal pipes track attempts, single-resource pipes track successful sends (index = resource * 6 + side). */
     final long[] resourceLastRun = new long[PipeKind.RESOURCE_COUNT * 6];
     /** Round robin position per side per resource (index = resource * 6 + side). */
     final int[] roundRobin = new int[PipeKind.RESOURCE_COUNT * 6];
+    // Overflow groups have independent turns. Keep the one-priority path allocation-free.
+    private final Int2IntOpenHashMap[] overflowTurns = new Int2IntOpenHashMap[PipeKind.RESOURCE_COUNT];
+
+    int turn(int resource, int side, int from) {
+        if (from == 0) {
+            return roundRobin[resource * 6 + side];
+        }
+        var turns = overflowTurns[resource];
+        return turns == null ? from : turns.getOrDefault(from * 6 + side, from);
+    }
+
+    void rememberTurn(int resource, int side, int from, int next) {
+        if (from == 0) {
+            roundRobin[resource * 6 + side] = next;
+        } else {
+            if (overflowTurns[resource] == null) {
+                if (next == from) {
+                    return;
+                }
+                overflowTurns[resource] = new Int2IntOpenHashMap(2);
+            }
+            overflowTurns[resource].put(from * 6 + side, next);
+        }
+    }
     /** Step 108: SideStatus per side per resource (index = resource * 6 + side), from the side's last run. */
     final byte[] sideStatus = new byte[PipeKind.RESOURCE_COUNT * 6];
     /**
@@ -84,7 +109,7 @@ final class Extractor {
      * counted once per transfer. Reused every transfer; countSize = 0 empties it.
      */
     final Item[] countItems = new Item[16];
-    final int[] countTotals = new int[16];
+    final long[] countTotals = new long[16];
     int countSize;
     /** One bit per side: Keep in source is on but the source has too many slots to count, so that side is paused. */
     int keepPausedMask;
@@ -103,7 +128,7 @@ final class Extractor {
      */
     final IItemHandler[] fillTargets = new IItemHandler[16];
     final Item[] fillItems = new Item[16];
-    final int[] fillTotals = new int[16];
+    final long[] fillTotals = new long[16];
     int fillSize;
     /** This transfer met a destination too big to count for "fill destination to" (it was skipped). */
     boolean fillSkipped;
@@ -185,8 +210,9 @@ final class Extractor {
     byte[] routeTier = new byte[0];
     int bestRouteTier;
     final int[] tierCap = new int[6];
-    /** FE sent to each endpoint (by Endpoint.index) during the transfer in progress, so a route's cap holds per transfer. */
-    int[] routeSent = new int[0];
+    // Only routes slower than the input need separate accounting. Indexed by input side and
+    // stable endpoint index, so changing priority does not buy another allowance.
+    private int[][] routeSent;
 
     /**
      * Step 109: energy that other blocks push into a pull side (a Flux Point, cables, generators that push) shares that
@@ -213,6 +239,23 @@ final class Extractor {
     @SuppressWarnings("unchecked")
     private final CapCache<IItemHandler>[] sourceCaches = new CapCache[6];
     final int[] slotCursor = new int[6];
+    final ItemTransfer.Scan[] itemScans = new ItemTransfer.Scan[6];
+    // Use separate scan positions for each side and tank family. Most pipes never need these.
+    private int[] tankCursor;
+
+    int firstTank(int cursor, int size) {
+        return tankCursor != null && tankCursor[cursor] < size ? tankCursor[cursor] : 0;
+    }
+
+    void rememberTank(int cursor, int next) {
+        if (next == 0 && tankCursor == null) {
+            return;
+        }
+        if (tankCursor == null) {
+            tankCursor = new int[6 * (1 + Chemicals.TYPES)];
+        }
+        tankCursor[cursor] = next;
+    }
     @SuppressWarnings("unchecked")
     private final CapCache<IFluidHandler>[] fluidSourceCaches = new CapCache[6];
     @SuppressWarnings("unchecked")
@@ -232,6 +275,7 @@ final class Extractor {
     final long chunkKey;
 
     Extractor(BlockPos pos) {
+        Arrays.fill(resourceLastRun, Long.MIN_VALUE / 2);
         this.pos = pos;
         this.chunkKey = ChunkPos.asLong(pos);
         int mask = 0;
@@ -415,10 +459,13 @@ final class Extractor {
      */
     void bindTo(PipeNetwork network) {
         if (sortedFor != network) {
+            routeSent = null; // endpoint indices belong to this network
             network.boundExtractors.add(this); // a re-sort of the same network (step 117) must not add it twice
         }
         sortedFor = network;
         needsResort = false;
+        Arrays.fill(itemScans, null);
+        Arrays.fill(overflowTurns, null);
         destinations.clear();
         network.orderDestinations(pos, destinations); // step 39: no per-pipe sort or garbage
         destinationsFarthest.clear();
@@ -437,7 +484,6 @@ final class Extractor {
             int endpointCount = network.endpointCount();
             if (routeTier.length < endpointCount) {
                 routeTier = new byte[endpointCount];
-                routeSent = new int[endpointCount];
             }
             bestRouteTier = network.routeTiers(pos, routeTier);
         } else {
@@ -461,21 +507,27 @@ final class Extractor {
      * (tierCap, filled at the start of the transfer) minus what it already got. Integer.MAX_VALUE where routes don't
      * apply (universal pipes).
      */
-    int routeCap(PipeNetwork.Endpoint destination) {
+    int routeCap(int side, PipeNetwork.Endpoint destination) {
         if (kind != PipeKind.ENERGY) {
             return Integer.MAX_VALUE;
         }
         int index = destination.index;
         int tier = index >= 0 && index < routeTier.length ? routeTier[index] : -1;
-        return tier < 0 ? 0 : Math.max(0, tierCap[tier] - routeSent[index]);
+        int[] sent = routeSent == null ? null : routeSent[side];
+        return tier < 0 ? 0 : Math.max(0, tierCap[tier] - (sent == null ? 0 : sent[index]));
     }
 
-    /** Energy pipes: counts FE that reached this destination in the transfer in progress (see routeCap). */
-    void addRouteSent(PipeNetwork.Endpoint destination, int amount) {
-        int index = destination.index;
-        if (kind == PipeKind.ENERGY && index >= 0 && index < routeSent.length) {
-            routeSent[index] += amount;
+    void addRouteSent(int side, PipeNetwork.Endpoint destination, int amount) {
+        if (kind != PipeKind.ENERGY || amount <= 0 || routeTier[destination.index] == bestRouteTier) {
+            return;
         }
+        if (routeSent == null) {
+            routeSent = new int[6][];
+        }
+        if (routeSent[side] == null) {
+            routeSent[side] = new int[routeTier.length];
+        }
+        routeSent[side][destination.index] += amount;
     }
 
     /**
@@ -486,6 +538,9 @@ final class Extractor {
         if (now >= energyWindowStart[side] + Math.max(1, interval) || now < energyWindowStart[side]) {
             energyWindowStart[side] = now;
             energyUsed[side] = 0;
+            if (routeSent != null && routeSent[side] != null) {
+                Arrays.fill(routeSent[side], 0);
+            }
         }
         return Math.max(0, perTransfer - energyUsed[side]);
     }
@@ -528,8 +583,10 @@ final class Extractor {
         }
         idleMask = 0;
         nextRun = 0;
+        Arrays.fill(itemScans, null);
         Arrays.fill(sideNextRun, 0L);
         Arrays.fill(sideBackoff, 1);
-        pendingPulse = 0;
+        // A destination wake must not consume an input pulse waiting for its cooldown.
+        pendingPulse &= extractMask;
     }
 }

@@ -626,7 +626,8 @@ public final class DaisychainGameTests {
      * Review R1: a drawer that offers its one space through two slots (Storage Drawers does this), fed from a machine
      * output that takes nothing back. Only what fits may leave the source, and nothing may land on the ground.
      */
-    @GameTest(template = EMPTY, timeoutTicks = 100)
+    // This assertion counts every ground item. Run alone so neighboring tests cannot contribute drops.
+    @GameTest(template = EMPTY, timeoutTicks = 100, batch = "sharedSlots")
     public static void sharedSlotsNeverOverPromise(GameTestHelper helper) {
         TestInventories.OutputOnly source = new TestInventories.OutputOnly(new ItemStack(Items.COBBLESTONE, 64));
         TestInventories.DrawerLike drawer = new TestInventories.DrawerLike(64, new ItemStack(Items.COBBLESTONE, 54));
