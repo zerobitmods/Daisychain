@@ -633,6 +633,9 @@ final class ItemTransfer {
             if (hinted) {
                 s = asked >= targetSlots - start ? asked - (targetSlots - start) : start + asked;
                 if (extractor.calls >= maxCalls) {
+                    // Step F131: the storage's own hint moves on too. A wake or a re-sort drops the pull side's saved
+                    // place, and without this every later transfer would start at the same full slots again.
+                    destination.itemSlotHint = s;
                     extractor.itemScans[sideIndex] = new Scan(offer.copyWithCount(1), index,
                             new java.lang.ref.WeakReference<>(target), targetSlots, s, rounds - asked);
                     outOfCalls = true;

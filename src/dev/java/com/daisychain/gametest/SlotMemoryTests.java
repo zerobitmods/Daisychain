@@ -5,6 +5,7 @@ import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.Distribution;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
+import com.daisychain.network.NetworkManager;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -443,6 +444,36 @@ public final class SlotMemoryTests {
         helper.runAfterDelay(50, () -> {
             close(helper, A, B);
             helper.assertTrue(target.total() == 1, "Batch 1 every 100 ticks sent " + target.total() + " by tick 50 after a priority change");
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Step F131: a big storage whose first 3,000 slots are full, behind a pipe that is woken every tick (here
+     * through the settings path; a redstone clock on another destination does the same). Each transfer runs out
+     * of calls before slot 3,000, and a wake drops the pull side's saved place, so the storage's own slot hint has
+     * to move on to where the scan stopped or the empty slots are never reached.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100, batch = "audit")
+    public static void bigStorageReachedThroughWakes(GameTestHelper helper) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 1));
+        var big = new TestInventories.Counting(4096);
+        for (int i = 0; i < 3000; i++) {
+            big.setStackInSlot(i, new ItemStack(Items.STONE, 64));
+        }
+        table(helper, A, source);
+        table(helper, B, big);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        BlockPos pipe = helper.absolutePos(A.east());
+        for (int t = 1; t < 90; t++) { // still waking when checked
+            helper.runAfterDelay(t, () -> NetworkManager.get(helper.getLevel()).wakeExtractor(pipe));
+        }
+        helper.runAfterDelay(60, () -> {
+            close(helper, A, B);
+            helper.assertTrue(source.total() == 0 && big.total() == 3000 * 64 + 1,
+                    "The dirt never reached the empty slots past 3000 (" + big.calls + " calls on the storage)");
             helper.succeed();
         });
     }
