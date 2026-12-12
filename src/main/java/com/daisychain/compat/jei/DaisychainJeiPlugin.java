@@ -57,6 +57,14 @@ public final class DaisychainJeiPlugin implements IModPlugin {
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
         registration.addGhostIngredientHandler(PullSideScreen.class, new FilterGhostHandler());
+        // Step P73: tell JEI where the panel and its drawer are, so its item list doesn't cover them.
+        registration.addGuiContainerHandler(PullSideScreen.class,
+                new mezz.jei.api.gui.handlers.IGuiContainerHandler<PullSideScreen>() {
+                    @Override
+                    public List<net.minecraft.client.renderer.Rect2i> getGuiExtraAreas(PullSideScreen screen) {
+                        return screen.jeiAreas();
+                    }
+                });
     }
 
     @Override

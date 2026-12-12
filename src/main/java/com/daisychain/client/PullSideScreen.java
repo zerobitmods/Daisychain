@@ -466,6 +466,20 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
 
     /**
+     * Step P73: where this screen draws, for JEI. 26.1's imageWidth is final, so JEI only knows the menu's own width and
+     * drew its item list over the open drawer. These cover the tabs, the main panel and, when open, the drawer.
+     */
+    public java.util.List<net.minecraft.client.renderer.Rect2i> jeiAreas() {
+        java.util.List<net.minecraft.client.renderer.Rect2i> areas = new java.util.ArrayList<>(2);
+        areas.add(new net.minecraft.client.renderer.Rect2i(panelX - 22, panelY, 22 + MAIN_WIDTH, mainHeight));
+        if (boxWidth > MAIN_WIDTH) {
+            areas.add(new net.minecraft.client.renderer.Rect2i(drawerX(), panelY, DRAWER_WIDTH,
+                    Math.max(mainHeight, drawerHeight)));
+        }
+        return areas;
+    }
+
+    /**
      * One row of choice keys (spec 4, text buttons): each as wide as its text + 8, 1 px apart and right-aligned to the
      * drawer's x 143. The chosen one is filled with the side color. Clicking a key sets that value.
      */
