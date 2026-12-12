@@ -86,7 +86,11 @@ final class FluidTransfer {
         int tierLeft = tierAmount;
         int sideLeft = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
         int moved = 0;
-        for (int tank = 0; tank < tanks && tierLeft > 0 && extractor.calls < maxCalls; tank++) {
+        int cursor = sideIndex;
+        int nextTank = extractor.firstTank(cursor, allTanks);
+        for (int scanned = 0; scanned < tanks && tierLeft > 0 && extractor.calls < maxCalls; scanned++) {
+            int tank = nextTank;
+            nextTank = tank + 1 == allTanks ? 0 : tank + 1;
             FluidStack inTank = inTank(source, tank);
             extractor.calls++;
             if (inTank.isEmpty() || (filter != null && !filter.testFluid(inTank, deny))) {
@@ -143,6 +147,9 @@ final class FluidTransfer {
                 sideLeft -= sent;
             }
         }
+        // Preserve normal tank order unless the scan was cut short by a work limit.
+        extractor.rememberTank(cursor, tierLeft > 0 && (tanks < allTanks || extractor.calls >= maxCalls)
+                ? nextTank : 0);
         // Remembered so the Pull side screen can say why a destination gets nothing.
         if (!anyFill) {
             extractor.fillPausedMask &= ~Extractor.statusBit(RESOURCE, sideIndex);
@@ -338,13 +345,12 @@ final class FluidTransfer {
                     eligible++;
                 }
             }
-            int remembered = extractor.roundRobin[RESOURCE * 6 + sideIndex];
+            int remembered = extractor.turn(RESOURCE, sideIndex, groupStart);
             int position = remembered >= groupStart && remembered < groupEnd ? remembered : groupStart;
             while (eligible > 0 && remaining > 0 && extractor.calls < maxCalls) {
                 int base = remaining / eligible;
                 int extra = remaining % eligible;
                 int movedThisPass = 0;
-                int visited = 0;
                 int nextPosition = position;
                 boolean sourceEmpty = false;
                 for (int k = 0; k < size && extractor.calls < maxCalls; k++) {
@@ -353,11 +359,7 @@ final class FluidTransfer {
                     if ((!allowSelfFeed && destination.targetPos().equals(sourcePos)) || !destination.acceptsFluid(offer)) {
                         continue;
                     }
-                    int share = base + (visited < extra ? 1 : 0);
-                    visited++;
-                    if (visited == extra) {
-                        nextPosition = groupStart + (index - groupStart + 1) % size;
-                    }
+                    int share = base + (extra > 0 ? 1 : 0);
                     if (share <= 0) {
                         continue;
                     }
@@ -380,6 +382,11 @@ final class FluidTransfer {
                     if (result > 0 && room != NO_LIMIT) {
                         addedToTarget(extractor, target, offer.getFluid(), result);
                     }
+                    // A refused extra is still available to the next peer at this priority.
+                    if (result > base) {
+                        extra--;
+                        nextPosition = groupStart + (index - groupStart + 1) % size;
+                    }
                     movedThisPass += result;
                 }
                 position = nextPosition;
@@ -389,7 +396,7 @@ final class FluidTransfer {
                     break; // nothing more to give, or nobody here takes more
                 }
             }
-            extractor.roundRobin[RESOURCE * 6 + sideIndex] = position;
+            extractor.rememberTurn(RESOURCE, sideIndex, groupStart, position);
             groupStart = groupEnd;
         }
         return moved;

@@ -650,7 +650,7 @@ public final class SettingsCopierItem extends Item {
             }
             if (copied.insert() && copied.settings().getIntOr("Priority", 0) != 0) {
                 tooltip.accept(Component.translatable("tooltip.daisychain.copier.priority",
-                        copied.settings().getInt("Priority")).withStyle(ChatFormatting.GRAY));
+                        copied.settings().getIntOr("Priority", 0)).withStyle(ChatFormatting.GRAY));
             }
         }
         tooltip.accept(Component.translatable("tooltip.daisychain.copier.copy").withStyle(ChatFormatting.DARK_GRAY));

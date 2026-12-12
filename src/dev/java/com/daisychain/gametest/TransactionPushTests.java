@@ -3,6 +3,7 @@ package com.daisychain.gametest;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
+import com.daisychain.command.StressTestEnergy;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -260,5 +261,36 @@ public final class TransactionPushTests {
 
     private static DrainingSink bell(GameTestHelper helper) {
         return DrainingSink.of(helper.getLevel().getBlockEntity(helper.absolutePos(BELL)));
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 50, batch = "audit")
+    public static void auditRouteLimit(GameTestHelper helper) {
+        helper.setBlock(FIRST.west(), Blocks.STONE.defaultBlockState());
+        helper.setBlock(FIRST, ModBlocks.energyPipes()[1].defaultBlockState());
+        helper.setBlock(FIRST.east(), ModBlocks.energyPipes()[0].defaultBlockState());
+        helper.setBlock(FIRST.north(), Blocks.LECTERN.defaultBlockState());
+        helper.setBlock(BELL, Blocks.LECTERN.defaultBlockState());
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(FIRST));
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(FIRST.east()));
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), helper.absolutePos(FIRST), 1 << Direction.WEST.get3DDataValue());
+        var slowPipe = helper.absolutePos(FIRST.east());
+        BasePipeBlock.ensureData(helper.getLevel(), slowPipe);
+        helper.runAfterDelay(10, () -> {
+            var input = input(helper);
+            int simulated = TestEnergy.insert(input, 50_000, true);
+            helper.assertTrue(simulated == 50_000, "Simulation predicted " + simulated);
+            int first = TestEnergy.insert(input, 50_000, false);
+            // Resort in the same tick. Neither the simulation nor a priority edit resets the limit.
+            ((PipeDataBlockEntity) helper.getLevel().getBlockEntity(slowPipe)).applySetting(
+                    Direction.EAST, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ENERGY_RES);
+            int second = TestEnergy.insert(input, 50_000, false);
+            long slow = StressTestEnergy.received(
+                    helper.getLevel().getBlockEntity(helper.absolutePos(BELL)));
+            long fast = StressTestEnergy.received(
+                    helper.getLevel().getBlockEntity(helper.absolutePos(FIRST.north())));
+            helper.assertTrue(first + second == 100_000 && slow == 20_000 && fast == 80_000,
+                    "Two pushes " + first + " and " + second + ", slow got " + slow + ", fast got " + fast);
+            helper.succeed();
+        });
     }
 }

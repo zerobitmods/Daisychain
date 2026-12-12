@@ -76,7 +76,7 @@ final class EnergyTransfer {
             // instead of two). Step P54: asked for the full amount, not what the source says it holds (some give more
             // than they report); a short take is rolled back and asked once more for what it gave (tryMove), so it
             // moves what the rolled-back take would have offered.
-            int moved = moveToOnly(level, extractor, source, limit, only, fill);
+            int moved = moveToOnly(level, extractor, sideIndex, source, limit, only, fill);
             if (moved > 0) {
                 extractor.sawItems = true;
                 return moved;
@@ -140,9 +140,9 @@ final class EnergyTransfer {
      * route speed and its room (Fill destination to / Max stock). One move; no second pass, so the source is asked at
      * most once for energy that stays (a short take is retried once inside tryMove, rolled back first). Returns FE moved.
      */
-    private static int moveToOnly(ServerLevel level, Extractor extractor, EnergyHandler source, int offer,
+    private static int moveToOnly(ServerLevel level, Extractor extractor, int sideIndex, EnergyHandler source, int offer,
                                   PipeNetwork.Endpoint destination, int fill) {
-        int share = Math.min(offer, extractor.routeCap(destination)); // step 84: route speed
+        int share = Math.min(offer, extractor.routeCap(sideIndex, destination)); // step 84: route speed
         if (share <= 0) {
             return 0;
         }
@@ -157,11 +157,10 @@ final class EnergyTransfer {
             }
             share = (int) Math.min(share, room);
         }
-        int result = tryMove(level, extractor, source, share, target, destination, null);
+        int result = tryMove(level, extractor, sideIndex, source, share, target, destination, null);
         if (result <= 0) {
             return 0;
         }
-        extractor.addRouteSent(destination, result);
         return result;
     }
 
@@ -195,7 +194,6 @@ final class EnergyTransfer {
         int best = extractor.bestRouteTier;
         System.arraycopy(ROUTE_CAPS[best >= 0 && best < ROUTE_CAPS.length ? best : 0], 0, extractor.tierCap, 0,
                 extractor.tierCap.length);
-        java.util.Arrays.fill(extractor.routeSent, 0);
     }
 
     /**
@@ -328,13 +326,12 @@ final class EnergyTransfer {
                     eligible++;
                 }
             }
-            int remembered = extractor.roundRobin[RESOURCE * 6 + sideIndex];
+            int remembered = extractor.turn(RESOURCE, sideIndex, groupStart);
             int position = remembered >= groupStart && remembered < groupEnd ? remembered : groupStart;
             while (eligible > 0 && remaining > 0 && extractor.calls < maxCalls) {
                 int base = remaining / eligible;
                 int extra = remaining % eligible;
                 int movedThisPass = 0;
-                int visited = 0;
                 int nextPosition = position;
                 boolean sourceEmpty = false;
                 for (int k = 0; k < size && extractor.calls < maxCalls; k++) {
@@ -343,12 +340,8 @@ final class EnergyTransfer {
                     if ((!allowSelfFeed && destination.targetPos().equals(sourcePos)) || !destination.acceptsEnergy()) {
                         continue;
                     }
-                    int share = base + (visited < extra ? 1 : 0);
-                    visited++;
-                    if (visited == extra) {
-                        nextPosition = groupStart + (index - groupStart + 1) % size;
-                    }
-                    share = Math.min(share, extractor.routeCap(destination)); // step 84: route speed
+                    int share = base + (extra > 0 ? 1 : 0);
+                    share = Math.min(share, extractor.routeCap(sideIndex, destination)); // step 84: route speed
                     if (share <= 0) {
                         continue;
                     }
@@ -363,12 +356,16 @@ final class EnergyTransfer {
                         }
                         share = (int) Math.min(share, room);
                     }
-                    int result = tryMove(level, extractor, source, share, target, destination, outer);
+                    int result = tryMove(level, extractor, sideIndex, source, share, target, destination, outer);
                     if (result < 0) {
                         sourceEmpty = true;
                         break;
                     }
-                    extractor.addRouteSent(destination, result);
+                    // A refused extra is still available to the next peer at this priority.
+                    if (result > base) {
+                        extra--;
+                        nextPosition = groupStart + (index - groupStart + 1) % size;
+                    }
                     movedThisPass += result;
                 }
                 position = nextPosition;
@@ -378,7 +375,7 @@ final class EnergyTransfer {
                     break; // nothing more to give, or nobody here takes more
                 }
             }
-            extractor.roundRobin[RESOURCE * 6 + sideIndex] = position;
+            extractor.rememberTurn(RESOURCE, sideIndex, groupStart, position);
             groupStart = groupEnd;
         }
         return moved;
@@ -396,11 +393,11 @@ final class EnergyTransfer {
      * counted as moved, left alone a while. (Inside a push, a nested commit runs no callbacks; the pushing block's own
      * commit runs them, outside this code: STEP-LOG-27, P6.)
      */
-    private static int tryMove(ServerLevel level, Extractor extractor, EnergyHandler source, int want,
+    private static int tryMove(ServerLevel level, Extractor extractor, int sideIndex, EnergyHandler source, int want,
                                EnergyHandler target, PipeNetwork.Endpoint destination,
                                @Nullable TransactionContext outer) {
         if (outer == null) {
-            return tryMoveInBatch(level, extractor, source, want, target, destination);
+            return tryMoveInBatch(level, extractor, sideIndex, source, want, target, destination);
         }
         // A push: nested in the pushing block's transaction (a batch may be open around it; it isn't used here).
         for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
@@ -436,6 +433,7 @@ final class EnergyTransfer {
                     want = Math.min(want, extracted); // it has less now: roll back, move only that much
                     continue;
                 }
+                extractor.addRouteSent(sideIndex, destination, accepted, move);
                 try {
                     move.commit(); // nested: no callbacks run here, they run when the pushing block commits
                 } catch (IllegalStateException e) {
@@ -456,7 +454,7 @@ final class EnergyTransfer {
     }
 
     /** Step P10: tryMove for a pull side's own transfer: the move runs in the transfer's batch (MoveBatch). */
-    private static int tryMoveInBatch(ServerLevel level, Extractor extractor, EnergyHandler source, int want,
+    private static int tryMoveInBatch(ServerLevel level, Extractor extractor, int sideIndex, EnergyHandler source, int want,
                                       EnergyHandler target, PipeNetwork.Endpoint destination) {
         MoveBatch batch = MoveBatch.MOVES;
         for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
@@ -498,6 +496,7 @@ final class EnergyTransfer {
                     want = Math.min(want, extracted); // it has less now: roll back, move only that much
                     continue;
                 }
+                extractor.addRouteSent(sideIndex, destination, accepted, move);
                 kept = true;
                 boolean commitThrew = batch.keep();
                 if (batch.leaked) {

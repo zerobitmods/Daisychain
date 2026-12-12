@@ -473,6 +473,7 @@ final class MoveBatch {
      */
     @Nullable
     RuntimeException finish() {
+        sourceTrust = null; // the singleton must not keep the last source container alive between transfers
         if (unnested) {
             abortGroup(); // step P61: a move in the group was left in progress (a throw in our own code)
         }

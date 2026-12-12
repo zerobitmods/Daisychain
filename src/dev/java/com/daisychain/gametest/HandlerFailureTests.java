@@ -268,4 +268,37 @@ public final class HandlerFailureTests {
             helper.succeed();
         });
     }
+
+    @GameTest(template = EMPTY, timeoutTicks = 140, batch = "audit")
+    public static void auditLastTank(GameTestHelper helper) {
+        class Wide extends net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler {
+            Wide() {
+                super(257, 1000);
+                var water = new FluidStack(net.minecraft.world.level.material.Fluids.WATER, 1000);
+                set(256, net.neoforged.neoforge.transfer.fluid.FluidResource.of(water), 1000);
+            }
+        }
+        var src = new Wide();
+        var target = new FluidTestHandlers.Tank();
+        FluidTestHandlers.put(helper.absolutePos(SOURCE), src);
+        FluidTestHandlers.put(helper.absolutePos(NORMAL), target);
+        helper.setBlock(SOURCE, Blocks.OAK_SIGN.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.OAK_SIGN.defaultBlockState());
+        for (int x = 2; x <= 4; x++) {
+            helper.setBlock(new BlockPos(x, 1, 2), ModBlocks.FLUID_PIPE.get().defaultBlockState());
+        }
+        for (int x = 2; x <= 4; x++) {
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(x, 1, 2)));
+        }
+        var pipe = helper.absolutePos(SOURCE.east());
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pipe, 1 << Direction.WEST.get3DDataValue());
+        ((PipeDataBlockEntity) helper.getLevel().getBlockEntity(pipe)).setUpgradeLevel(Direction.WEST, 5);
+        helper.runAfterDelay(100, () -> {
+            FluidTestHandlers.remove(helper.absolutePos(SOURCE));
+            FluidTestHandlers.remove(helper.absolutePos(NORMAL));
+            helper.assertTrue(target.getFluidAmount() == 1000,
+                    "Tank 257 still holds " + src.getAmountAsLong(256) + ", target got " + target.getFluidAmount());
+            helper.succeed();
+        });
+    }
 }

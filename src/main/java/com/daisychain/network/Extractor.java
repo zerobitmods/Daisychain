@@ -4,6 +4,7 @@ import com.daisychain.compat.Chemicals;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -11,6 +12,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.capabilities.BlockCapabilityCache;
 import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.energy.EnergyHandler;
@@ -69,10 +71,34 @@ final class Extractor {
      * a neighbor changes (BasePipeBlock.neighborChanged) or a neighbor's capability changes (the caches' listener).
      */
     int idleMask;
-    /** Universal pipes: tick each resource of each side last ran (index = resource * 6 + side). */
+    /** Universal pipes track attempts, single-resource pipes track successful sends (index = resource * 6 + side). */
     final long[] resourceLastRun = new long[PipeKind.RESOURCE_COUNT * 6];
     /** Round robin position per side per resource (index = resource * 6 + side). */
     final int[] roundRobin = new int[PipeKind.RESOURCE_COUNT * 6];
+    // Overflow groups have independent turns. Keep the one-priority path allocation-free.
+    private final Int2IntOpenHashMap[] overflowTurns = new Int2IntOpenHashMap[PipeKind.RESOURCE_COUNT];
+
+    int turn(int resource, int side, int from) {
+        if (from == 0) {
+            return roundRobin[resource * 6 + side];
+        }
+        var turns = overflowTurns[resource];
+        return turns == null ? from : turns.getOrDefault(from * 6 + side, from);
+    }
+
+    void rememberTurn(int resource, int side, int from, int next) {
+        if (from == 0) {
+            roundRobin[resource * 6 + side] = next;
+        } else {
+            if (overflowTurns[resource] == null) {
+                if (next == from) {
+                    return;
+                }
+                overflowTurns[resource] = new Int2IntOpenHashMap(2);
+            }
+            overflowTurns[resource].put(from * 6 + side, next);
+        }
+    }
     /** Step 108: SideStatus per side per resource (index = resource * 6 + side), from the side's last run. */
     final byte[] sideStatus = new byte[PipeKind.RESOURCE_COUNT * 6];
     /**
@@ -99,7 +125,7 @@ final class Extractor {
      * counted once per transfer. Reused every transfer; countSize = 0 empties it.
      */
     final Item[] countItems = new Item[16];
-    final int[] countTotals = new int[16];
+    final long[] countTotals = new long[16];
     int countSize;
     /** One bit per side: Keep in source is on but the source has too many slots to count, so that side is paused. */
     int keepPausedMask;
@@ -119,7 +145,7 @@ final class Extractor {
     @SuppressWarnings("unchecked")
     final ResourceHandler<ItemResource>[] fillTargets = new ResourceHandler[16];
     final Item[] fillItems = new Item[16];
-    final int[] fillTotals = new int[16];
+    final long[] fillTotals = new long[16];
     int fillSize;
     /** This transfer met a destination too big to count for "fill destination to" (it was skipped). */
     boolean fillSkipped;
@@ -197,8 +223,29 @@ final class Extractor {
     byte[] routeTier = new byte[0];
     int bestRouteTier;
     final int[] tierCap = new int[6];
-    /** FE sent to each endpoint (by Endpoint.index) during the transfer in progress, so a route's cap holds per transfer. */
-    int[] routeSent = new int[0];
+    // Only routes slower than the input need separate accounting. Indexed by input side and
+    // stable endpoint index, so changing priority does not buy another allowance.
+    private RouteUsage[][] routeSent;
+
+    // Journal only the branch that changed. A simulation or an aborted batch restores its
+    // previous allowance, even when the first call in a new window is a simulation.
+    private static final class RouteUsage extends SnapshotJournal<RouteUsage.State> {
+        private record State(long window, int amount) {}
+
+        long window;
+        int amount;
+
+        @Override
+        protected State createSnapshot() {
+            return new State(window, amount);
+        }
+
+        @Override
+        protected void revertToSnapshot(State snapshot) {
+            window = snapshot.window();
+            amount = snapshot.amount();
+        }
+    }
 
     /**
      * Step 109: energy that other blocks push into a pull side (a Flux Point, cables, generators that push) shares that
@@ -218,7 +265,17 @@ final class Extractor {
     final SnapshotJournal<long[]> energyBudget = new SnapshotJournal<>() {
         @Override
         protected long[] createSnapshot() {
-            long[] copy = new long[24];
+            // Save only the overflow groups that have actually rotated, independent of network size.
+            var overflow = overflowTurns[PipeKind.ENERGY_RES];
+            long[] copy = new long[24 + (overflow == null ? 0 : overflow.size())];
+            if (overflow != null) {
+                int slot = 24;
+                var entries = overflow.int2IntEntrySet().fastIterator();
+                while (entries.hasNext()) {
+                    var entry = entries.next();
+                    copy[slot++] = (long) entry.getIntKey() << 32 | (entry.getIntValue() & 0xffffffffL);
+                }
+            }
             for (int i = 0; i < 6; i++) {
                 copy[i] = energyWindowStart[i];
                 copy[6 + i] = energyUsed[i];
@@ -230,6 +287,13 @@ final class Extractor {
 
         @Override
         protected void revertToSnapshot(long[] copy) {
+            var overflow = overflowTurns[PipeKind.ENERGY_RES];
+            if (overflow != null) {
+                overflow.clear();
+                for (int i = 24; i < copy.length; i++) {
+                    overflow.put((int) (copy[i] >>> 32), (int) copy[i]);
+                }
+            }
             for (int i = 0; i < 6; i++) {
                 energyWindowStart[i] = copy[i];
                 energyUsed[i] = (int) copy[6 + i];
@@ -258,6 +322,23 @@ final class Extractor {
     @SuppressWarnings("unchecked")
     private final BlockCapabilityCache<ResourceHandler<ItemResource>, Direction>[] sourceCaches = new BlockCapabilityCache[6];
     final int[] slotCursor = new int[6];
+    final ItemTransfer.Scan[] itemScans = new ItemTransfer.Scan[6];
+    // Use separate scan positions for each side and tank family. Most pipes never need these.
+    private int[] tankCursor;
+
+    int firstTank(int cursor, int size) {
+        return tankCursor != null && tankCursor[cursor] < size ? tankCursor[cursor] : 0;
+    }
+
+    void rememberTank(int cursor, int next) {
+        if (next == 0 && tankCursor == null) {
+            return;
+        }
+        if (tankCursor == null) {
+            tankCursor = new int[6 * 2];
+        }
+        tankCursor[cursor] = next;
+    }
     @SuppressWarnings("unchecked")
     private final BlockCapabilityCache<ResourceHandler<FluidResource>, Direction>[] fluidSourceCaches = new BlockCapabilityCache[6];
     @SuppressWarnings("unchecked")
@@ -277,6 +358,7 @@ final class Extractor {
     final long chunkKey;
 
     Extractor(BlockPos pos) {
+        Arrays.fill(resourceLastRun, Long.MIN_VALUE / 2);
         this.pos = pos;
         this.chunkKey = ChunkPos.pack(pos);
         int mask = 0;
@@ -537,10 +619,13 @@ final class Extractor {
      */
     void bindTo(PipeNetwork network) {
         if (sortedFor != network) {
+            routeSent = null; // endpoint indices belong to this network
             network.boundExtractors.add(this); // a re-sort of the same network (step 117) must not add it twice
         }
         sortedFor = network;
         needsResort = false;
+        Arrays.fill(itemScans, null);
+        Arrays.fill(overflowTurns, null);
         destinations.clear();
         network.orderDestinations(pos, destinations); // step 39: no per-pipe sort or garbage
         destinationsFarthest.clear();
@@ -559,7 +644,6 @@ final class Extractor {
             int endpointCount = network.endpointCount();
             if (routeTier.length < endpointCount) {
                 routeTier = new byte[endpointCount];
-                routeSent = new int[endpointCount];
             }
             bestRouteTier = network.routeTiers(pos, routeTier);
         } else {
@@ -583,21 +667,41 @@ final class Extractor {
      * (tierCap, filled at the start of the transfer) minus what it already got. Integer.MAX_VALUE where routes don't
      * apply (universal pipes).
      */
-    int routeCap(PipeNetwork.Endpoint destination) {
+    int routeCap(int side, PipeNetwork.Endpoint destination) {
         if (kind != PipeKind.ENERGY) {
             return Integer.MAX_VALUE;
         }
         int index = destination.index;
         int tier = index >= 0 && index < routeTier.length ? routeTier[index] : -1;
-        return tier < 0 ? 0 : Math.max(0, tierCap[tier] - routeSent[index]);
+        if (tier < 0) {
+            return 0;
+        }
+        RouteUsage usage = routeSent == null || routeSent[side] == null ? null : routeSent[side][index];
+        int sent = usage != null && usage.window == energyWindowStart[side] ? usage.amount : 0;
+        return Math.max(0, tierCap[tier] - sent);
     }
 
-    /** Energy pipes: counts FE that reached this destination in the transfer in progress (see routeCap). */
-    void addRouteSent(PipeNetwork.Endpoint destination, int amount) {
-        int index = destination.index;
-        if (kind == PipeKind.ENERGY && index >= 0 && index < routeSent.length) {
-            routeSent[index] += amount;
+    void addRouteSent(int side, PipeNetwork.Endpoint destination, int amount, TransactionContext transaction) {
+        if (kind != PipeKind.ENERGY || amount <= 0 || routeTier[destination.index] == bestRouteTier) {
+            return;
         }
+        if (routeSent == null) {
+            routeSent = new RouteUsage[6][];
+        }
+        if (routeSent[side] == null) {
+            routeSent[side] = new RouteUsage[routeTier.length];
+        }
+        RouteUsage usage = routeSent[side][destination.index];
+        if (usage == null) {
+            usage = new RouteUsage();
+            routeSent[side][destination.index] = usage;
+        }
+        usage.updateSnapshots(transaction);
+        if (usage.window != energyWindowStart[side]) {
+            usage.window = energyWindowStart[side];
+            usage.amount = 0;
+        }
+        usage.amount += amount;
     }
 
     /**
@@ -637,8 +741,10 @@ final class Extractor {
     void wake() {
         idleMask = 0;
         nextRun = 0;
+        Arrays.fill(itemScans, null);
         Arrays.fill(sideNextRun, 0L);
         Arrays.fill(sideBackoff, 1);
-        pendingPulse = 0;
+        // A destination wake must not consume an input pulse waiting for its cooldown.
+        pendingPulse &= extractMask;
     }
 }

@@ -299,4 +299,209 @@ public final class SlotMemoryTests {
                 Vec3.atLowerCornerOf(helper.absolutePos(new BlockPos(9, 4, 5))));
         return helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).size();
     }
+
+    @GameTest(template = EMPTY, timeoutTicks = 60, batch = "audit")
+    public static void auditRobinPriority(GameTestHelper helper) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 1));
+        var full = new TestInventories.Counting(1);
+        full.setStackInSlot(0, new ItemStack(Items.STONE, 64));
+        var open = new TestInventories.Counting(1);
+        var low = new TestInventories.Counting(1);
+        var fourth = new BlockPos(3, 1, 3);
+        table(helper, A, source);
+        table(helper, C, full);
+        table(helper, fourth, open);
+        table(helper, B, low);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        data(helper, A.east()).applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION,
+                Distribution.ROUND_ROBIN.ordinal(), PipeKind.ITEMS);
+        BasePipeBlock.ensureData(helper.getLevel(), helper.absolutePos(A.east(2)));
+        var middle = data(helper, A.east(2));
+        middle.applySetting(Direction.NORTH, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ITEMS);
+        middle.applySetting(Direction.SOUTH, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ITEMS);
+        helper.runAfterDelay(30, () -> {
+            close(helper, A, B, C, fourth);
+            helper.assertTrue(open.total() == 1 && low.total() == 0, "Robin priority test. High open got "
+                    + open.total() + ", low got " + low.total() + ", source kept " + source.total());
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 140, batch = "audit")
+    public static void auditFullStorage(GameTestHelper helper) {
+        fullStorage(helper, false);
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 160, batch = "audit")
+    public static void auditRobinFullStorage(GameTestHelper helper) {
+        fullStorage(helper, true);
+    }
+
+    private static void fullStorage(GameTestHelper helper, boolean robin) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 1));
+        var near = new TestInventories.Counting(4096);
+        var other = new TestInventories.Counting(4096);
+        for (int i = 0; i < 4096; i++) {
+            near.setStackInSlot(i, new ItemStack(Items.STONE, 64));
+            other.setStackInSlot(i, new ItemStack(Items.STONE, 64));
+        }
+        var far = new TestInventories.Counting(1);
+        var fourth = new BlockPos(3, 1, 3);
+        table(helper, A, source);
+        table(helper, C, near);
+        table(helper, fourth, other);
+        table(helper, B, far);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        if (robin) {
+            data(helper, A.east()).applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION,
+                    Distribution.ROUND_ROBIN.ordinal(), PipeKind.ITEMS);
+        }
+        helper.runAfterDelay(120, () -> {
+            close(helper, A, B, C, fourth);
+            helper.assertTrue(far.total() == 1 && source.total() == 0 && near.calls == 4096 && other.calls == 4096,
+                    "Expected one sweep each, got " + near.calls + " and " + other.calls + ", delivered " + far.total());
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 100, batch = "audit")
+    public static void robinExactBudget(GameTestHelper helper) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT));
+        // One source lookup and 2047 rejected inserts consume the default call budget exactly.
+        var near = new TestInventories.Counting(2047);
+        for (int i = 0; i < 2047; i++) {
+            near.setStackInSlot(i, new ItemStack(Items.STONE, 64));
+        }
+        var far = new TestInventories.Counting(1);
+        table(helper, A, source);
+        table(helper, C, near);
+        table(helper, B, far);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        data(helper, A.east()).applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION,
+                Distribution.ROUND_ROBIN.ordinal(), PipeKind.ITEMS);
+        BasePipeBlock.ensureData(helper.getLevel(), helper.absolutePos(C.south()));
+        data(helper, C.south()).applySetting(Direction.NORTH, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ITEMS);
+        helper.runAfterDelay(60, () -> {
+            close(helper, A, B, C);
+            helper.assertTrue(far.total() == 1 && near.calls == 2047, "Near calls " + near.calls + ", delivered " + far.total());
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 80, batch = "audit")
+    public static void keepAboveIntegerLimit(GameTestHelper helper) {
+        var source = new TestInventories.Counting(3);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 8));
+        source.setStackInSlot(1, new ItemStack(Items.DIRT, 1_500_000_000));
+        source.setStackInSlot(2, new ItemStack(Items.DIRT, 1_500_000_000));
+        var target = new TestInventories.Counting(1);
+        table(helper, A, source);
+        table(helper, B, target);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        var sender = data(helper, A.east());
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_KEEP, 10, PipeKind.ITEMS);
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_BATCH, 1, PipeKind.ITEMS);
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_INTERVAL, 100, PipeKind.ITEMS);
+        helper.runAfterDelay(40, () -> {
+            close(helper, A, B);
+            helper.assertTrue(target.total() == 1, "Keep blocked an overstocked source");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 80, batch = "audit")
+    public static void queuedPulseSurvivesResort(GameTestHelper helper) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 8));
+        var target = new TestInventories.Counting(1);
+        table(helper, A, source);
+        table(helper, B, target);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), 0); // 20 ticks between sends. Pulse ignores the 60-tick setting.
+        var sender = data(helper, A.east());
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_BATCH, 1, PipeKind.ITEMS);
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_INTERVAL, 60, PipeKind.ITEMS);
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_REDSTONE,
+                com.daisychain.block.RedstoneMode.PULSE.ordinal(), PipeKind.ITEMS);
+        BasePipeBlock.ensureData(helper.getLevel(), helper.absolutePos(B.west()));
+        var signal = A.east().above();
+        helper.runAfterDelay(10, () -> helper.setBlock(signal, Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        helper.runAfterDelay(13, () -> helper.setBlock(signal, Blocks.AIR.defaultBlockState()));
+        helper.runAfterDelay(16, () -> helper.setBlock(signal, Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        helper.runAfterDelay(18, () -> data(helper, B.west()).applySetting(
+                Direction.EAST, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ITEMS));
+        helper.runAfterDelay(24, () -> helper.assertTrue(target.total() == 1, "Pulse count before cooldown " + target.total()));
+        helper.runAfterDelay(48, () -> {
+            close(helper, A, B);
+            helper.assertTrue(target.total() == 2, "Expected one send per pulse, got " + target.total());
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 80, batch = "audit")
+    public static void fillAboveIntegerLimit(GameTestHelper helper) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 8));
+        var target = new TestInventories.Counting(3);
+        target.setStackInSlot(0, new ItemStack(Items.DIRT, Integer.MAX_VALUE));
+        target.setStackInSlot(1, new ItemStack(Items.DIRT, Integer.MAX_VALUE));
+        table(helper, A, source);
+        table(helper, B, target);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        data(helper, A.east()).applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_FILL, 1, PipeKind.ITEMS);
+        helper.runAfterDelay(40, () -> {
+            close(helper, A, B);
+            helper.assertTrue(source.total() == 8, "Sent into overstocked inventory, left " + source.total());
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 80, batch = "audit")
+    public static void auditSendEvery(GameTestHelper helper) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 64));
+        var target = new TestInventories.Counting(1);
+        table(helper, A, source);
+        table(helper, B, target);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        var sender = data(helper, A.east());
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_INTERVAL, 100, PipeKind.ITEMS);
+        sender.applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_BATCH, 1, PipeKind.ITEMS);
+        BasePipeBlock.ensureData(helper.getLevel(), helper.absolutePos(B.west()));
+        helper.runAfterDelay(20, () -> {
+            helper.assertTrue(target.total() == 1, "Setup expected a single item by tick 20, got " + target.total());
+            data(helper, B.west()).applySetting(Direction.EAST, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ITEMS);
+        });
+        helper.runAfterDelay(50, () -> {
+            close(helper, A, B);
+            helper.assertTrue(target.total() == 1, "Batch 1 every 100 ticks sent " + target.total() + " by tick 50 after a priority change");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 20, batch = "audit")
+    public static void auditCopierTooltip(GameTestHelper helper) {
+        var copier = com.daisychain.registry.ModItems.SETTINGS_COPIER.get();
+        ItemStack stack = new ItemStack(copier);
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.putInt("Priority", 7);
+        stack.set(com.daisychain.registry.ModDataComponents.COPIED_SETTINGS.get(),
+                new com.daisychain.item.CopiedSettings(true, "daisychain:item_pipe", tag));
+        var lines = new java.util.ArrayList<net.minecraft.network.chat.Component>();
+        copier.appendHoverText(stack, Item.TooltipContext.EMPTY,
+                net.minecraft.world.item.component.TooltipDisplay.DEFAULT, lines::add,
+                net.minecraft.world.item.TooltipFlag.NORMAL);
+        helper.assertTrue(lines.stream().noneMatch(c -> c.getString().contains("Optional[")),
+                "Priority should be a number");
+        helper.succeed();
+    }
 }
