@@ -20,6 +20,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ChunkLevel;
@@ -1451,15 +1452,18 @@ public final class NetworkManager {
      * changes their neighbors in onPlace once it has passed. Entries live only within one placement call (onPlace or,
      * if cancelled, onRemove takes them out), so this stays empty in normal running.
      */
-    private final LongOpenHashSet pendingPlacements = new LongOpenHashSet();
+    private final Long2ObjectOpenHashMap<Placement> pendingPlacements = new Long2ObjectOpenHashMap<>();
 
-    public void markPlacement(BlockPos pos) {
-        pendingPlacements.add(pos.asLong());
+    public record Placement(@Nullable Player player) {}
+
+    public void markPlacement(BlockPos pos, @Nullable Player player) {
+        pendingPlacements.put(pos.asLong(), new Placement(player));
     }
 
-    /** True (once) if a player's placement at pos was waiting for its place event. */
-    public boolean takePlacement(BlockPos pos) {
-        return !pendingPlacements.isEmpty() && pendingPlacements.remove(pos.asLong());
+    /** Consume the pending placement once, on acceptance or cancellation. */
+    @Nullable
+    public Placement takePlacement(BlockPos pos) {
+        return pendingPlacements.remove(pos.asLong());
     }
 
     /**

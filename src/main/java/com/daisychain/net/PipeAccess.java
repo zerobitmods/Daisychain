@@ -1,5 +1,6 @@
 package com.daisychain.net;
 
+import com.daisychain.block.ClaimCheck;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -32,11 +33,33 @@ public final class PipeAccess {
         GRANTS.put(player.getUUID(), new Grant(player.level().dimension(), pos.asLong()));
     }
 
-    /** True if this is the pipe the player last clicked with the server's consent, and they may still touch it. */
+    /**
+     * True if this is the pipe the player last clicked with the server's consent, and they may still change it. The
+     * pass has no time limit (step F132): the screen it is for can stay open as long as the player likes, and it ends
+     * when the pipe is replaced, the player clicks another pipe or logs out. Claims are asked again on every use; a
+     * refusal says so on the action bar instead of the button doing nothing.
+     */
     public static boolean allowed(ServerPlayer player, ServerLevel level, BlockPos pos) {
         Grant grant = GRANTS.get(player.getUUID());
-        return grant != null && grant.dimension() == level.dimension() && grant.pos() == pos.asLong()
-                && level.mayInteract(player, pos);
+        if (grant == null || grant.dimension() != level.dimension() || grant.pos() != pos.asLong()) {
+            return false;
+        }
+        if (!level.isLoaded(pos) || player.isSpectator()) {
+            return false;
+        }
+        if (!ClaimCheck.mayChange(level, pos, player)) {
+            ClaimCheck.tellProtected(player);
+            return false;
+        }
+        return true;
+    }
+
+    /** A replacement at the same coordinates needs a new server-approved click. */
+    public static void invalidate(ServerLevel level, BlockPos pos) {
+        if (!GRANTS.isEmpty()) {
+            long key = pos.asLong();
+            GRANTS.values().removeIf(g -> g.pos() == key && g.dimension() == level.dimension());
+        }
     }
 
     public static void remove(UUID player) {

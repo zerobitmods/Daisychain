@@ -7,6 +7,8 @@ import com.daisychain.block.PipeKind;
 import com.daisychain.block.SideState;
 import com.daisychain.network.NetworkManager;
 import com.daisychain.network.PipeNetwork;
+import com.daisychain.menu.PullSideMenu;
+import com.daisychain.net.PipeAccess;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -100,13 +102,13 @@ public final class ReviewLeftoverTests {
      */
     @GameTest(template = EMPTY, timeoutTicks = 40)
     public static void cancelledPlacementLeavesNeighbor(GameTestHelper helper) {
-        placeNextToPullSide(helper, true);
+        placeNextToPullSide(helper, true, false);
     }
 
     /** The same placement, not cancelled: the neighbor stops pulling from the new pipe and its upgrade drops. */
     @GameTest(template = EMPTY, timeoutTicks = 40)
     public static void placementTakesNeighborPull(GameTestHelper helper) {
-        placeNextToPullSide(helper, false);
+        placeNextToPullSide(helper, false, false);
     }
 
     // ---------------------------------------------------------------- step F52 (port of 124)
@@ -172,11 +174,133 @@ public final class ReviewLeftoverTests {
         }
     }
 
-    private static void placeNextToPullSide(GameTestHelper helper, boolean cancel) {
+    private static void listenForClaims() {
         if (!listening) {
             listening = true;
             MinecraftForge.EVENT_BUS.addListener(ReviewLeftoverTests::onPlaceEvent);
         }
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 40, batch = "permissions")
+    public static void protectNeighborUpgrade(GameTestHelper helper) {
+        placeNextToPullSide(helper, false, true);
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 40, batch = "permissions")
+    public static void protectBothLinkEnds(GameTestHelper helper) {
+        listenForClaims();
+        var level = helper.getLevel();
+        var left = new BlockPos(2, 1, 2);
+        helper.setBlock(left, ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        helper.setBlock(left.east(), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        var at = helper.absolutePos(left);
+        var pipe = (BasePipeBlock) level.getBlockState(at).getBlock();
+        Player player = helper.makeMockPlayer();
+        player.getAbilities().mayBuild = true;
+        cancelPlaceAt = at.east();
+        try {
+            pipe.setSideModeFromScreen(level, at, Direction.EAST, player, BasePipeBlock.MODE_DISCONNECTED);
+        } finally {
+            cancelPlaceAt = null;
+        }
+        helper.assertTrue(BasePipeBlock.offMask(level, at, level.getBlockState(at)) == 0
+                && BasePipeBlock.offMask(level, at.east(), level.getBlockState(at.east())) == 0,
+                "A denied edit disconnected at least one end");
+        pipe.setSideModeFromScreen(level, at, Direction.EAST, player, BasePipeBlock.MODE_DISCONNECTED);
+        helper.assertTrue(BasePipeBlock.offMask(level, at, level.getBlockState(at)) != 0
+                && BasePipeBlock.offMask(level, at.east(), level.getBlockState(at.east())) != 0,
+                "An allowed edit must still update both ends");
+        helper.succeed();
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 40, batch = "permissions")
+    public static void revokePipeAccess(GameTestHelper helper) {
+        listenForClaims();
+        var level = helper.getLevel();
+        var pos = new BlockPos(2, 1, 2);
+        helper.setBlock(pos, ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        var at = helper.absolutePos(pos);
+        var player = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "daisychain_test"));
+        player.getAbilities().mayBuild = true;
+        try {
+            PipeAccess.grant(player, at);
+            helper.assertTrue(PipeAccess.allowed(player, level, at), "Initial grant rejected");
+            cancelPlaceAt = at;
+            helper.assertTrue(!PipeAccess.allowed(player, level, at), "A revoked claim still accepted the old grant");
+            cancelPlaceAt = null;
+            PipeAccess.grant(player, at);
+            helper.setBlock(pos, Blocks.AIR.defaultBlockState());
+            helper.setBlock(pos, ModBlocks.ITEM_PIPE.get().defaultBlockState());
+            helper.assertTrue(!PipeAccess.allowed(player, level, at), "A replacement inherited the old grant");
+        } finally {
+            cancelPlaceAt = null;
+            PipeAccess.remove(player.getUUID());
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 40, batch = "permissions")
+    public static void protectOpenMenu(GameTestHelper helper) throws ReflectiveOperationException {
+        listenForClaims();
+        var level = helper.getLevel();
+        var pos = new BlockPos(2, 1, 2);
+        helper.setBlock(pos, ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        var at = helper.absolutePos(pos);
+        BasePipeBlock.setPullSidesForTest(level, at, 1 << Direction.WEST.get3DDataValue());
+        var data = data(helper, pos);
+        data.setFilterEntry(Direction.WEST, 0, new ItemStack(Items.STONE), false, PipeKind.ITEMS);
+        Player player = helper.makeMockPlayer();
+        player.getAbilities().mayBuild = true;
+        player.setPos(at.getX(), at.getY(), at.getZ());
+        // Open a server menu without needing a connected client.
+        var ctor = PullSideMenu.class.getDeclaredConstructor(int.class, net.minecraft.world.entity.player.Inventory.class,
+                BlockPos.class, Direction.class, boolean.class, PipeKind.class, int.class, PipeDataBlockEntity.class);
+        ctor.setAccessible(true);
+        var menu = ctor.newInstance(1, player.getInventory(), at, Direction.WEST, false, data.kind(), PipeKind.ITEMS, data);
+        helper.assertTrue(menu.stillValid(player), "Menu did not start valid");
+        cancelPlaceAt = at;
+        try {
+            helper.assertTrue(!menu.clickMenuButton(player, PullSideMenu.BUTTON_CLEAR_FILTER)
+                    && data.hasFilterEntries(Direction.WEST, false, PipeKind.ITEMS), "Denied menu edit cleared the filter");
+        } finally {
+            cancelPlaceAt = null;
+        }
+        helper.assertTrue(menu.clickMenuButton(player, PullSideMenu.BUTTON_CLEAR_FILTER)
+                && !data.hasFilterEntries(Direction.WEST, false, PipeKind.ITEMS), "Allowed menu edit failed");
+        helper.succeed();
+    }
+
+    /**
+     * Step F132: the pass a click gives for the "Pipe sides" screen doesn't run out. Edits in a side's own settings
+     * don't renew it, so with a time limit the screen's buttons went dead after five minutes there, with no message.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 40, batch = "permissionsTime")
+    public static void pipeAccessOutlastsFiveMinutes(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = new BlockPos(2, 1, 2);
+        helper.setBlock(pos, ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        var at = helper.absolutePos(pos);
+        var player = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "daisychain_test"));
+        player.getAbilities().mayBuild = true;
+        var time = (net.minecraft.world.level.storage.ServerLevelData) level.getLevelData();
+        long now = level.getGameTime();
+        boolean allowed;
+        try {
+            PipeAccess.grant(player, at);
+            time.setGameTime(now + 6 * 60 * 20); // six minutes with the screen open
+            allowed = PipeAccess.allowed(player, level, at);
+        } finally {
+            time.setGameTime(now);
+            PipeAccess.remove(player.getUUID());
+        }
+        helper.assertTrue(allowed, "The Pipe sides screen stopped working after five minutes open");
+        helper.succeed();
+    }
+
+    private static void placeNextToPullSide(GameTestHelper helper, boolean cancel, boolean protectNeighbor) {
+        listenForClaims();
         BlockPos pipe = new BlockPos(2, 1, 2);
         BlockPos spot = pipe.east();
         helper.setBlock(spot.below(), Blocks.STONE.defaultBlockState());
@@ -188,7 +312,7 @@ public final class ReviewLeftoverTests {
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModBlocks.ITEM_PIPE.get()));
         BlockPos floor = helper.absolutePos(spot.below());
         BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(floor).add(0, 0.5, 0), Direction.UP, floor, false);
-        cancelPlaceAt = cancel ? helper.absolutePos(spot) : null;
+        cancelPlaceAt = protectNeighbor ? helper.absolutePos(pipe) : cancel ? helper.absolutePos(spot) : null;
         InteractionResult result;
         try {
             result = player.getItemInHand(InteractionHand.MAIN_HAND)
@@ -203,7 +327,7 @@ public final class ReviewLeftoverTests {
             int upgrade = helper.getLevel().getBlockEntity(helper.absolutePos(pipe)) instanceof PipeDataBlockEntity d
                     ? d.upgradeLevel(Direction.EAST) : 0;
             int dropped = itemsOnGround(helper);
-            if (cancel) {
+            if (cancel || protectNeighbor) {
                 helper.assertBlockNotPresent(ModBlocks.ITEM_PIPE.get(), spot);
                 helper.assertTrue(pulls, "Cancelled placement took the neighbor's pull side (result " + placed + ")");
                 helper.assertTrue(upgrade == 2, "Cancelled placement: neighbor's upgrade is " + upgrade + " (should be 2)");
