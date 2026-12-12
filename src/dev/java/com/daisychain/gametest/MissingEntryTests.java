@@ -1,5 +1,6 @@
 package com.daisychain.gametest;
 
+import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
@@ -7,13 +8,17 @@ import com.daisychain.filter.MissingGhost;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.storage.TagValueInput;
 
 /**
  * Step P44 (port of 209): a filter entry whose item can't be read (its mod was removed) is kept as a missing entry. It matches
@@ -53,6 +58,36 @@ public final class MissingEntryTests {
         ListTag saved = filter.save(helper.getLevel().registryAccess());
         helper.assertTrue(saved.size() == 1 && saved.getCompoundOrEmpty(0).equals(gizmoEntry(3)),
                 "The missing entry wasn't saved back unchanged: " + saved);
+        helper.succeed();
+    }
+
+    /**
+     * Step P64: a pipe that isn't in a world (made from saved data, the way copy and schematic tools do) still saves a
+     * filter entry whose item carries registry data (an enchantment). Before, it saved with no registries and threw.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 20)
+    public static void pipeOutsideAWorldSavesItsFilters(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, ModBlocks.ITEM_PIPE.get().defaultBlockState().setValue(BasePipeBlock.HAS_DATA, true));
+        BlockPos at = helper.absolutePos(pos);
+        var registries = helper.getLevel().registryAccess();
+        PipeDataBlockEntity data = BasePipeBlock.getData(helper.getLevel(), at, helper.getLevel().getBlockState(at));
+        helper.assertTrue(data != null, "Setup: no settings storage");
+        ItemStack sword = new ItemStack(Items.DIAMOND_SWORD);
+        sword.enchant(registries.lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SHARPNESS), 3);
+        data.setFilterEntry(Direction.NORTH, 0, sword, false, PipeKind.ITEMS);
+        CompoundTag inWorld = data.saveWithoutMetadata(registries);
+        helper.assertTrue(inWorld.contains("Filters"), "Setup: the filter entry wasn't saved");
+        PipeDataBlockEntity copy = new PipeDataBlockEntity(BlockPos.ZERO, helper.getLevel().getBlockState(at));
+        copy.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, inWorld));
+        CompoundTag outside;
+        try {
+            outside = copy.saveWithoutMetadata(registries);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Saving a pipe outside a world threw: " + e);
+        }
+        helper.assertTrue(inWorld.get("Filters").equals(outside.get("Filters")),
+                "The filters changed: " + inWorld.get("Filters") + " became " + outside.get("Filters"));
         helper.succeed();
     }
 

@@ -1,5 +1,6 @@
 package com.daisychain.block;
 
+import com.daisychain.Daisychain;
 import com.daisychain.filter.ItemFilter;
 import com.daisychain.filter.StackNbt;
 import com.daisychain.filter.MatchMode;
@@ -27,6 +28,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
@@ -37,6 +39,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.model.data.ModelData;
 import net.neoforged.neoforge.model.data.ModelProperty;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 import javax.annotation.Nullable;
 
@@ -1063,14 +1066,23 @@ public final class PipeDataBlockEntity extends BlockEntity {
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
         // 26.1 port: the same tag as on 1.21.1, written at the top level with the same keys, so worlds carry over.
-        // Registries as BlockEntity.saveAdditional gets them (a pipe is only saved while it is in a level).
-        HolderLookup.Provider registries = level != null ? level.registryAccess() : RegistryAccess.EMPTY;
+        // Registries as BlockEntity.saveAdditional gets them. Step P64: a pipe outside a world (made from saved data by a
+        // copy or schematic tool) uses the running server's; with none at all, saveFilters skips what it can't write.
+        HolderLookup.Provider registries = saveRegistries();
         CompoundTag tag = new CompoundTag();
         saveSettings(tag);
         saveFilters(tag, "Filters", filters, registries);
         saveFilters(tag, "InsertFilters", insertFilters, registries);
         tag.putByte("PullFromInsert", pullFromInsertMask);
         output.store(tag);
+    }
+
+    private HolderLookup.Provider saveRegistries() {
+        if (level != null) {
+            return level.registryAccess();
+        }
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        return server != null ? server.registryAccess() : RegistryAccess.EMPTY;
     }
 
     private static void saveFilters(CompoundTag tag, String key, ItemFilter[] array, HolderLookup.Provider registries) {
@@ -1080,7 +1092,13 @@ public final class PipeDataBlockEntity extends BlockEntity {
                 CompoundTag entry = new CompoundTag();
                 entry.putByte("Side", (byte) (i % 6));
                 entry.putByte("Resource", (byte) (i / 6));
-                entry.put("Entries", array[i].save(registries));
+                try {
+                    entry.put("Entries", array[i].save(registries));
+                } catch (RuntimeException e) {
+                    // Step P64: only without any registries (a copy saved on a client with no server). Never crash a save.
+                    Daisychain.LOGGER.warn("Daisychain: left a filter out of a pipe saved outside a world: {}", e.toString());
+                    continue;
+                }
                 list.add(entry);
             }
         }
