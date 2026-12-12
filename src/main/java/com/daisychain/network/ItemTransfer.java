@@ -635,6 +635,9 @@ final class ItemTransfer {
                 if (extractor.calls >= maxCalls) {
                     extractor.itemScans[sideIndex] = new Scan(offer.copyWithCount(1), index,
                             new java.lang.ref.WeakReference<>(target), targetSlots, s, rounds - asked);
+                    // Step 211: the storage remembers the stop too (as in step 188). A wake, a re-bind or another item
+                    // drops the saved scan, and without this the next transfer would walk the same full slots again.
+                    destination.itemSlotHint = s;
                     outOfCalls = true;
                     break;
                 }

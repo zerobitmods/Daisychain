@@ -326,6 +326,37 @@ public final class SlotMemoryTests {
         });
     }
 
+    /**
+     * Step 211: a storage bigger than one transfer's calls, full up to past that point, keeps getting further along even
+     * when the pull side is woken between transfers (a redstone clock elsewhere on the network does that). The wake
+     * drops the saved scan, so the storage's own slot hint has to remember where the last transfer stopped.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100, batch = "audit")
+    public static void bigStorageAdvancesThroughWakes(GameTestHelper helper) {
+        var source = new TestInventories.Counting(1);
+        source.setStackInSlot(0, new ItemStack(Items.DIRT, 1));
+        var big = new TestInventories.Counting(3000);
+        for (int i = 0; i < 2600; i++) {
+            big.setStackInSlot(i, new ItemStack(Items.STONE, 64));
+        }
+        table(helper, A, source);
+        table(helper, C, big);
+        line(helper, A.east(), 3);
+        pull(helper, A.east(), NETHER_STAR);
+        BlockPos pipe = helper.absolutePos(A.east());
+        helper.onEachTick(() -> com.daisychain.network.NetworkManager.get(helper.getLevel()).wakeExtractor(pipe));
+        helper.runAfterDelay(80, () -> {
+            close(helper, A, C);
+            int dirt = 0;
+            for (int i = 2600; i < 3000; i++) {
+                dirt += big.peek(i).is(Items.DIRT) ? big.peek(i).getCount() : 0;
+            }
+            helper.assertTrue(dirt == 1 && source.total() == 0 && itemsOnGround(helper) == 0,
+                    "The storage got " + dirt + " dirt past its full slots; the source still has " + source.total());
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = EMPTY, timeoutTicks = 100, batch = "audit")
     public static void robinExactBudget(GameTestHelper helper) {
         var source = new TestInventories.Counting(1);
