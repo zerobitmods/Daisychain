@@ -317,13 +317,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
         return (insertOffBits & (1 << slot(side, resource))) == 0;
     }
 
-    /** True for settings with one value per resource (the rest are shared by the whole side). */
-    public static boolean isResourceSetting(int setting) {
-        return setting == SETTING_FILTER_DENY || setting == SETTING_BATCH || setting == SETTING_KEEP
-                || setting == SETTING_FILL || setting == SETTING_INSERT_DENY || setting == SETTING_MAX_STOCK
-                || setting == SETTING_PULL_OFF || setting == SETTING_INSERT_OFF;
-    }
-
     /** Insert side Max stock for this resource (0 = off). */
     public int maxStock(Direction side, int resource) {
         return maxStock[slot(side, resource)];

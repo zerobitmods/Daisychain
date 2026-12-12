@@ -313,17 +313,19 @@ final class EnergyTransfer {
         int moved = 0;
         int groupStart = 0;
         while (groupStart < count && remaining > 0 && extractor.calls < maxCalls) {
-            int priority = destinations.get(groupStart).priority();
-            int groupEnd = groupStart + 1;
-            while (groupEnd < count && destinations.get(groupEnd).priority() == priority) {
-                groupEnd++;
-            }
+            int groupEnd = PipeNetwork.priorityEnd(destinations, groupStart);
             int size = groupEnd - groupStart;
-            int eligible = 0;
-            for (int i = groupStart; i < groupEnd; i++) {
-                PipeNetwork.Endpoint candidate = destinations.get(i);
-                if ((allowSelfFeed || !candidate.targetPos().equals(sourcePos)) && candidate.acceptsEnergy()) {
-                    eligible++;
+            // One unit or one destination needs just the live acceptance check below.
+            int eligible = size;
+            if (remaining > 1 && size > 1) {
+                eligible = 0;
+                for (int i = groupStart; i < groupEnd; i++) {
+                    PipeNetwork.Endpoint candidate = destinations.get(i);
+                    if ((allowSelfFeed || !candidate.targetPos().equals(sourcePos)) && candidate.acceptsEnergy()) {
+                        if (++eligible > remaining) {
+                            break; // only the remainder matters once each share is below one
+                        }
+                    }
                 }
             }
             int remembered = extractor.turn(RESOURCE, sideIndex, groupStart);
@@ -335,6 +337,9 @@ final class EnergyTransfer {
                 int nextPosition = position;
                 boolean sourceEmpty = false;
                 for (int k = 0; k < size && extractor.calls < maxCalls; k++) {
+                    if (base == 0 && extra == 0) {
+                        break;
+                    }
                     int index = groupStart + (position - groupStart + k) % size;
                     PipeNetwork.Endpoint destination = destinations.get(index);
                     if ((!allowSelfFeed && destination.targetPos().equals(sourcePos)) || !destination.acceptsEnergy()) {

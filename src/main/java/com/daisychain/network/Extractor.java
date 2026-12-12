@@ -653,10 +653,7 @@ final class Extractor {
         }
         int start = 0;
         while (start < destinations.size()) {
-            int end = start + 1;
-            while (end < destinations.size() && destinations.get(end).priority() == destinations.get(start).priority()) {
-                end++;
-            }
+            int end = PipeNetwork.priorityEnd(destinations, start);
             for (int i = end - 1; i >= start; i--) {
                 destinationsFarthest.add(destinations.get(i));
             }

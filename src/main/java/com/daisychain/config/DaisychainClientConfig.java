@@ -156,12 +156,4 @@ public final class DaisychainClientConfig {
             SIDES_VIEW_3D.save();
         }
     }
-
-    /** Flips the hint setting and saves it to disk. Client only. */
-    public static void toggleHints() {
-        if (SPEC.isLoaded()) {
-            SHOW_HINTS.set(!SHOW_HINTS.getAsBoolean());
-            SHOW_HINTS.save();
-        }
-    }
 }

@@ -541,11 +541,6 @@ public final class NetworkManager {
         }
     }
 
-    /** Step 109: true if this pull side takes pushed energy right now (asked by pushing blocks before they push). */
-    public boolean acceptsPushedEnergy(BlockPos pos, Direction side) {
-        return pushTarget(pos, side) != null;
-    }
-
     /** Step 109: the most FE this pull side moves per transfer (shown as the capacity of its energy input). */
     public int pushedEnergyCapacity(BlockPos pos, Direction side) {
         Extractor extractor = extractorsByPos.get(pos.asLong());
