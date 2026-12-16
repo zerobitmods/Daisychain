@@ -811,6 +811,25 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * inventory. Missing keys mean "default".
      */
     public CompoundTag copySide(Direction side, boolean insert, HolderLookup.Provider registries) {
+        CompoundTag result = copyRule(side,insert,registries);
+        ChannelFace face = channels(side);
+        if (face != null) {
+            CompoundTag channels = face.save(registries,true);
+            for (int i=0; i<ChannelFace.LIMIT; i++) {
+                var rule = face.rule(i);
+                if (rule == null) continue;
+                CompoundTag entry = new CompoundTag();
+                entry.put("Pull",rule.copyRule(side,false,registries));
+                entry.put("Insert",rule.copyRule(side,true,registries));
+                entry.putInt("Expected",rule.expectedFilters(side));
+                channels.put(Integer.toString(i),entry);
+            }
+            result.put("Channels",channels);
+        }
+        return result;
+    }
+
+    private CompoundTag copyRule(Direction side, boolean insert, HolderLookup.Provider registries) {
         int i = side.get3DDataValue();
         CompoundTag tag = new CompoundTag();
         if (insert) {
@@ -881,6 +900,47 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * values become the default. Upgrades are not touched here; the caller installs them from the player's inventory.
      */
     public void pasteSide(Direction side, boolean insert, CompoundTag tag, HolderLookup.Provider registries) {
+        if (owner != null || kind().isRedstone()) return;
+        if (tag.contains("Channels")) {
+            CompoundTag saved = tag.getCompound("Channels");
+            int present = saved.getInt("Present");
+            int enabled = saved.getInt("Enabled");
+            int inserts = saved.getInt("Insert");
+            if (saved.getInt("Version") != 1 || (present & 1)==0 || (present & ~255)!=0
+                    || (enabled & ~present)!=0 || (inserts & ~present)!=0
+                    || !saved.contains("Insert",Tag.TAG_INT) || !saved.contains("Paused",Tag.TAG_BYTE)
+                    || insert != ((present & ~inserts)==0)) return;
+            ChannelFace face = new ChannelFace(this,side);
+            // Validate detached copies before changing either direction on the real face.
+            for (int index=0; index<ChannelFace.LIMIT; index++) {
+                int bit = 1 << index;
+                if ((present & bit)==0) continue;
+                CompoundTag entry = saved.getCompound(Integer.toString(index));
+                if (!entry.contains("Expected",Tag.TAG_INT) || !entry.contains("Pull",Tag.TAG_COMPOUND)
+                        || !entry.contains("Insert",Tag.TAG_COMPOUND)) return;
+                face.configure(index,(inserts & bit)!=0,(enabled & bit)!=0,false);
+                var rule = index == 0 ? newRule() : face.rule(index);
+                rule.pasteRule(side,false,entry.getCompound("Pull"),registries);
+                rule.pasteRule(side,true,entry.getCompound("Insert"),registries);
+                if (rule.expectedFilters(side) != entry.getInt("Expected")) return;
+            }
+            if (faces == null) faces = new ChannelFace[6];
+            faces[side.get3DDataValue()] = face;
+            face.restorePause(saved.getBoolean("Paused"));
+            pasteRule(side,false,saved.getCompound("0").getCompound("Pull"),registries);
+            pasteRule(side,true,saved.getCompound("0").getCompound("Insert"),registries);
+            channelsChanged(side);
+            return;
+        }
+        if (channels(side) != null) {
+            faces[side.get3DDataValue()] = null;
+            if (java.util.Arrays.equals(faces,new ChannelFace[6])) faces = null;
+            channelsEdited();
+        }
+        pasteRule(side,insert,tag,registries);
+    }
+
+    private void pasteRule(Direction side, boolean insert, CompoundTag tag, HolderLookup.Provider registries) {
         int i = side.get3DDataValue();
         int bit = 1 << i;
         int keptBefore = keptPullMask();

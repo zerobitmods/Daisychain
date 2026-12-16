@@ -57,6 +57,8 @@ public final class ChannelFace {
         activity = Long.MIN_VALUE;
     }
 
+    void restorePause(boolean paused) { this.paused = paused; }
+
     public void togglePause() {
         paused = !paused;
         activity = Long.MIN_VALUE;

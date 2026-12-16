@@ -120,4 +120,44 @@ public final class ChannelTests {
             h.succeed();
         });
     }
+
+    @GameTest(template="empty")
+    public static void channelCopyRemapsFace(GameTestHelper h) {
+        var pipe = line(h);
+        var registry = h.getLevel().registryAccess();
+        pipe.configureChannel(WEST,5,true,false,false);
+        var extra = pipe.channels(WEST).rule(5);
+        extra.setFilterEntry(WEST,0,new ItemStack(Items.COAL),true,0);
+        extra.applySetting(WEST,9,16,0);
+        pipe.channels(WEST).togglePause();
+        var copy = pipe.copySide(WEST,false,registry);
+        pipe.pasteSide(EAST,false,copy,registry);
+        var pasted = pipe.channels(EAST);
+        h.assertTrue(pasted!=null && pasted.paused() && pasted.enabled()==1,"Missing channel copy");
+        h.assertTrue(pasted.rule(5).maxStock(EAST,0)==16 &&
+                pasted.rule(5).filterEntry(EAST,0,true,0).is(Items.COAL),"Wrong face or stock");
+        h.succeed();
+    }
+
+    @GameTest(template="empty",timeoutTicks=90)
+    public static void channelSharedLimitAndActivity(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.setUpgradeLevel(WEST,2);
+        for (int i=1; i<8; i++) {
+            pipe.configureChannel(WEST,i,false,true,false);
+            pipe.configureChannel(EAST,i,true,true,false);
+        }
+        for (int i=0; i<27; i++) barrel(h,1).setItem(i,new ItemStack(Items.STONE,64));
+        h.runAfterDelay(50,()->{
+            int n = barrel(h,3).countItem(Items.STONE);
+            h.assertTrue(pipe.channels(EAST).active(h.getLevel().getGameTime()),"Incoming activity missing");
+            h.assertTrue(n>0 && n<=352 && barrel(h,1).countItem(Items.STONE)+n==1728,"Shared limit or loss");
+            pipe.channels(EAST).togglePause();
+            h.assertFalse(pipe.channels(EAST).active(h.getLevel().getGameTime()),"Paused shows active");
+            h.runAfterDelay(25,()->{
+                h.assertTrue(barrel(h,3).countItem(Items.STONE)==n,"Delivered while paused");
+                h.succeed();
+            });
+        });
+    }
 }
