@@ -134,8 +134,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private DaisyKey clearFilterKey;
     /** Steps 201 / 202: "Add from block", on its own row above Clear filter (items and fluids). */
     private DaisyKey addFromBlockKey;
-    private int clearLabelWidth;
-    private int confirmLabelWidth;
+    private static final int CHANNEL_HEADER = 56;
+    private static final int SEND_ROW = 4, BACK_ROW = 20, BATCH_ROW = 39, KEEP_ROW = 55, FILL_ROW = 71,
+            INTERVAL_ROW = 87;
+    private boolean tabsAbove;
+    private int panelWidth, drawerWidth, gap;
     /** Value text of each drawer number field, set by refreshLabels. */
     private Component batchText = Component.empty();
     private Component keepText = Component.empty();
@@ -262,10 +265,18 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             openEntry = -1;
         }
         boolean entryMode = openEntry >= 0;
-        drawerHeight = advanced && !entryMode ? (hasFilter ? 214 : 176) : mainHeight;
+        if (advanced && !entryMode && !hasFilter) mainHeight = Math.max(mainHeight,162);
+        drawerHeight = mainHeight;
         int panelOffset = !hasFilter ? PullSideMenu.PANEL_OFFSET_NO_FILTER
                 : advanced ? PullSideMenu.PANEL_OFFSET_ADVANCED : PullSideMenu.PANEL_OFFSET_SIMPLE;
-        imageWidth = MAIN_WIDTH + (advanced || entryMode ? DRAWER_GAP + DRAWER_WIDTH : 0);
+        boolean hasDrawer = advanced || entryMode;
+        tabsAbove = hasDrawer && width < MAIN_WIDTH + DRAWER_GAP + DRAWER_WIDTH + 26;
+        // At minimum GUI width (320), use the outer padding for space. Slot positions never move.
+        boolean tight = hasDrawer && width < MAIN_WIDTH + DRAWER_GAP + DRAWER_WIDTH;
+        panelWidth = tight ? 173 : MAIN_WIDTH;
+        drawerWidth = tight ? 145 : DRAWER_WIDTH;
+        gap = tight ? 2 : DRAWER_GAP;
+        imageWidth = panelWidth + (hasDrawer ? gap + drawerWidth : 0);
         imageHeight = Math.max(mainHeight,drawerHeight);
         super.init();
         if (!advanced && entryMode) {
@@ -273,7 +284,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             // right, moved left only as far as the window needs.
             leftPos = Math.min((width - MAIN_WIDTH) / 2, width - imageWidth - 2);
         }
-        leftPos = Math.max(leftPos, 64); // room for the tabs (and the universal pipe's resource tabs) on the left
+        int tabSpace = tabsAbove ? 0 : Math.min(64,width-imageWidth-2);
+        leftPos = Math.max(leftPos,tabSpace);
         panelX = leftPos;
         panelY = topPos;
         topPos = panelY - panelOffset; // the menu's slot positions are relative to this
@@ -300,6 +312,17 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 resourceTabs[r] = addRenderableWidget(new DaisyTab(panelX, panelY + 64 + r * 22, 20, icons[r],
                         r == menu.resource(), resourceName(r), () -> showResource(resource),
                         () -> resourceOff(resource)));
+            }
+        }
+
+        if (tabsAbove) {
+            int tabX = panelX;
+            for (var widget : children()) {
+                if (widget instanceof DaisyTab tab) {
+                    tab.setX(tabX);
+                    tab.setY(panelY - tab.getHeight());
+                    tabX += 26;
+                }
             }
         }
 
@@ -354,68 +377,64 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         boolean amounts = menu.hasAmounts();
         boolean settingsDrawer = advanced && !entryMode;
         if (settingsDrawer) channelHeader(dx,y);
-        y += 56;
+        y += CHANNEL_HEADER;
         boolean pullRows = settingsDrawer && !insert;
         boolean insertRows = settingsDrawer && insert;
         String[] sendToLabels = {"near", "far", "robin"};
         Distribution[] sendToValues = {Distribution.NEAREST, Distribution.FARTHEST, Distribution.ROUND_ROBIN};
-        choiceRow(sendToKeys, y + 5, i -> DaisyGui.styled(Component.translatable("screen.daisychain.choice." + sendToLabels[i])),
+        choiceRow(sendToKeys, y + SEND_ROW, i -> DaisyGui.styled(Component.translatable("screen.daisychain.choice." + sendToLabels[i])),
                 PipeDataBlockEntity.SETTING_DISTRIBUTION, i -> sendToValues[i].ordinal(),
                 i -> Component.translatable("screen.daisychain.distribution",
                         Component.translatable("screen.daisychain.distribution." + sendToValues[i].getSerializedName())),
                 pullRows && !evenSplitOnly());
-        choiceRow(sendBackKeys, y + 22, i -> DaisyGui.styled(Component.translatable(i == 0 ? "screen.daisychain.off"
+        choiceRow(sendBackKeys, y + BACK_ROW, i -> DaisyGui.styled(Component.translatable(i == 0 ? "screen.daisychain.off"
                         : "screen.daisychain.on")), PipeDataBlockEntity.SETTING_SELF_FEED, i -> i,
                 i -> Component.translatable("screen.daisychain.self_feed",
                         Component.translatable(i == 0 ? "screen.daisychain.off" : "screen.daisychain.on")),
                 pullRows);
         String[] redstoneLabels = {"always", "on", "off"};
         // Insert drawer (step 47b): the choice row first, a divider, then the numbers, like the pull drawer.
-        choiceRow(insertRedstoneKeys, y + 5, i -> DaisyGui.styled(Component.translatable(
+        choiceRow(insertRedstoneKeys, y + SEND_ROW, i -> DaisyGui.styled(Component.translatable(
                         "screen.daisychain.choice.redstone_" + redstoneLabels[i])),
                 PipeDataBlockEntity.SETTING_INSERT_REDSTONE, i -> i,
                 i -> Component.translatable("screen.daisychain.redstone",
                         Component.translatable("screen.daisychain.redstone." + RedstoneMode.byId(i).getSerializedName())),
                 insertRows);
         int fieldX = dx + DRAWER_RIGHT - FIELD_WIDTH;
-        batchButton = addRenderableWidget(new NumberButton(fieldX, y + 49, FIELD_WIDTH, ROW_HEIGHT,
+        batchButton = addRenderableWidget(new NumberButton(fieldX, y + BATCH_ROW, FIELD_WIDTH, ROW_HEIGHT,
                 (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_BATCH, direction, big, jump),
                 () -> requestEditing(PipeDataBlockEntity.SETTING_BATCH, batchButton))
                 .flat(() -> batchText, () -> DaisyGui.TEXT, () -> false));
-        keepButton = addRenderableWidget(new NumberButton(fieldX, y + 66, FIELD_WIDTH, ROW_HEIGHT,
+        keepButton = addRenderableWidget(new NumberButton(fieldX, y + KEEP_ROW, FIELD_WIDTH, ROW_HEIGHT,
                 (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_KEEP, direction, big, jump),
                 () -> requestEditing(PipeDataBlockEntity.SETTING_KEEP, keepButton))
                 .flat(() -> keepText, () -> offColor(PipeDataBlockEntity.SETTING_KEEP), () -> keepWarn));
-        fillButton = addRenderableWidget(new NumberButton(fieldX, y + 83, FIELD_WIDTH, ROW_HEIGHT,
+        fillButton = addRenderableWidget(new NumberButton(fieldX, y + FILL_ROW, FIELD_WIDTH, ROW_HEIGHT,
                 (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_FILL, direction, big, jump),
                 () -> requestEditing(PipeDataBlockEntity.SETTING_FILL, fillButton))
                 .flat(() -> fillText, () -> offColor(PipeDataBlockEntity.SETTING_FILL), () -> fillWarn));
-        intervalButton = addRenderableWidget(new NumberButton(fieldX, y + 100, FIELD_WIDTH, ROW_HEIGHT,
+        intervalButton = addRenderableWidget(new NumberButton(fieldX, y + INTERVAL_ROW, FIELD_WIDTH, ROW_HEIGHT,
                 (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_INTERVAL, direction, big, jump),
                 () -> requestEditing(PipeDataBlockEntity.SETTING_INTERVAL, intervalButton))
                 .flat(() -> intervalText, this::intervalColor, () -> intervalWarn));
-        priorityButton = addRenderableWidget(new NumberButton(fieldX, y + 32, FIELD_WIDTH, ROW_HEIGHT,
+        priorityButton = addRenderableWidget(new NumberButton(fieldX, y + BACK_ROW + 2, FIELD_WIDTH, ROW_HEIGHT,
                 (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_PRIORITY, direction, big, jump),
                 () -> requestEditing(PipeDataBlockEntity.SETTING_PRIORITY, priorityButton))
                 .flat(() -> priorityText, () -> DaisyGui.TEXT, () -> false));
-        maxStockButton = addRenderableWidget(new NumberButton(fieldX, y + 49, FIELD_WIDTH, ROW_HEIGHT,
+        maxStockButton = addRenderableWidget(new NumberButton(fieldX, y + BATCH_ROW, FIELD_WIDTH, ROW_HEIGHT,
                 (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_MAX_STOCK, direction, big, jump),
                 () -> requestEditing(PipeDataBlockEntity.SETTING_MAX_STOCK, maxStockButton))
                 .flat(() -> stockText, () -> offColor(PipeDataBlockEntity.SETTING_MAX_STOCK), () -> stockWarn));
-        // Clear filter: bottom left, its bottom edge level with the hotbar's (spec). As wide as the label it shows
-        // (refreshLabels resizes it when it switches to "Click again").
-        Component clearLabel = DaisyGui.styled(Component.translatable("screen.daisychain.clear_filter"));
-        Component confirmLabel = DaisyGui.styled(Component.translatable("screen.daisychain.clear_filter_confirm"));
-        clearLabelWidth = DaisyGui.inkWidth(font, clearLabel) + 8;
-        confirmLabelWidth = DaisyGui.inkWidth(font, confirmLabel) + 8;
-        clearFilterKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_PAD, panelY + drawerHeight - 20, clearLabelWidth, ROW_HEIGHT,
+        // The two actions share the hotbar row. Confirmation keeps the same click target.
+        int footer = panelY + drawerHeight - 20;
+        Component clearLabel = DaisyGui.styled(Component.translatable("screen.daisychain.channel.clear"));
+        Component confirmLabel = DaisyGui.styled(Component.translatable("screen.daisychain.channel.confirm"));
+        clearFilterKey = addRenderableWidget(DaisyKey.text(dx + 95, footer, 48, ROW_HEIGHT,
                 () -> clearArmedTicks > 0 ? confirmLabel : clearLabel, () -> clearArmedTicks > 0, DaisyGui.WARN_TINT,
                 DaisyGui.WARN_TEXT, this::clearFilter));
-        // Step 202: "Add from block" gets its own row just above Clear filter (side by side, the two labels ran into
-        // each other in the 136 px drawer). Rows above end at 113 (pull) / 62 (insert), so 149 is free.
-        Component addLabel = DaisyGui.styled(Component.translatable("screen.daisychain.add_from_block"));
-        int addWidth = DaisyGui.inkWidth(font, addLabel) + 8;
-        addFromBlockKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_PAD, panelY + drawerHeight - 37, addWidth, ROW_HEIGHT,
+        clearFilterKey.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.clear_filter")));
+        Component addLabel = fitted(Component.translatable("screen.daisychain.add_from_block"), 80);
+        addFromBlockKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_PAD, footer, 85, ROW_HEIGHT,
                 () -> addLabel, () -> false, DaisyGui.TEXT, DaisyGui.TEXT, this::addFromBlock));
         addFromBlockKey.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.add_from_block.help")));
         stockPausedShown = null;
@@ -518,13 +537,15 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                         rebuildWidgets();
                     }
                 }));
-        if (action == PullSideMenu.MODE || action == PullSideMenu.TOGGLE) {
+        if (action >= PullSideMenu.ADD_PULL && action < PullSideMenu.TOGGLE) {
+            key.setTooltip(Tooltip.create(Component.literal("New channels start off. Set the filter, then turn the rule on.")));
+        } else if (action == PullSideMenu.MODE || action == PullSideMenu.TOGGLE) {
             key.setTooltip(Tooltip.create(Component.literal("Changing direction pauses this rule. Mixed faces need filters. Pull wins overlaps.")));
         }
     }
 
     private int drawerX() {
-        return panelX + MAIN_WIDTH + DRAWER_GAP;
+        return panelX + panelWidth + gap;
     }
 
     /**
@@ -1344,7 +1365,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (!clearFilterKey.active) {
             clearArmedTicks = 0;
         }
-        clearFilterKey.setWidth(clearArmedTicks > 0 ? confirmLabelWidth : clearLabelWidth);
         // Step 201: hidden while Clear waits for its second click, so that click is the only one on offer.
         addFromBlockKey.visible = clearFilterKey.visible && clearArmedTicks <= 0
                 && (menu.resource() == PipeKind.ITEMS || menu.resource() == PipeKind.FLUIDS);
@@ -1402,9 +1422,22 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         return false;
     }
 
+    private int channelReason() {
+        var pipe = root();
+        var face = pipe == null ? null : pipe.channels(side);
+        if (face == null) return -1;
+        if (face.paused()) return SideStatus.FACE_PAUSED;
+        if (!face.runs(menu.channel(),insert)) return SideStatus.CHANNEL_OFF;
+        if (resourceOff(menu.resource())) return SideStatus.SWITCHED_OFF;
+        if (face.mixed() && menu.hasFilter() && !hasFilterEntries()) return SideStatus.NEED_FILTER;
+        int status = menu.sideStatus();
+        return !insert && (status == SideStatus.NO_MATCHING_INSERT || status == SideStatus.REDSTONE_OFF
+                || status == SideStatus.WAITING_FOR_PULSE) ? status : -1;
+    }
+
     /** Step 108: left edge of the pull side's status dot (5x5, right end of the header, caps line). */
     private int statusDotX() {
-        return panelX + MAIN_WIDTH - 8 - 5;
+        return panelX + panelWidth - 8 - 5;
     }
 
     /** Step 108: the mouse is on the status dot (a little bigger than the dot, so it's easy to hit). */
@@ -1415,7 +1448,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** Step 108: "Status: Waiting" in the status color, then what it means. */
     private List<Component> statusTooltip() {
-        int status = menu.sideStatus();
+        int reason = channelReason();
+        int status = reason < 0 ? menu.sideStatus() : reason;
         String key = "screen.daisychain.status." + SideStatus.name(status);
         int color = SideStatus.color(status);
         return List.of(Component.translatable("screen.daisychain.status",
@@ -1488,10 +1522,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     /** Clicks on the panels, the drawer and the tabs aren't "outside" (outside drops the carried item). */
     @Override
     protected boolean hasClickedOutside(double mouseX, double mouseY, int guiLeft, int guiTop, int mouseButton) {
-        boolean inMain = mouseX >= panelX - 64 && mouseX < panelX + MAIN_WIDTH && mouseY >= panelY
+        boolean inMain = mouseX >= panelX - 64 && mouseX < panelX + panelWidth && mouseY >= panelY - (tabsAbove ? 24 : 0)
                 && mouseY < panelY + mainHeight;
-        boolean inDrawer = (advanced || openEntry >= 0) && mouseX >= panelX + MAIN_WIDTH
-                && mouseX < drawerX() + DRAWER_WIDTH && mouseY >= panelY && mouseY < panelY + drawerHeight;
+        boolean inDrawer = (advanced || openEntry >= 0) && mouseX >= panelX + panelWidth
+                && mouseX < drawerX() + drawerWidth && mouseY >= panelY && mouseY < panelY + drawerHeight;
         return !inMain && !inDrawer;
     }
 
@@ -1581,12 +1615,12 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        DaisyGui.panel(graphics, panelX, panelY, MAIN_WIDTH, mainHeight);
+        DaisyGui.panel(graphics, panelX, panelY, panelWidth, mainHeight);
         if (openEntry >= 0) {
-            DaisyGui.panel(graphics, drawerX(), panelY, DRAWER_WIDTH, drawerHeight);
+            DaisyGui.panel(graphics, drawerX(), panelY, drawerWidth, drawerHeight);
             drawEntry(graphics);
         } else if (advanced) {
-            DaisyGui.panel(graphics, drawerX(), panelY, DRAWER_WIDTH, drawerHeight);
+            DaisyGui.panel(graphics, drawerX(), panelY, drawerWidth, drawerHeight);
             drawDrawerLabels(graphics);
         }
         // Header (caps on y 8): mode tag, the block on this side, its name.
@@ -1605,13 +1639,20 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
         // Step 74: long block names are cut short with "..." so they stay inside the panel. Step 108: pull sides keep
         // room at the right for the status dot.
-        int nameRight = insert ? panelX + MAIN_WIDTH - 8 : statusDotX() - 4;
+        int nameRight = insert ? panelX + panelWidth - 8 : statusDotX() - 4;
+        int reason = channelReason();
+        if (reason >= 0) {
+            Component text = fitted(Component.translatable("screen.daisychain.status." + SideStatus.name(reason)),92);
+            int start = nameRight - DaisyGui.inkWidth(font,text);
+            DaisyGui.text(graphics,font,text,start,panelY+8,0xFF000000 | SideStatus.color(reason));
+            nameRight = start - 6;
+        }
         DaisyGui.text(graphics, font, fitted(neighborName, nameRight - (iconX + 15)), iconX + 15,
                 panelY + 8, DaisyGui.DIM);
         if (!insert) {
             int dotX = statusDotX();
             DaisyGui.round(graphics, dotX, panelY + 9, dotX + 5, panelY + 14,
-                    0xFF000000 | SideStatus.color(menu.sideStatus()), 1);
+                    0xFF000000 | SideStatus.color(reason >= 0 ? reason : menu.sideStatus()), 1);
         }
 
         // Filter slots, tinted by the side's kind.
@@ -1642,14 +1683,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
     }
 
-    /**
-     * The drawer's dim row labels (cap-top = row + 3) and the divider between the choices and the numbers. Pull:
-     * Send to 5, Send back 22, divider 42, Batch 49, Keep 66, Fill to 83. Insert (step 47b): Redstone 5, divider 25,
-     * Priority 32, Max stock 49.
-     */
+    /** Use the same row positions as the matching widgets. */
     private void drawDrawerLabels(GuiGraphics graphics) {
         int x = drawerX() + DRAWER_PAD;
-        int y = panelY + 56;
+        int y = panelY + CHANNEL_HEADER;
         var data = root();
         var face = data == null ? null : data.channels(side);
         String name = preview >= 0 ? "Add " + (preview+1) + "?" : (face != null && face.paused() ? "#" : "Channel ") + (menu.channel()+1);
@@ -1662,29 +1699,29 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         DaisyGui.hline(graphics,x,y,DRAWER_RIGHT-DRAWER_PAD,DaisyGui.LINE);
         boolean amounts = menu.hasAmounts();
         if (insert) {
-            drawerLabel(graphics, "screen.daisychain.drawer.redstone", x, y + 5);
-            DaisyGui.hline(graphics, x, y + 25, DRAWER_RIGHT - DRAWER_PAD, DaisyGui.LINE);
-            drawerLabel(graphics, "screen.daisychain.drawer.priority", x, y + 32);
+            drawerLabel(graphics, "screen.daisychain.drawer.redstone", x, y + SEND_ROW);
+            DaisyGui.hline(graphics, x, y + BACK_ROW - 1, DRAWER_RIGHT - DRAWER_PAD, DaisyGui.LINE);
+            drawerLabel(graphics, "screen.daisychain.drawer.priority", x, y + BACK_ROW + 2);
             if (amounts) {
-                drawerLabel(graphics, "screen.daisychain.drawer.max_stock", x, y + 49);
+                drawerLabel(graphics, "screen.daisychain.drawer.max_stock", x, y + BATCH_ROW);
             }
             return;
         }
-        drawerLabel(graphics, "screen.daisychain.drawer.send_to", x, y + 5);
+        drawerLabel(graphics, "screen.daisychain.drawer.send_to", x, y + SEND_ROW);
         if (evenSplitOnly()) {
             // Step 122: energy always splits evenly, so the row shows that instead of the Near / Far / Robin keys.
             Component even = DaisyGui.styled(Component.translatable("screen.daisychain.even_split"));
-            DaisyGui.text(graphics, font, even, drawerX() + DRAWER_RIGHT - DaisyGui.inkWidth(font, even), y + 8,
+            DaisyGui.text(graphics, font, even, drawerX() + DRAWER_RIGHT - DaisyGui.inkWidth(font, even), y + SEND_ROW + 3,
                     DaisyGui.TEXT);
         }
-        drawerLabel(graphics, "screen.daisychain.drawer.send_back", x, y + 22);
+        drawerLabel(graphics, "screen.daisychain.drawer.send_back", x, y + BACK_ROW);
         if (amounts) {
-            DaisyGui.hline(graphics, x, y + 42, DRAWER_RIGHT - DRAWER_PAD, DaisyGui.LINE);
-            drawerLabel(graphics, "screen.daisychain.drawer.batch", x, y + 49);
-            drawerLabel(graphics, "screen.daisychain.drawer.keep", x, y + 66);
-            drawerLabel(graphics, "screen.daisychain.drawer.fill", x, y + 83);
+            DaisyGui.hline(graphics, x, y + BATCH_ROW - 3, DRAWER_RIGHT - DRAWER_PAD, DaisyGui.LINE);
+            drawerLabel(graphics, "screen.daisychain.drawer.batch", x, y + BATCH_ROW);
+            drawerLabel(graphics, "screen.daisychain.drawer.keep", x, y + KEEP_ROW);
+            drawerLabel(graphics, "screen.daisychain.drawer.fill", x, y + FILL_ROW);
         }
-        drawerLabel(graphics, "screen.daisychain.drawer.interval", x, y + 100);
+        drawerLabel(graphics, "screen.daisychain.drawer.interval", x, y + INTERVAL_ROW);
     }
 
     /** Step 122: energy (energy pipes and the universal pipe's energy tab) has no Send to choice. */

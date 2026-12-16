@@ -368,12 +368,35 @@ public final class NetworkManager {
      * side screen (each tick) and by Jade (a few times a second), never by the transfer itself.
      */
     public int sideStatus(BlockPos pos, Direction side, int resource) {
+        return sideStatus(pos,side,resource,-1);
+    }
+
+    /** A menu follows its own number. An ordinary side still uses the original resource summary. */
+    public int sideStatus(BlockPos pos, Direction side, int resource, int channel) {
         Extractor extractor = extractorsByPos.get(pos.asLong());
         if (extractor == null) {
             return SideStatus.STARTING;
         }
         int i = side.get3DDataValue();
         PipeDataBlockEntity data = extractor.data;
+        var face = data == null ? null : data.channels(side);
+        if (face != null) {
+            if (face.paused()) return SideStatus.FACE_PAUSED;
+            if (face.pulls() == 0) return SideStatus.CHANNEL_OFF;
+            if (channel >= 0 && resource >= 0) {
+                if (!face.runs(channel,false)) return SideStatus.CHANNEL_OFF;
+                var rule = face.rule(channel);
+                if (!rule.pullsResource(side,resource)) return SideStatus.SWITCHED_OFF;
+                if (!face.allows(channel,resource,false)) return SideStatus.NEED_FILTER;
+                if (extractor.schedules == null || extractor.schedules[i] == null) return SideStatus.STARTING;
+                var schedule = extractor.schedules[i];
+                int k = resource*ChannelFace.LIMIT+channel;
+                RedstoneMode mode = rule.redstoneMode(side);
+                if (mode != RedstoneMode.PULSE && !schedule.permitted(extractor,mode,k,false))
+                    return SideStatus.REDSTONE_OFF;
+                return SideStatus.valid(schedule.status[k]);
+            }
+        }
         if (resource >= 0) {
             if (data != null && !data.pullsResource(side, resource)) {
                 return SideStatus.SWITCHED_OFF;
@@ -460,6 +483,7 @@ public final class NetworkManager {
                     if (face != null) {
                         face.moved(now);
                         schedule.cursor[energy] = (channel+1)%ChannelFace.LIMIT;
+                        schedule.status[k] = SideStatus.MOVING;
                         schedule.ready[k] = now+resourceInterval(rule,side,energy,tier);
                     }
                     extractor.addEnergyUsed(s,moved);
@@ -1319,6 +1343,8 @@ public final class NetworkManager {
                     continue;
                 }
                 if (!schedule.permitted(e,rule.redstoneMode(direction),k,false)) {
+                    schedule.status[k] = rule.redstoneMode(direction) == RedstoneMode.PULSE
+                            ? (byte) SideStatus.WAITING_FOR_PULSE : (byte) SideStatus.REDSTONE_OFF;
                     if (!e.poweredKnown) next = Math.min(next,now+20);
                     continue;
                 }
@@ -1344,6 +1370,8 @@ public final class NetworkManager {
                 int moved;
                 try {
                     moved = empty ? 0 : transfer(e,direction,r,tier,rule,maxSlots,callsLeft);
+                    schedule.status[k] = e.destinations.isEmpty() ? (byte) SideStatus.NO_MATCHING_INSERT
+                            : (byte) status(moved,false,e.sawItems);
                     empty |= r == PipeKind.ITEMS && e.emptyItemScan;
                 } finally {
                     schedule.scans[i] = e.itemScans[side];

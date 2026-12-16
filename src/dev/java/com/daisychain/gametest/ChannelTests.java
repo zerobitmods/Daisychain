@@ -293,4 +293,19 @@ public final class ChannelTests {
         h.assertTrue(face != null && face.paused() && face.enabled()==0,"Missing face became ordinary");
         h.succeed();
     }
+
+    @GameTest(template="empty",timeoutTicks=100)
+    public static void channelPauseClearsMovement(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.configureChannel(WEST,1,false,false,false);
+        barrel(h,1).setItem(0,new ItemStack(Items.COAL,64));
+        var manager = NetworkManager.get(h.getLevel());
+        h.runAfterDelay(32,()->{
+            h.assertTrue(barrel(h,3).countItem(Items.COAL)>0,"Expected ordinary channel to run");
+            pipe.channels(WEST).togglePause();
+            h.assertFalse(manager.sideStatus(pipe.getBlockPos(),WEST,0)==com.daisychain.network.SideStatus.MOVING,
+                    "Paused face still reports Moving");
+            h.succeed();
+        });
+    }
 }

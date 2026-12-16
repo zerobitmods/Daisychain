@@ -11,6 +11,7 @@ final class ChannelSchedule {
     private static final int SIZE = ChannelFace.LIMIT * PipeKind.RESOURCE_COUNT;
     final long[] retry = new long[SIZE], ready = new long[SIZE];
     final int[] backoff = new int[SIZE];
+    final byte[] status = new byte[SIZE];
     final boolean[] pending = new boolean[SIZE];
     final int[] cursor = new int[PipeKind.RESOURCE_COUNT];
     final ItemTransfer.Scan[] scans = new ItemTransfer.Scan[ChannelFace.LIMIT];
@@ -18,6 +19,7 @@ final class ChannelSchedule {
     int firstResource;
 
     void wake() {
+        Arrays.fill(status,(byte) SideStatus.STARTING);
         Arrays.fill(retry,0);
         Arrays.fill(backoff,0);
         Arrays.fill(scans,null);

@@ -165,7 +165,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     // (step 108): the side's status (SideStatus) for the shown resource.
                     int r = PullSideMenu.this.resource;
                     return (manager.isKeepPaused(pos, side, r) ? 1 : 0) | (manager.isFillPaused(pos, side, r) ? 2 : 0)
-                            | manager.sideStatus(pos, side, r) << STATUS_SHIFT;
+                            | manager.sideStatus(pos, side, r, channel) << STATUS_SHIFT;
                 }
                 return 0;
             }
