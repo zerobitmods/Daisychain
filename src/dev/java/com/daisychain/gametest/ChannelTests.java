@@ -160,4 +160,74 @@ public final class ChannelTests {
             });
         });
     }
+
+    private static com.daisychain.block.PipeDataBlockEntity settings(GameTestHelper h, BlockPos local) {
+        BlockPos p = h.absolutePos(local);
+        BasePipeBlock.ensureData(h.getLevel(),p);
+        return (com.daisychain.block.PipeDataBlockEntity) h.getLevel().getBlockEntity(p);
+    }
+
+    @GameTest(template="empty",timeoutTicks=90)
+    public static void channelEnergyTier(GameTestHelper h) {
+        BlockPos source = new BlockPos(1,1,2);
+        h.setBlock(source,Blocks.DAYLIGHT_DETECTOR.defaultBlockState());
+        h.setBlock(source.east(4),Blocks.LECTERN.defaultBlockState());
+        for (int i=1;i<=3;i++) h.setBlock(source.east(i),ModBlocks.energyPipes()[i==2 ? 0 : 2].defaultBlockState());
+        for (int i=1;i<=3;i++) BasePipeBlock.refreshArms(h.getLevel(),h.absolutePos(source.east(i)));
+        BasePipeBlock.setPullSidesForTest(h.getLevel(),h.absolutePos(source.east()),16);
+        var from = settings(h,source.east());
+        var to = settings(h,source.east(3));
+        for (int i=1;i<8;i++) {
+            from.configureChannel(WEST,i,false,true,false);
+            to.configureChannel(EAST,i,true,true,false);
+        }
+        var sink = h.getLevel().getBlockEntity(h.absolutePos(source.east(4)));
+        h.runAfterDelay(50,()->{
+            long got = com.daisychain.command.StressTestEnergy.received(sink);
+            long max = (1L+50/com.daisychain.config.UpgradeSpeeds.energyInterval(0))
+                    *com.daisychain.config.UpgradeSpeeds.energyFe(0);
+            h.assertTrue(got>0 && got<=max,"Tier bypass: "+got);
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="empty",timeoutTicks=60)
+    public static void channelPushFallback(GameTestHelper h) {
+        BlockPos p = new BlockPos(2,1,2);
+        h.setBlock(p.west(),Blocks.STONE.defaultBlockState());
+        h.setBlock(p.east(),Blocks.LECTERN.defaultBlockState());
+        h.setBlock(p,ModBlocks.UNIVERSAL_PIPE.get().defaultBlockState());
+        BasePipeBlock.refreshArms(h.getLevel(),h.absolutePos(p));
+        BasePipeBlock.setPullSidesForTest(h.getLevel(),h.absolutePos(p),16);
+        var pipe = settings(h,p);
+        pipe.configureChannel(WEST,7,false,true,false);
+        pipe.configureChannel(EAST,7,true,true,false);
+        pipe.configureChannel(EAST,0,true,false,false);
+        h.runAfterDelay(10,()->{
+            var manager = NetworkManager.get(h.getLevel());
+            var sink = h.getLevel().getBlockEntity(h.absolutePos(p.east()));
+            int offer = manager.receivePushedEnergy(h.absolutePos(p),WEST,500,true);
+            h.assertTrue(offer>0 && com.daisychain.command.StressTestEnergy.received(sink)==0,
+                    "Push must skip unmatched channel 1 without committing");
+            int sent = manager.receivePushedEnergy(h.absolutePos(p),WEST,500,false);
+            h.assertTrue(sent==offer && com.daisychain.command.StressTestEnergy.received(sink)==sent,"Push mismatch");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="empty",timeoutTicks=80)
+    public static void channelOverlapDoesNotBounce(GameTestHelper h) {
+        var pipe = line(h);
+        for (Direction side : List.of(WEST,EAST)) {
+            pipe.configureChannel(side,1,side==WEST,true,false);
+            pipe.setFilterEntry(side,0,new ItemStack(Items.STONE),side==EAST,0);
+            pipe.channels(side).rule(1).setFilterEntry(side,0,new ItemStack(Items.STONE),side==WEST,0);
+        }
+        barrel(h,1).setItem(0,new ItemStack(Items.STONE,32));
+        h.runAfterDelay(50,()->{
+            h.assertTrue(barrel(h,1).countItem(Items.STONE)==32 && barrel(h,3).isEmpty()
+                    && !pipe.channels(EAST).active(h.getLevel().getGameTime()),"Overlap bounced");
+            h.succeed();
+        });
+    }
 }

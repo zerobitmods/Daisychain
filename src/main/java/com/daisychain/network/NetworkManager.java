@@ -432,61 +432,55 @@ public final class NetworkManager {
         int s = side.get3DDataValue();
         int tier = extractor.speedTier(data, side);
         ChannelFace face = data.channels(side);
-        int channel = pushChannel(extractor,side);
-        if (channel < 0) return 0;
-        if (face != null) data = face.rule(channel);
-        int perTransfer = UpgradeSpeeds.energyFe(tier);
-        int batch = data.batch(side, PipeKind.ENERGY_RES);
-        if (batch > 0) {
-            perTransfer = Math.min(perTransfer, batch);
-        }
+        final int energy = PipeKind.ENERGY_RES;
         long now = level.getGameTime();
-        int allowance = extractor.energyAllowance(s, now, face == null ? resourceInterval(data, side, PipeKind.ENERGY_RES, tier) : UpgradeSpeeds.energyInterval(tier),
-                perTransfer);
-        if (allowance <= 0) {
-            return 0;
-        }
-        int moved;
+        int callsLeft = DaisychainConfig.MAX_HANDLER_CALLS_PER_TRANSFER.getAsInt();
+        ChannelSchedule schedule = face == null ? null : extractor.schedule(s);
         extractor.busy = true;
         try {
-            if (face != null) extractor.select(channel);
-            moved = EnergyTransfer.push(level, extractor, side, extractor.destinations,
-                    data.allowsSelfFeed(side), Math.min(maxReceive, allowance),
-                    data.fillDestinationTo(side, PipeKind.ENERGY_RES),
-                    DaisychainConfig.MAX_HANDLER_CALLS_PER_TRANSFER.getAsInt(), simulate);
+            for (int n=0; n<(face == null ? 1 : ChannelFace.LIMIT) && callsLeft>0; n++) {
+                int channel = face == null ? 0 : (schedule.cursor[energy]+n)%ChannelFace.LIMIT;
+                int k = energy*ChannelFace.LIMIT+channel;
+                if (face != null && !mayPush(extractor,face,schedule,channel,now)) continue;
+                var rule = face == null ? data : face.rule(channel);
+                int batch = rule.batch(side,energy);
+                int limit = UpgradeSpeeds.energyFe(tier);
+                if (face == null && batch > 0) limit = Math.min(limit,batch);
+                int interval = face == null ? resourceInterval(data,side,energy,tier) : UpgradeSpeeds.energyInterval(tier);
+                int allowance = extractor.energyAllowance(s,now,interval,limit);
+                if (allowance <= 0) return 0;
+                if (batch > 0) allowance = Math.min(allowance,batch);
+                if (face != null) extractor.select(channel);
+                int moved = EnergyTransfer.push(level,extractor,side,extractor.destinations,
+                        rule.allowsSelfFeed(side),Math.min(maxReceive,allowance),
+                        rule.fillDestinationTo(side,energy),callsLeft,simulate);
+                callsLeft -= extractor.calls;
+                if (moved <= 0) continue;
+                if (!simulate) {
+                    if (face != null) {
+                        face.moved(now);
+                        schedule.cursor[energy] = (channel+1)%ChannelFace.LIMIT;
+                        schedule.ready[k] = now+resourceInterval(rule,side,energy,tier);
+                    }
+                    extractor.addEnergyUsed(s,moved);
+                    extractor.energyPushTick[s] = now;
+                }
+                return moved;
+            }
+            return 0;
         } catch (RuntimeException e) {
-            HandlerFailures.side(extractor, side, e); // step 185: never into the pushing mod's code
+            HandlerFailures.side(extractor,side,e);
             return 0;
         } finally {
             if (face != null) extractor.select(0);
             extractor.busy = false;
         }
-        if (!simulate && moved > 0) {
-            if (face != null) {
-                face.moved(now);
-                var schedule = extractor.schedule(s);
-                schedule.cursor[PipeKind.ENERGY_RES] = (channel+1)%ChannelFace.LIMIT;
-                schedule.ready[PipeKind.ENERGY_RES*ChannelFace.LIMIT+channel] =
-                        now+resourceInterval(data,side,PipeKind.ENERGY_RES,tier);
-            }
-            extractor.addEnergyUsed(s, moved);
-            extractor.energyPushTick[s] = now;
-        }
-        return moved;
     }
 
-    private int pushChannel(Extractor e, Direction side) {
-        ChannelFace face = e.data.channels(side);
-        if (face == null) return 0;
-        ChannelSchedule schedule = e.schedule(side.get3DDataValue());
-        int r = PipeKind.ENERGY_RES;
-        for (int n=0; n<ChannelFace.LIMIT; n++) {
-            int i = (schedule.cursor[r]+n)%ChannelFace.LIMIT;
-            int k = r*ChannelFace.LIMIT+i;
-            if (face.allows(i,r,false) && schedule.ready[k] <= level.getGameTime()
-                    && schedule.permitted(e,face.rule(i).redstoneMode(side),k,true)) return i;
-        }
-        return -1;
+    private static boolean mayPush(Extractor e, ChannelFace face, ChannelSchedule schedule, int i, long now) {
+        int k = PipeKind.ENERGY_RES*ChannelFace.LIMIT+i;
+        return face.allows(i,PipeKind.ENERGY_RES,false) && schedule.ready[k] <= now
+                && schedule.permitted(e,face.rule(i).redstoneMode(face.side),k,true);
     }
 
     /** Step 109: true if this pull side takes pushed energy right now (asked by pushing blocks before they push). */
@@ -523,7 +517,13 @@ public final class NetworkManager {
             extractor.lastPowered = level.hasNeighborSignal(extractor.pos);
             extractor.poweredKnown = true;
         }
-        if (data.channels(side) != null) return pushChannel(extractor,side) < 0 ? null : extractor;
+        if (data.channels(side) != null) {
+            var schedule = extractor.schedule(side.get3DDataValue());
+            for (int i=0; i<ChannelFace.LIMIT; i++) {
+                if (mayPush(extractor,data.channels(side),schedule,i,level.getGameTime())) return extractor;
+            }
+            return null;
+        }
         RedstoneMode mode = data.redstoneMode(side);
         if (!extractor.poweredKnown && (mode == RedstoneMode.ON_WITH_SIGNAL || mode == RedstoneMode.OFF_WITH_SIGNAL)) {
             return null; // step 193 (review R5, as in runExtractor): the signal can't be read yet, so don't guess
@@ -1034,7 +1034,7 @@ public final class NetworkManager {
             int side = direction.get3DDataValue();
             int perTransfer = UpgradeSpeeds.energyFe(tier);
             int batch = data.batch(direction, resource);
-            if (batch > 0) {
+            if (batch > 0 && extractor.data.channels(direction) == null) {
                 perTransfer = Math.min(perTransfer, batch);
             }
             int allowance = extractor.energyAllowance(side, level.getGameTime(),
@@ -1363,7 +1363,7 @@ public final class NetworkManager {
                     schedule.retry[k] = now+(long)delay*factor;
                     next = Math.min(next,schedule.retry[k]);
                 }
-                if (e.index < 0 || !e.sortedFor.valid) return now+1;
+                if (e.index < 0 || e.sortedFor == null || !e.sortedFor.valid) return now+1;
             }
             e.sideStatus[slot] = (byte) status(sent,false,saw);
         }
