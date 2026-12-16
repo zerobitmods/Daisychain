@@ -287,9 +287,9 @@ public final class ReviewLeftoverTests {
         player.setPos(at.getX(), at.getY(), at.getZ());
         // Open a server menu without needing a connected client.
         var ctor = PullSideMenu.class.getDeclaredConstructor(int.class, net.minecraft.world.entity.player.Inventory.class,
-                BlockPos.class, Direction.class, boolean.class, PipeKind.class, int.class, PipeDataBlockEntity.class);
+                BlockPos.class, Direction.class, boolean.class, PipeKind.class, int.class, PipeDataBlockEntity.class, int.class);
         ctor.setAccessible(true);
-        var menu = ctor.newInstance(1, player.getInventory(), at, Direction.WEST, false, data.kind(), PipeKind.ITEMS, data);
+        var menu = ctor.newInstance(1, player.getInventory(), at, Direction.WEST, false, data.kind(), PipeKind.ITEMS, data, 0);
         helper.assertTrue(menu.stillValid(player), "Menu did not start valid");
         cancelPlaceAt = at;
         try {

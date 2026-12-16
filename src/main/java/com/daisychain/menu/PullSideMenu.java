@@ -103,6 +103,13 @@ public final class PullSideMenu extends AbstractContainerMenu {
     private final Direction side;
     /** True for an insert side (a normal side facing an inventory), false for a pull side. */
     private final boolean insert;
+    private final int channel;
+    private final PipeDataBlockEntity rule;
+    public static final int SELECT = 40, ADD_PULL = 48, ADD_INSERT = 56;
+    public static final int TOGGLE = 64, MODE = 65, DELETE = 66, RESUME = 67;
+
+    public int channel() { return channel; }
+    public PipeDataBlockEntity rule() { return rule; }
     /** What the pipe carries. */
     private final PipeKind kind;
     /**
@@ -127,11 +134,11 @@ public final class PullSideMenu extends AbstractContainerMenu {
     /** Client: built from the extra data the server sent when opening. */
     public PullSideMenu(int containerId, Inventory inventory, RegistryFriendlyByteBuf extra) {
         this(containerId, inventory, extra.readBlockPos(), readSide(extra), extra.readBoolean(), readKind(extra),
-                extra.readByte(), null);
+                extra.readByte(), null, extra.readUnsignedByte());
     }
 
     private PullSideMenu(int containerId, Inventory inventory, BlockPos pos, Direction side, boolean insert,
-                         PipeKind kind, int resource, @Nullable PipeDataBlockEntity data) {
+                         PipeKind kind, int resource, @Nullable PipeDataBlockEntity data, int channel) {
         super(ModMenus.PULL_SIDE.get(), containerId);
         this.pos = pos;
         this.side = side;
@@ -139,6 +146,8 @@ public final class PullSideMenu extends AbstractContainerMenu {
         this.kind = kind;
         this.resource = kind.carries(resource) ? resource : kind.firstResource();
         this.data = data;
+        this.channel = channel;
+        rule = data == null || channel == 0 ? data : data.channels(side).rule(channel);
 
         keepPaused = data != null ? new DataSlot() {
             @Override
@@ -211,7 +220,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
             }
         });
 
-        Container filter = data != null ? new FilterSlotContainer(data, side, insert, this::resource)
+        Container filter = data != null ? new FilterSlotContainer(rule, side, insert, this::resource)
                 : new SimpleContainer(ItemFilter.SIZE);
         for (int entry = 0; entry < ItemFilter.SIZE; entry++) {
             int onPage = entry % PAGE_SIZE;
@@ -269,13 +278,19 @@ public final class PullSideMenu extends AbstractContainerMenu {
 
     /** Server: opens the Pull side screen (insert = false) or the Insert side screen (insert = true) for one side. */
     public static void open(ServerPlayer player, PipeDataBlockEntity data, BlockPos pos, Direction side, boolean insert) {
-        PipeKind kind = BasePipeBlock.kindOf(data.getBlockState());
-        int resource = kind.firstResource();
+        openRule(player,data,pos,side,insert,0,data.kind().firstResource());
+    }
+
+    private static void openRule(ServerPlayer player, PipeDataBlockEntity data, BlockPos pos, Direction side,
+                                 boolean physicalInsert, int channel, int resource) {
+        PipeKind kind = data.kind();
+        var face = data.channels(side);
+        boolean insert = face == null ? physicalInsert : (face.inserts() & (1 << channel)) != 0;
         Component title = Component.translatable(insert ? "screen.daisychain.insert_side" : "screen.daisychain.pull_side",
                 Component.translatable("message.daisychain.direction." + side.getSerializedName()));
         player.openMenu(new SimpleMenuProvider(
                 (containerId, inventory, p) -> new PullSideMenu(containerId, inventory, pos, side, insert, kind, resource,
-                        data),
+                        data,channel),
                 title),
                 buffer -> {
                     buffer.writeBlockPos(pos);
@@ -283,6 +298,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     buffer.writeBoolean(insert);
                     buffer.writeByte(kind.ordinal());
                     buffer.writeByte(resource);
+                    buffer.writeByte(channel);
                 });
     }
 
@@ -408,8 +424,12 @@ public final class PullSideMenu extends AbstractContainerMenu {
             return false;
         }
         BlockState state = level.getBlockState(pos);
-        boolean rightKind = insert ? BasePipeBlock.isInsertSide(level, pos, state, side)
-                : BasePipeBlock.isPullSide(level, pos, state, side);
+        var face = data.channels(side);
+        boolean physicalInsert = BasePipeBlock.isInsertSide(level,pos,state,side);
+        boolean physicalPull = BasePipeBlock.isPullSide(level,pos,state,side);
+        boolean rightKind = face == null ? channel == 0 && (insert ? physicalInsert : physicalPull)
+                : (physicalInsert || physicalPull) && face.rule(channel) == rule
+                    && insert == ((face.inserts() & (1 << channel)) != 0);
         return rightKind && player.distanceToSqr(Vec3.atCenterOf(pos)) <= MAX_DISTANCE_SQR;
     }
 
@@ -576,7 +596,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
                 return; // no such tag on this server
             }
         }
-        data.setFilterMatch(side, filterSlot, mode, tag, insert, resource);
+        rule.setFilterMatch(side, filterSlot, mode, tag, insert, resource);
     }
 
     /**
@@ -590,7 +610,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
         if (insert && which != ItemFilter.FILL) {
             return; // insert filter entries only have Max stock (stored as their FILL number)
         }
-        data.setFilterNumber(side, filterSlot, which, value, insert, resource);
+        rule.setFilterNumber(side, filterSlot, which, value, insert, resource);
     }
 
     /** Filter entry number (0-53) for a menu slot index (either set), or -1. */
@@ -620,15 +640,44 @@ public final class PullSideMenu extends AbstractContainerMenu {
         if (!mayEdit(player)) {
             return false;
         }
+        if (id >= SELECT && id <= RESUME && player instanceof ServerPlayer server) {
+            if (simpleView || kind.isRedstone() || !getCarried().isEmpty()) return false;
+            var face = data.channels(side);
+            int target = channel;
+            if (id < TOGGLE) {
+                target = (id-SELECT)%8;
+                boolean exists = target == 0 || (face != null && face.rule(target) != null);
+                if (id < ADD_PULL) {
+                    if (!exists) return false;
+                } else {
+                    if (exists) return false;
+                    data.configureChannel(side,target,id>=ADD_INSERT,false,false);
+                }
+            } else {
+                if (face == null || (id == DELETE && channel == 0)) return false;
+                if (id == RESUME) {
+                    if (!face.paused()) return false;
+                    face.togglePause();
+                } else {
+                    boolean on = (face.enabled() & (1<<channel)) != 0;
+                    data.configureChannel(side,channel,id == MODE ? !insert : insert,
+                            id == MODE ? false : id == TOGGLE ? !on : on,id == DELETE);
+                    if (id == DELETE) target = 0;
+                }
+            }
+            openRule(server,data,pos,side,(data.extractMask() & (1 << side.get3DDataValue())) == 0,target,resource);
+            return true;
+        }
         if (id == BUTTON_CLEAR_FILTER && data != null && hasFilter()) {
-            data.clearFilter(side, insert, resource);
+            rule.clearFilter(side, insert, resource);
+            if (data.channels(side) != null) data.configureChannel(side,channel,insert,false,false);
             return true;
         }
         if (id == BUTTON_ADD_FROM_BLOCK && data != null && hasFilter()
                 && player.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
                 && com.daisychain.block.ClaimCheck.mayChange(serverLevel, pos.relative(side), player)) {
             // Step 201: only where the player may build (claims), so it can't read someone else's chest.
-            int added = data.addFromNeighbor(serverLevel, pos, side, insert, resource,
+            int added = rule.addFromNeighbor(serverLevel, pos, side, insert, resource,
                     com.daisychain.config.DaisychainConfig.MAX_SLOTS_COUNTED.getAsInt());
             player.displayClientMessage(net.minecraft.network.chat.Component.translatable(added > 0
                     ? "message.daisychain.filter_added" : "message.daisychain.filter_added_none", added), true);

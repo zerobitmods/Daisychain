@@ -243,10 +243,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     protected void init() {
         if (!viewChosen) {
             viewChosen = true;
-            PipeDataBlockEntity stored = data();
+            PipeDataBlockEntity stored = root();
             int view = stored == null ? PipeDataBlockEntity.VIEW_DEFAULT : stored.viewMode();
-            boolean simple = view == PipeDataBlockEntity.VIEW_SIMPLE
-                    || (view == PipeDataBlockEntity.VIEW_DEFAULT && !DaisychainClientConfig.defaultAdvanced());
+            boolean simple = menu.channel() == 0 && (view == PipeDataBlockEntity.VIEW_SIMPLE
+                    || (view == PipeDataBlockEntity.VIEW_DEFAULT && !DaisychainClientConfig.defaultAdvanced()));
             menu.setView(simple);
             sendMenuButton(simple ? PullSideMenu.BUTTON_VIEW_SIMPLE : PullSideMenu.BUTTON_VIEW_ADVANCED);
         }
@@ -262,11 +262,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             openEntry = -1;
         }
         boolean entryMode = openEntry >= 0;
-        drawerHeight = mainHeight;
+        drawerHeight = advanced && !entryMode ? (hasFilter ? 214 : 176) : mainHeight;
         int panelOffset = !hasFilter ? PullSideMenu.PANEL_OFFSET_NO_FILTER
                 : advanced ? PullSideMenu.PANEL_OFFSET_ADVANCED : PullSideMenu.PANEL_OFFSET_SIMPLE;
         imageWidth = MAIN_WIDTH + (advanced || entryMode ? DRAWER_GAP + DRAWER_WIDTH : 0);
-        imageHeight = mainHeight;
+        imageHeight = Math.max(mainHeight,drawerHeight);
         super.init();
         if (!advanced && entryMode) {
             // Simple view with an entry open: the main panel stays where Simple puts it and the drawer opens to its
@@ -353,6 +353,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         int y = panelY;
         boolean amounts = menu.hasAmounts();
         boolean settingsDrawer = advanced && !entryMode;
+        if (settingsDrawer) channelHeader(dx,y);
+        y += 56;
         boolean pullRows = settingsDrawer && !insert;
         boolean insertRows = settingsDrawer && insert;
         String[] sendToLabels = {"near", "far", "robin"};
@@ -406,14 +408,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         Component confirmLabel = DaisyGui.styled(Component.translatable("screen.daisychain.clear_filter_confirm"));
         clearLabelWidth = DaisyGui.inkWidth(font, clearLabel) + 8;
         confirmLabelWidth = DaisyGui.inkWidth(font, confirmLabel) + 8;
-        clearFilterKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_PAD, y + mainHeight - 20, clearLabelWidth, ROW_HEIGHT,
+        clearFilterKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_PAD, panelY + drawerHeight - 20, clearLabelWidth, ROW_HEIGHT,
                 () -> clearArmedTicks > 0 ? confirmLabel : clearLabel, () -> clearArmedTicks > 0, DaisyGui.WARN_TINT,
                 DaisyGui.WARN_TEXT, this::clearFilter));
         // Step 202: "Add from block" gets its own row just above Clear filter (side by side, the two labels ran into
         // each other in the 136 px drawer). Rows above end at 113 (pull) / 62 (insert), so 149 is free.
         Component addLabel = DaisyGui.styled(Component.translatable("screen.daisychain.add_from_block"));
         int addWidth = DaisyGui.inkWidth(font, addLabel) + 8;
-        addFromBlockKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_PAD, y + mainHeight - 37, addWidth, ROW_HEIGHT,
+        addFromBlockKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_PAD, panelY + drawerHeight - 37, addWidth, ROW_HEIGHT,
                 () -> addLabel, () -> false, DaisyGui.TEXT, DaisyGui.TEXT, this::addFromBlock));
         addFromBlockKey.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.add_from_block.help")));
         stockPausedShown = null;
@@ -451,6 +453,68 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
 
     /** Screen x of the drawer panel's left edge. */
+    private int preview = -1;
+    private boolean confirmDelete;
+
+    private void channelHeader(int x, int y) {
+        var pipe = root();
+        var face = pipe == null ? null : pipe.channels(side);
+        int selected = menu.channel();
+        for (int i=0; i<8; i++) {
+            int n = i;
+            boolean present = i == 0 || (face != null && face.rule(i) != null);
+            boolean input = face == null ? insert : (face.inserts() & (1<<i)) != 0;
+            boolean enabled = face == null || (face.enabled() & (1<<i)) != 0;
+            Component label = DaisyGui.styled(Integer.toString(i+1));
+            DaisyKey key = addRenderableWidget(DaisyKey.text(x+7+i*17,y+20,16,15,() -> label,
+                    () -> (preview >= 0 ? preview : selected) == n,
+                    input ? DaisyGui.INSERT_TINT : DaisyGui.PULL_TINT,
+                    input ? DaisyGui.INSERT_INK : DaisyGui.PULL_INK,() -> {
+                        if (present && n != selected) sendMenuButton(PullSideMenu.SELECT+n);
+                        else {
+                            preview = present || preview == n ? -1 : n;
+                            confirmDelete = false;
+                            rebuildWidgets();
+                        }
+                    }));
+            key.setTooltip(Tooltip.create(Component.literal("Channel "+(i+1)+" · "+(!present ? "Unused"
+                    : (input ? "Insert" : "Pull")+(enabled ? "" : " · Off")))));
+        }
+        if (preview >= 0) {
+            channelKey(x+7,y+40,64,"Add Pull",false,false,PullSideMenu.ADD_PULL+preview);
+            channelKey(x+73,y+40,70,"Add Insert",true,false,PullSideMenu.ADD_INSERT+preview);
+            channelKey(x+90,y+5,53,"Cancel",false,false,-1);
+        } else if (face != null) {
+            boolean enabled = (face.enabled() & (1<<selected)) != 0;
+            channelKey(x+7,y+40,42,"Pull",false,!insert,insert ? PullSideMenu.MODE : -2);
+            channelKey(x+51,y+40,47,"Insert",true,insert,insert ? -2 : PullSideMenu.MODE);
+            channelKey(x+101,y+40,42,enabled ? "On" : "Off",insert,enabled,PullSideMenu.TOGGLE);
+            if (face.paused()) channelKey(x+87,y+5,56,"Resume",false,false,PullSideMenu.RESUME);
+            else if (selected != 0) channelKey(x+87,y+5,56,confirmDelete ? "Confirm" : "Delete",
+                    false,confirmDelete,confirmDelete ? PullSideMenu.DELETE : -3);
+        } else {
+            addRenderableWidget(DaisyKey.text(x+7,y+40,136,13,() -> DaisyGui.styled("Choose 2–8 to add"),
+                    () -> false,DaisyGui.ON,DaisyGui.TEXT,() -> {})).active = false;
+        }
+    }
+
+    private void channelKey(int x,int y,int width,String text,boolean input,boolean on,int action) {
+        Component label = DaisyGui.styled(text);
+        DaisyKey key = addRenderableWidget(DaisyKey.text(x,y,width,13,() -> label,() -> on,
+                input ? DaisyGui.INSERT_TINT : DaisyGui.PULL_TINT,
+                input ? DaisyGui.INSERT_INK : DaisyGui.PULL_INK,() -> {
+                    if (action >= 0) sendMenuButton(action);
+                    else if (action != -2) {
+                        preview = -1;
+                        confirmDelete = action == -3;
+                        rebuildWidgets();
+                    }
+                }));
+        if (action == PullSideMenu.MODE || action == PullSideMenu.TOGGLE) {
+            key.setTooltip(Tooltip.create(Component.literal("Changing direction pauses this rule. Mixed faces need filters. Pull wins overlaps.")));
+        }
+    }
+
     private int drawerX() {
         return panelX + MAIN_WIDTH + DRAWER_GAP;
     }
@@ -674,12 +738,21 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     @Nullable
     private PipeDataBlockEntity data() {
+        var data = root();
+        if (data == null || menu.channel() == 0) return data;
+        return data.channels(side) == null ? null : data.channels(side).rule(menu.channel());
+    }
+
+    @Nullable
+    private PipeDataBlockEntity root() {
         if (minecraft == null || minecraft.level == null || minecraft.player == null) {
             return null;
         }
         BlockState state = minecraft.level.getBlockState(pos);
         boolean rightKind = insert ? BasePipeBlock.isInsertSide(minecraft.level, pos, state, side)
                 : BasePipeBlock.isPullSide(minecraft.level, pos, state, side);
+        var pipe = BasePipeBlock.getData(minecraft.level,pos,state);
+        if (pipe != null && pipe.channels(side) != null) rightKind = true;
         if (!rightKind || minecraft.player.distanceToSqr(Vec3.atCenterOf(pos)) > 8.0 * 8.0) {
             return null;
         }
@@ -693,7 +766,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
         int next = Math.floorMod(data.getSetting(side, setting, menu.resource()) + step, valueCount);
         PacketDistributor.sendToServer(new UpdatePullSettingPayload(pos,
-                (byte) side.get3DDataValue(), (byte) setting, next, (byte) menu.resource()));
+                (byte) side.get3DDataValue(), (byte) setting, next, (byte) menu.resource(),menu.containerId));
     }
 
     /** The value to show and build on: a just-clicked local value for a second, else the server's. */
@@ -870,7 +943,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         localValue[setting] = value;
         localTicks[setting] = 20;
         PacketDistributor.sendToServer(new UpdatePullSettingPayload(pos,
-                (byte) side.get3DDataValue(), (byte) setting, value, (byte) menu.resource()));
+                (byte) side.get3DDataValue(), (byte) setting, value, (byte) menu.resource(),menu.containerId));
         refreshLabels();
     }
 
@@ -1499,7 +1572,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             DaisyGui.panel(graphics, drawerX(), panelY, DRAWER_WIDTH, drawerHeight);
             drawEntry(graphics);
         } else if (advanced) {
-            DaisyGui.panel(graphics, drawerX(), panelY, DRAWER_WIDTH, mainHeight);
+            DaisyGui.panel(graphics, drawerX(), panelY, DRAWER_WIDTH, drawerHeight);
             drawDrawerLabels(graphics);
         }
         // Header (caps on y 8): mode tag, the block on this side, its name.
@@ -1562,7 +1635,17 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
      */
     private void drawDrawerLabels(GuiGraphics graphics) {
         int x = drawerX() + DRAWER_PAD;
-        int y = panelY;
+        int y = panelY + 56;
+        var data = root();
+        var face = data == null ? null : data.channels(side);
+        String name = preview >= 0 ? "Add " + (preview+1) + "?" : "Channel " + (menu.channel()+1);
+        DaisyGui.text(graphics,font,DaisyGui.styled(name),x,panelY+9,DaisyGui.TEXT);
+        for (int i=0; i<8; i++) {
+            if (face == null ? i != 0 : (face.enabled() & (1<<i)) == 0) continue;
+            boolean input = face == null ? insert : (face.inserts() & (1<<i)) != 0;
+            DaisyGui.hline(graphics,x+i*17+2,panelY+35,12,input ? DaisyGui.INSERT : DaisyGui.PULL);
+        }
+        DaisyGui.hline(graphics,x,y,DRAWER_RIGHT-DRAWER_PAD,DaisyGui.LINE);
         boolean amounts = menu.hasAmounts();
         if (insert) {
             drawerLabel(graphics, "screen.daisychain.drawer.redstone", x, y + 5);

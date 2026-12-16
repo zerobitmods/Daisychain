@@ -200,7 +200,9 @@ dependencies {
 
     // Jade (optional): pipe side info when you look at a pipe. Compile against it; in the dev game for testing.
     compileOnly "maven.modrinth:jade:${jade_version}"
-    localRuntime "maven.modrinth:jade:${jade_version}"
+    if (!project.hasProperty('without_jade')) {
+        localRuntime "maven.modrinth:jade:${jade_version}"
+    }
     // Mekanism + Mekanism Generators, only so energy pipes can be tested in ./gradlew runClient (step 29a).
     // localRuntime: present in the dev game, never a dependency of Daisychain itself.
     // Step 171: gas pipes compile against Mekanism's published API only (its api jar, never the rest of Mekanism).

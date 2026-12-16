@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceLocation;
  * (PipeDataBlockEntity.applySetting ignores out-of-range values and resources the pipe doesn't carry). The value is an
  * int for the number settings.
  */
-public record UpdatePullSettingPayload(BlockPos pos, byte side, byte setting, int value, byte resource)
+public record UpdatePullSettingPayload(BlockPos pos, byte side, byte setting, int value, byte resource, int containerId)
         implements CustomPacketPayload {
     public static final Type<UpdatePullSettingPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "update_pull_setting"));
@@ -25,6 +25,7 @@ public record UpdatePullSettingPayload(BlockPos pos, byte side, byte setting, in
             ByteBufCodecs.BYTE, UpdatePullSettingPayload::setting,
             ByteBufCodecs.VAR_INT, UpdatePullSettingPayload::value,
             ByteBufCodecs.BYTE, UpdatePullSettingPayload::resource,
+            ByteBufCodecs.VAR_INT, UpdatePullSettingPayload::containerId,
             UpdatePullSettingPayload::new);
 
     @Override
