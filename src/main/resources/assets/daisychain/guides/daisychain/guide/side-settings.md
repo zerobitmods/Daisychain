@@ -38,6 +38,19 @@ There are two views, and the pipe remembers which one you picked:
 The sliders key at the end of the key row flips between them. If something only Advanced can show is in use, that key gets a small
 dot, so nothing hides from you.
 
+## All channels
+
+In Advanced, click **All** to see the eight numbers on this side. Each row shows the direction and status for
+the current resource. Click a row to edit it, or an empty row to choose a direction. **Back** returns to the editor.
+On a side with both Extract and Insert enabled, each filtered resource needs a filter. Energy has no filter.
+
+## Copy a channel
+
+Click **Copy**, then a different number on this side. If the number is in use, click it again to replace it.
+Click **Copy** again or open **All** to cancel. The copy gets the name, direction, filters and settings for all
+resources and starts **Off**. Check the new number before turning it on. All channels share one upgrade.
+Use the Settings Copier to copy a whole side to another pipe.
+
 ## Channel names
 
 In Advanced, click the **Channel 1** title (or **#1** while paused) to name the selected channel.

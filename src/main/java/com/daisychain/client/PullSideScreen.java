@@ -21,6 +21,7 @@ import com.daisychain.filter.MatchMode;
 import com.daisychain.item.UpgradeTier;
 import com.daisychain.menu.PullSideMenu;
 import com.daisychain.network.SideStatus;
+import com.daisychain.net.CopyChannelPayload;
 import com.daisychain.net.RenameChannelPayload;
 import com.daisychain.net.SetFilterMatchPayload;
 import com.daisychain.net.SetFilterNumberPayload;
@@ -165,6 +166,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private EditBox numberEditor;
     private EditBox nameEditor;
     private DaisyKey resumeKey, deleteKey, allKey;
+    private DaisyKey copyKey;
+    private boolean copying;
+    private int copyTarget = -1;
     private boolean overview;
     private final DaisyKey[] channelKeys = new DaisyKey[8];
     private int editingSetting = -1;
@@ -383,7 +387,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         int dx = drawerX();
         int y = panelY;
         boolean amounts = menu.hasAmounts();
-        if (!advanced || entryMode) overview = false;
+        if (!advanced || entryMode) {
+            overview = false;
+            cancelCopy();
+        }
         boolean settingsDrawer = advanced && !entryMode && !overview;
         nameEditor = null;
         resumeKey = deleteKey = null;
@@ -501,7 +508,20 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
     private boolean confirmDelete;
 
+    private void cancelCopy() {
+        copying = false;
+        copyTarget = -1;
+    }
+
+    private void toggleCopy() {
+        copying = !copying;
+        copyTarget = -1;
+        confirmDelete = false;
+        rebuildWidgets();
+    }
+
     private void showOverview(boolean show) {
+        cancelCopy();
         overview = show;
         preview = -1;
         confirmDelete = false;
@@ -512,6 +532,18 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         var pipe = root();
         var face = pipe == null ? null : pipe.channels(side);
         boolean present = face == null ? index == 0 : face.rule(index) != null;
+        if (copying) {
+            if (index == menu.channel() || (present && copyTarget != index)) {
+                copyTarget = index;
+                return;
+            }
+            if (shownChannel == menu.channel() && menu.getCarried().isEmpty()) {
+                PacketDistributor.sendToServer(new CopyChannelPayload(menu.containerId,(byte)shownChannel,(byte)index,present));
+            }
+            cancelCopy();
+            rebuildWidgets();
+            return;
+        }
         overview = false;
         confirmDelete = false;
         preview = present || preview == index ? -1 : index;
@@ -556,11 +588,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             String name = pipe.channelName(side,index);
             var state = DaisyGui.styled(status);
             int right = x+width-3;
-            int top = y+(height-15)/2;
+            int top = y+(height-16)/2;
             DaisyGui.text(g,font,fitted(Component.literal(name.isEmpty() ? "No name" : name),width-21),
                     x+17,top,name.isEmpty() ? DaisyGui.DIM : DaisyGui.TEXT);
-            DaisyGui.text(g,font,DaisyGui.styled(input ? "Insert" : "Extract"),x+17,top+8,ink);
-            DaisyGui.text(g,font,state,right-DaisyGui.inkWidth(font,state),top+8,color);
+            DaisyGui.text(g,font,DaisyGui.styled(input ? "Insert" : "Extract"),x+17,top+9,ink);
+            DaisyGui.text(g,font,state,right-DaisyGui.inkWidth(font,state),top+9,color);
         }
 
         @Override protected void updateWidgetNarration(NarrationElementOutput output) {
@@ -585,6 +617,16 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                     input ? DaisyGui.INSERT_INK : DaisyGui.PULL_INK,() -> chooseChannel(n)));
         }
         if (preview < 0) {
+            copyKey = addRenderableWidget(DaisyKey.text(x+87,y+5,29,13,() -> DaisyGui.styled("Copy"),
+                    () -> copying,DaisyGui.ON,DaisyGui.TEXT,this::toggleCopy));
+            copyKey.setTooltip(Tooltip.create(Component.literal(copying ? "Cancel copy" :
+                    "Copy this channel to another number on this face. The copy starts off.")));
+        }
+        if (copying) {
+            channelKey(x+118,y+5,25,"Esc",false,false,-4).setTooltip(Tooltip.create(Component.literal("Cancel copy")));
+            return;
+        }
+        if (preview < 0) {
             nameEditor = addRenderableWidget(new EditBox(font,x+11,y+8,128,9,
                     Component.translatable("screen.daisychain.channel.name")));
             nameEditor.setBordered(false);
@@ -603,8 +645,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             channelKey(x+51,y+40,47,"Insert",true,insert,insert ? -2 : PullSideMenu.MODE);
             channelKey(x+101,y+40,42,enabled ? "On" : "Off",insert,enabled,PullSideMenu.TOGGLE);
             if (face.paused()) resumeKey = channelKey(x+22,y+5,41,"Resume",false,false,PullSideMenu.RESUME);
-            deleteKey = channelKey(x+87,y+5,56,confirmDelete ? "Confirm" : "Delete",
+            deleteKey = channelKey(x+118,y+5,25,confirmDelete ? "OK?" : "Del",
                     false,confirmDelete,confirmDelete ? PullSideMenu.DELETE : -3);
+            deleteKey.setTooltip(Tooltip.create(Component.literal(confirmDelete ? "Click again to delete this channel" : "Delete channel")));
         } else {
             addRenderableWidget(DaisyKey.text(x+7,y+40,136,13,() -> DaisyGui.styled("Choose 2–8 to add"),
                     () -> false,DaisyGui.ON,DaisyGui.TEXT,() -> {})).active = false;
@@ -617,6 +660,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 input ? DaisyGui.INSERT_TINT : DaisyGui.PULL_TINT,
                 input ? DaisyGui.INSERT_INK : DaisyGui.PULL_INK,() -> {
                     if (action >= 0) sendMenuButton(action);
+                    else if (action == -4) toggleCopy();
                     else if (action != -2) {
                         preview = -1;
                         confirmDelete = action == -3;
@@ -643,6 +687,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private void editName(boolean editing) {
         nameEditor.visible = editing;
         allKey.visible = !editing;
+        copyKey.visible = !editing;
         if (deleteKey != null) deleteKey.visible = !editing;
         if (resumeKey != null) resumeKey.visible = !editing;
         setFocused(editing ? nameEditor : null);
@@ -1225,6 +1270,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             }
             return true;
         }
+        if (copying && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            toggleCopy();
+            return true;
+        }
         if (overview && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             showOverview(false);
             return true;
@@ -1327,6 +1376,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     protected void containerTick() {
         super.containerTick();
         if (menu.channel() != shownChannel || menu.isInsert() != insert) {
+            cancelCopy();
             shownChannel = menu.channel();
             insert = menu.isInsert();
             java.util.Arrays.fill(localTicks,0);
@@ -1338,6 +1388,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             return;
         }
         if (advanced && openEntry < 0 && shownChannels != channelState()) {
+            cancelCopy();
             preview = -1;
             confirmDelete = false;
             rebuildWidgets();
@@ -1609,7 +1660,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
-        if (advanced && !overview && openEntry < 0 && !naming() && menu.getCarried().isEmpty()) {
+        if (advanced && !overview && !copying && openEntry < 0 && !naming() && menu.getCarried().isEmpty()) {
             if (overChannelTitle(mouseX,mouseY)) {
                 graphics.renderTooltip(font,font.split(Component.translatable("screen.daisychain.channel.rename"),150),mouseX,mouseY);
                 return;
@@ -1869,6 +1920,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         var data = root();
         var face = data == null ? null : data.channels(side);
         String name = preview >= 0 ? "Add " + (preview+1) + "?" : (face != null && face.paused() ? "#" : "Channel ") + (menu.channel()+1);
+        if (copying) {
+            name = "Copy #" + (menu.channel()+1);
+            boolean same = copyTarget == menu.channel();
+            String message = copyTarget < 0 ? "Pick a target number" : same ? "Pick a different number"
+                    : "Click "+(copyTarget+1)+" again to replace";
+            DaisyGui.text(graphics,font,DaisyGui.styled(message),x,panelY+43,copyTarget < 0 ? DaisyGui.TEXT : DaisyGui.WARN_TEXT);
+            if (copyTarget >= 0 && !same) DaisyGui.hline(graphics,x+copyTarget*17,panelY+37,16,DaisyGui.WARN);
+        }
         if (naming()) {
             int right = drawerX()+DRAWER_RIGHT;
             DaisyGui.round(graphics,x,panelY+5,right,panelY+18,DaisyGui.FIELD_HOVER,1);

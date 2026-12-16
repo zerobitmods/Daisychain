@@ -110,6 +110,20 @@ public final class PullSideMenu extends AbstractContainerMenu {
 
     public int channel() { return channel; }
 
+    public void copyChannel(Player player, int source, int target, boolean replace) {
+        if (data == null || simpleView || source != channel || !getCarried().isEmpty() || !mayEdit(player)) return;
+        if (data.copyChannel(side,source,target,replace)) selectRule(target);
+    }
+
+    private void selectRule(int target) {
+        var selected = data.channels(side);
+        channel = target;
+        rule = selected == null ? data : selected.rule(channel);
+        insert = selected == null ? (data.extractMask() & (1 << side.get3DDataValue())) == 0
+                : (selected.inserts() & (1 << channel)) != 0;
+        broadcastChanges();
+    }
+
     public void renameChannel(Player player, int target, String name) {
         if (data != null && !simpleView && target == channel && mayEdit(player)) {
             data.renameChannel(side,channel,name);
@@ -708,12 +722,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     }
                 }
             }
-            var selected = data.channels(side);
-            channel = target;
-            rule = selected == null ? data : selected.rule(channel);
-            insert = selected == null ? (data.extractMask() & (1 << side.get3DDataValue())) == 0
-                    : (selected.inserts() & (1 << channel)) != 0;
-            broadcastChanges();
+            selectRule(target);
             return true;
         }
         if (id == BUTTON_CLEAR_FILTER && data != null && hasFilter()) {

@@ -22,8 +22,14 @@ public final class DaisychainNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // Version 11 adds the overview filter mask to the open menu.
-        PayloadRegistrar registrar = event.registrar("11");
+        // Version 12 adds same-face channel copies.
+        PayloadRegistrar registrar = event.registrar("12");
+        registrar.playToServer(CopyChannelPayload.TYPE, CopyChannelPayload.STREAM_CODEC, (payload,context) -> {
+            if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof PullSideMenu menu
+                    && menu.containerId == payload.containerId()) {
+                menu.copyChannel(player,payload.source(),payload.target(),payload.replace());
+            }
+        });
         registrar.playToServer(RenameChannelPayload.TYPE, RenameChannelPayload.STREAM_CODEC,
                 DaisychainNetwork::handleRenameChannel);
         registrar.playToServer(UpdatePullSettingPayload.TYPE, UpdatePullSettingPayload.STREAM_CODEC,

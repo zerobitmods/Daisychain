@@ -37,6 +37,51 @@ public final class ChannelTests {
     }
 
     @GameTest(template="empty")
+    public static void channelCopyStartsOff(GameTestHelper h) {
+        var pipe = line(h);
+        var registry = h.getLevel().registryAccess();
+        pipe.setUpgradeLevel(WEST,2);
+        pipe.setFilterEntry(WEST,0,new ItemStack(Items.IRON_INGOT),false,0);
+        pipe.applySetting(WEST,4,3,0);
+        pipe.applySetting(WEST,13,65,0);
+        pipe.renameChannel(WEST,0,"Iron");
+        h.assertFalse(pipe.copyChannel(WEST,0,0,true) || pipe.copyChannel(WEST,3,1,false)
+                || pipe.copyChannel(WEST,0,8,false),"Invalid target or missing source accepted");
+        h.assertTrue(pipe.copyChannel(WEST,0,7,false),"Copy from ordinary 1 failed");
+        var face = pipe.channels(WEST);
+        h.assertTrue(face.enabled()==1 && face.present()==129 && face.inserts()==0,"New copy should be off");
+        pipe.clearFilter(WEST,false,0);
+        pipe.loadWithComponents(pipe.saveWithoutMetadata(registry),registry);
+        var target = pipe.channels(WEST).rule(7);
+        h.assertTrue(target.filterEntry(WEST,0,false,0).is(Items.IRON_INGOT)
+                && target.batch(WEST,0)==3 && target.sendInterval(WEST,0)==65
+                && pipe.channelName(WEST,7).equals("Iron") && pipe.upgradeLevel(WEST)==2,
+                "Copy lost settings or shared filter state");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
+    public static void channelReplaceChecksTarget(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.configureChannel(WEST,3,true,true,false);
+        var face = pipe.channels(WEST);
+        face.rule(3).setFilterEntry(WEST,0,new ItemStack(Items.COAL),true,0);
+        face.rule(3).applySetting(WEST,7,7,0);
+        face.rule(3).applySetting(WEST,12,1,0);
+        pipe.renameChannel(WEST,3,"Fuel");
+        pipe.setFilterEntry(WEST,0,new ItemStack(Items.DIAMOND),false,0);
+        face.togglePause();
+        h.assertFalse(pipe.copyChannel(WEST,3,0,false) || pipe.copyChannel(WEST,3,5,true),
+                "Target state mismatch accepted");
+        h.assertTrue(pipe.filterEntry(WEST,0,false,0).is(Items.DIAMOND),"First click overwrote the target");
+        h.assertTrue(pipe.copyChannel(WEST,3,0,true),"Confirmed overwrite failed");
+        h.assertTrue(face.enabled()==8 && face.inserts()==9 && face.paused() && pipe.channelName(WEST,0).equals("Fuel")
+                && pipe.filterEntry(WEST,0,true,0).is(Items.COAL) && !pipe.hasFilterEntries(WEST,false,0)
+                && pipe.getSetting(WEST,7,0)==7 && pipe.getSetting(WEST,12,0)==1,"Failed replacement into 1");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
     public static void channelOverviewFilters(GameTestHelper h) {
         var pipe = line(h);
         pipe.configureChannel(WEST,7,true,true,false);

@@ -222,6 +222,31 @@ public final class PipeDataBlockEntity extends BlockEntity {
         return faces == null ? null : faces[side.get3DDataValue()];
     }
 
+    /** Duplicate one rule on this face. Preserve the physical upgrade, pause state and all other rules. */
+    public boolean copyChannel(Direction side, int source, int target, boolean replace) {
+        if (!(level instanceof ServerLevel server) || owner != null || kind().isRedstone()
+                || source < 0 || source >= ChannelFace.LIMIT || target < 0 || target >= ChannelFace.LIMIT
+                || source == target) return false;
+        ChannelFace face = channels(side);
+        if (face == null) face = new ChannelFace(this,side);
+        var from = face.rule(source);
+        if (from == null || (face.rule(target) != null) != replace) return false;
+
+        // Snapshot both directions, including parked settings. Reuse the Settings Copier's deep filter copy.
+        var registry = server.registryAccess();
+        var pull = from.copyRule(side,false,registry);
+        var insert = from.copyRule(side,true,registry);
+        if (faces == null) faces = new ChannelFace[6];
+        faces[side.get3DDataValue()] = face;
+        face.configure(target,(face.inserts() & (1 << source)) != 0,false,false);
+        var to = face.rule(target);
+        to.pasteRule(side,false,pull,registry);
+        to.pasteRule(side,true,insert,registry);
+        storeName(side,target,channelName(side,source));
+        channelsChanged(side);
+        return true;
+    }
+
     public void configureChannel(Direction side, int index, boolean insert, boolean enabled, boolean delete) {
         if (index < 0 || index >= ChannelFace.LIMIT || kind().isRedstone() || owner != null) return;
         ChannelFace face = channels(side);
