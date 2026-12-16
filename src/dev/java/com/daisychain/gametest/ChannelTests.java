@@ -37,6 +37,26 @@ public final class ChannelTests {
     }
 
     @GameTest(template="empty")
+    public static void channelSteppedOutline(GameTestHelper h) {
+        var pipe = line(h);
+        var level = h.getLevel();
+        var pos = pipe.getBlockPos();
+        java.util.function.BooleanSupplier stepped = () -> BasePipeBlock
+                .outlineFor(level,pos,level.getBlockState(pos),false).toAabbs().stream()
+                .anyMatch(box -> box.contains(2.25/16,11.5/16,0.5));
+        h.assertFalse(stepped.getAsBoolean(),"Ordinary extract has a second collar");
+        pipe.configureChannel(WEST,1,true,true,false);
+        h.assertTrue(stepped.getAsBoolean(),"Mixed face missing stepped collar");
+        pipe.channels(WEST).togglePause();
+        var registry = level.registryAccess();
+        pipe.loadWithComponents(pipe.saveWithoutMetadata(registry),registry);
+        h.assertTrue(stepped.getAsBoolean(),"Paused Mixed lost collar on reload");
+        pipe.configureChannel(WEST,1,true,false,false);
+        h.assertFalse(stepped.getAsBoolean(),"Disabled insert left a Mixed collar");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
     public static void channelCopyStartsOff(GameTestHelper h) {
         var pipe = line(h);
         var registry = h.getLevel().registryAccess();

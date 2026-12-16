@@ -1471,11 +1471,20 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         boolean wrench = holdingWrench && player.isSecondaryUseActive()
                 && !(clientGhostsHidden && player.level().isClientSide());
         if (wrench) {
-            return cachedShape(connectionMask(state), pullMask(state), GHOST_ALL);
+            int pulls = pullMask(state);
+            int mixed = mixedSides(level, pos, state, pulls);
+            if (mixed == 0) return cachedShape(connectionMask(state), pulls, GHOST_ALL);
+            // Real arms retain their selection profile. Only missing arms get a wrench target.
+            int arms = connectionMask(state);
+            VoxelShape shape = outline(arms, pulls, insertMask(level, pos, state), 0, mixed);
+            for (int i = 0; i < 6; i++) {
+                if ((arms & (1 << i)) == 0) shape = Shapes.or(shape, ARMS[i]);
+            }
+            return shape;
         }
         // Step 146: the outline follows the drawn pipe, notches
         // included. What things bump into (getCollisionShape) stays the plain boxes.
-        return outline(connectionMask(state), pullMask(state), insertMask(level, pos, state), capMask(level, pos, state));
+        return outlineFor(level, pos, state, true);
     }
 
     /**
@@ -1767,8 +1776,14 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (!(state.getBlock() instanceof BasePipeBlock)) {
             return Shapes.block();
         }
-        return outline(connectionMask(state), pullMask(state), insertMask(level, pos, state),
-                caps ? capMask(level, pos, state) : 0);
+        int pulls = pullMask(state);
+        return outline(connectionMask(state), pulls, insertMask(level, pos, state),
+                caps ? capMask(level, pos, state) : 0, mixedSides(level, pos, state, pulls));
+    }
+
+    private static int mixedSides(BlockGetter level, BlockPos pos, BlockState state, int pulls) {
+        PipeDataBlockEntity data = pulls == 0 ? null : getData(level, pos, state);
+        return data == null ? 0 : data.mixedMask() & pulls;
     }
 
     /**
@@ -1815,7 +1830,15 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         return state.getBlock() instanceof BasePipeBlock ? coreOutline(connectionMask(state)) : CORE;
     }
 
-    private static VoxelShape outline(int arms, int pulls, int inserts, int caps) {
+    // Only allocate Mixed combinations actually selected. Keep the ordinary shape cache unchanged.
+    private static final java.util.concurrent.ConcurrentMap<Integer, VoxelShape> MIXED_OUTLINES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static VoxelShape outline(int arms, int pulls, int inserts, int caps, int mixed) {
+        if (mixed != 0) {
+            int key = arms | pulls << 6 | inserts << 12 | caps << 18 | mixed << 24;
+            return MIXED_OUTLINES.computeIfAbsent(key, ignored -> buildOutline(arms, pulls, inserts, caps, mixed));
+        }
         int index = arms | pulls << 6;
         VoxelShape[] row = OUTLINE_CACHE[index];
         if (row == null) {
@@ -1825,7 +1848,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         int inner = inserts | caps << 6;
         VoxelShape shape = row[inner];
         if (shape == null) {
-            shape = buildOutline(arms, pulls, inserts, caps);
+            shape = buildOutline(arms, pulls, inserts, caps, 0);
             row[inner] = shape;
         }
         return shape;
@@ -1838,7 +1861,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
      * = 8x8 plate 0..1.5, ring set in 0.5 px 1.5..2.5, solid block 2.5..5; insert (P3) = solid cap 0..1.5, ring
      * set in 0.5 px 1.5..2.5, solid block 2.5..5 (step 157). Hard-coded to this look.
      */
-    private static VoxelShape buildOutline(int arms, int pulls, int inserts, int caps) {
+    private static VoxelShape buildOutline(int arms, int pulls, int inserts, int caps, int mixed) {
         int blockSides = pulls | inserts;
         int endSide = -1;
         for (int side = 0; side < 6; side++) {
@@ -1857,7 +1880,13 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             if ((arms & bit) == 0) {
                 continue;
             }
-            if ((pulls & bit) != 0) {
+            if ((mixed & bit) != 0) {
+                for (MixedCollar part : MixedCollar.PROFILE) {
+                    double half = part.width() / 2;
+                    shape = Shapes.or(shape, sideBox(side, 8 - half, 8 + half, part.start(), part.end()));
+                }
+                shape = Shapes.or(shape, sideBox(side, 5, 11, MixedCollar.NECK.end(), 5));
+            } else if ((pulls & bit) != 0) {
                 shape = Shapes.or(shape, sideBox(side, 4, 12, 0, 1.5), sideBox(side, 5.5, 10.5, 1.5, 2.5),
                         sideBox(side, 5, 11, 2.5, 5));
             } else if ((inserts & bit) != 0) {
@@ -1910,7 +1939,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
      * 8x8 cap. Step 146: everything else the model draws stays inside the tube, so this covers it too: a dead
      * end (its end block is tube-wide), inserts (whether a side is an insert isn't in the block state; the P3 insert's
      * groove is set in, not out), the *_END / *_LONE pieces (they fill the core) and a lone pipe (the 6 px cube).
-     * The model build checks that no piece ever sticks out of tube + cap.
+     * Mixed uses the same simple entity collision as Extract. Its stepped outline is used for clicks.
      */
     private static VoxelShape buildShape(int arms, int pulls, int ghost) {
         VoxelShape shape = CORE;

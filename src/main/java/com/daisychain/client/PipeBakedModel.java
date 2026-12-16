@@ -79,6 +79,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
     /**
      * Bits 0-5, one per side (Direction.get3DDataValue): a connected side that touches a block, not a pipe.
+     * Step 233: bits 12-17 carry Mixed faces on both ordinary and wrench render paths.
      * Step 128: bits 6-11: a link arm whose neighbor pipe is covered, so its end gets a cap.
      */
     static final ModelProperty<Integer> INSERT_SIDES = new ModelProperty<>();
@@ -162,9 +163,9 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
     private final BakedModel[][] cores;
     /** Arms [LINK / INSERT / PULL][side]. */
     private final BakedModel[][] pieces;
-    /** Quads by (state id << 12 | capped sides << 6 | insert sides, top bit = glow): 7 lists, one per face direction, then the unculled ones. */
+    /** Quads by (state id << 18 | mixed << 12 | capped sides << 6 | insert sides, top bit = glow): 7 lists, one per face direction, then the unculled ones. */
     private final ConcurrentHashMap<Long, List<BakedQuad>[]> cache = new ConcurrentHashMap<>();
-    /** Step 129: see-through pipe quads by (state id << 20 | light floor << 12 | insert sides, top bit = glow). */
+    /** Step 129: see-through pipe quads by (state id << 26 | mixed << 20 | light floor << 12 | continuing << 6 | insert sides, top bit = glow). */
     private final ConcurrentHashMap<Long, List<BakedQuad>[]> seeThroughCache = new ConcurrentHashMap<>();
     /** Step 129: WrenchSeeThrough.generation() when seeThroughCache was last cleared. */
     private volatile int seeThroughGeneration;
@@ -210,6 +211,8 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
         // removes the block entity (HAS_DATA false) and NeoForge never clears the model data it stored for this spot,
         // so without this check the old cover stayed drawn until the chunk reloaded.
         BlockState cover = state.getValue(BasePipeBlock.HAS_DATA) ? modelData.get(PipeDataBlockEntity.COVER_MODEL) : null;
+        Integer mask = state.getValue(BasePipeBlock.HAS_DATA) ? modelData.get(PipeDataBlockEntity.MIXED_MODEL) : null;
+        int mixedBits = mask == null ? 0 : (mask & 63) << 12;
         if (cover != null) {
             ModelData.Builder builder = ModelData.builder().with(PipeDataBlockEntity.COVER_MODEL, cover);
             int same = sameCoverSides(level, pos, cover);
@@ -227,7 +230,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
             if (WrenchSeeThrough.drawSeeThrough(pos)) {
                 // Step 129: wrench in hand, so the pipe is drawn too (no end caps: covered neighbors show their pipe).
                 int light = state.getValue(BasePipeBlock.COVER) == CoverShape.SOLID ? lightFloor(level, pos) : 0;
-                builder.with(INSERT_SIDES, sideBits(level, pos, state, false))
+                builder.with(INSERT_SIDES, sideBits(level, pos, state, false) | mixedBits)
                         .with(SEE_THROUGH, light | continuingSides(level, pos, state) << 8) // step 207
                         .with(COVER_SEED, state.getSeed(pos));
             }
@@ -240,7 +243,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
             // with its caps when the wrench goes away.
             bits &= 0b111111;
         }
-        return ModelData.builder().with(INSERT_SIDES, bits).build();
+        return ModelData.builder().with(INSERT_SIDES, bits | mixedBits).build();
     }
 
     /**
@@ -348,13 +351,13 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
             }
         }
         Integer stored = extraData.get(INSERT_SIDES);
-        int sides = stored == null ? 0 : stored & 0xFFF; // insert sides + capped sides (step 128)
+        int sides = stored == null ? 0 : stored & 0x3FFFF;
         // Step 90: the energy glow setting is part of the key (top bit), so switching it builds the glowing or plain quads.
         boolean glow = DaisychainClientConfig.energyGlow();
-        long key = ((long) Block.getId(state) << 12) | sides | (glow ? Long.MIN_VALUE : 0L);
+        long key = ((long) Block.getId(state) << 18) | sides | (glow ? Long.MIN_VALUE : 0L);
         List<BakedQuad>[] lists = cache.get(key);
         if (lists == null) {
-            lists = build(state, sides & 0b111111, sides >>> 6, glow, rand, renderType, false, 0, 0);
+            lists = build(state, sides & 63, sides >>> 6 & 63, sides >>> 12, glow, rand, renderType, false, 0, 0);
             List<BakedQuad>[] earlier = cache.putIfAbsent(key, lists);
             if (earlier != null) {
                 lists = earlier;
@@ -378,11 +381,13 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
         int insert = stored == null ? 0 : stored & 0b111111;
         boolean glow = DaisychainClientConfig.energyGlow();
         int continuing = light >>> 8 & 0b111111; // step 207
-        long key = ((long) Block.getId(state) << 20) | (long) (light & 0xFF) << 12 | (long) continuing << 6 | insert
+        int mixed = stored == null ? 0 : stored >>> 12 & 63;
+        long key = ((long) Block.getId(state) << 26) | (long) mixed << 20
+                | (long) (light & 0xFF) << 12 | (long) continuing << 6 | insert
                 | (glow ? Long.MIN_VALUE : 0L);
         List<BakedQuad>[] lists = seeThroughCache.get(key);
         if (lists == null) {
-            lists = build(state, insert, 0, glow, rand, renderType, true, light & 0xFF, continuing);
+            lists = build(state, insert, 0, mixed, glow, rand, renderType, true, light & 0xFF, continuing);
             List<BakedQuad>[] earlier = seeThroughCache.putIfAbsent(key, lists);
             if (earlier != null) {
                 lists = earlier;
@@ -551,7 +556,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
     }
 
     @SuppressWarnings("unchecked")
-    private List<BakedQuad>[] build(BlockState state, int insert, int capped, boolean glow, RandomSource rand,
+    private List<BakedQuad>[] build(BlockState state, int insert, int capped, int mixed, boolean glow, RandomSource rand,
                                     @Nullable RenderType renderType, boolean seeThrough, int lightFloor,
                                     int continuing) {
         boolean energy = EnergyPipeBlock.tierOf(state.getBlock()) >= 0;
@@ -623,7 +628,13 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
                 if (part == null) {
                     continue; // Step 146: a core face drawn by a *_END / *_LONE piece instead
                 }
-                for (BakedQuad quad : part.getQuads(state, face, rand, ModelData.EMPTY, renderType)) {
+                List<BakedQuad> piece = part.getQuads(state, face, rand, ModelData.EMPTY, renderType);
+                if (side < 6 && (pull & mixed & 1 << side) != 0) {
+                    Direction outward = Direction.from3DDataValue(side);
+                    piece = MixedPipeQuads.step(outward, piece, face == null
+                            ? part.getQuads(state, outward, rand, ModelData.EMPTY, renderType) : List.of());
+                }
+                for (BakedQuad quad : piece) {
                     int tint = quad.getTintIndex();
                     // Step 154: an energy pipe's pull and insert rings (tints 0-11) glow with its line.
                     BakedQuad shown = glow && (tint == PipeColors.BAND_TINT || energy && tint >= 0 && tint <= 11)

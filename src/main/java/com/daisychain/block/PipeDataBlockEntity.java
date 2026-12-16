@@ -1216,11 +1216,28 @@ public final class PipeDataBlockEntity extends BlockEntity {
      */
     public static final ModelProperty<BlockState> COVER_MODEL = new ModelProperty<>();
 
+    public static final ModelProperty<Integer> MIXED_MODEL = new ModelProperty<>();
+
+    public int mixedMask() {
+        int bits = 0;
+        if (faces != null) {
+            for (int i = 0; i < faces.length; i++) {
+                if (faces[i] != null && faces[i].mixed()) bits |= 1 << i;
+            }
+        }
+        return bits;
+    }
+
     /** Step 126: client main thread. The model draws the cover block instead of the pipe when there is one. */
     @Override
     public ModelData getModelData() {
         BlockState shown = cover;
-        return shown == null ? ModelData.EMPTY : ModelData.builder().with(COVER_MODEL, shown).build();
+        int mixed = mixedMask();
+        if (shown == null && mixed == 0) return ModelData.EMPTY;
+        var builder = ModelData.builder();
+        if (shown != null) builder.with(COVER_MODEL, shown);
+        if (mixed != 0) builder.with(MIXED_MODEL, mixed);
+        return builder.build();
     }
 
     /** Drops the cover as a facade item at the pipe and clears it. Never deletes it (same rules as dropUpgrades). */
@@ -1428,6 +1445,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         boolean hadFilters = loadFilters(tag, "Filters", filters, legacyResource, kind, registries);
         // Disk saves have the filters themselves; client updates only carry the mask.
         filterMask = hadFilters ? computeFilterMask() : (byte) (tag.getByte("FilterMask") & 0b111111);
+        int previousMixed = mixedMask();
         faces = null;
         int expectedFaces = tag.getByte("ChannelMask") & 63;
         if (owner == null && !kind.isRedstone()
@@ -1452,9 +1470,9 @@ public final class PipeDataBlockEntity extends BlockEntity {
         // Step 125: disk saves and client updates both carry the cover when there is one; missing = none.
         BlockState coverBefore = cover;
         cover = tag.contains("Cover", Tag.TAG_COMPOUND) ? readCover(tag.getCompound("Cover"), registries) : null;
-        if (cover != coverBefore && level != null && level.isClientSide()) {
-            requestModelDataUpdate(); // step 126: the model reads the cover from getModelData
-            clientCoverChanges++; // step 129c
+        if (level != null && level.isClientSide() && (cover != coverBefore || mixedMask() != previousMixed)) {
+            requestModelDataUpdate();
+            if (cover != coverBefore) clientCoverChanges++;
         }
     }
 
@@ -1549,14 +1567,16 @@ public final class PipeDataBlockEntity extends BlockEntity {
     /**
      * Client: settings arrived from the server. If an upgrade changed, redraw this block so the
      * ring behind the pull cap shows the new tier color; the same when the cover changed (step 125).
-     * Other setting changes don't redraw anything.
+     * Mixed can change without changing the physical Extract block state.
      */
     @Override
     public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
         int before = packedUpgrades();
+        int mixedBefore = mixedMask();
         BlockState coverBefore = cover;
         super.onDataPacket(net, packet, registries);
-        if (level != null && level.isClientSide() && (packedUpgrades() != before || cover != coverBefore)) {
+        if (level != null && level.isClientSide() && (packedUpgrades() != before || cover != coverBefore
+                || mixedBefore != mixedMask())) {
             BlockState state = getBlockState();
             level.sendBlockUpdated(worldPosition, state, state, Block.UPDATE_IMMEDIATE);
         }
