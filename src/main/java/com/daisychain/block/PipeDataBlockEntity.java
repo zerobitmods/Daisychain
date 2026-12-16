@@ -161,6 +161,10 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (face == null && (delete || index == 0)) return;
         if (faces == null) faces = new ChannelFace[6];
         if (face == null) faces[side.get3DDataValue()] = face = new ChannelFace(this,side);
+        if (index == 0 && delete && level != null) {
+            pasteRule(side,false,new CompoundTag(),level.registryAccess());
+            pasteRule(side,true,new CompoundTag(),level.registryAccess());
+        }
         face.configure(index,insert,enabled,delete);
         channelsChanged(side);
     }
@@ -168,12 +172,13 @@ public final class PipeDataBlockEntity extends BlockEntity {
     void channelsChanged(Direction side) {
         ChannelFace face = channels(side);
         boolean pull = (face.present() & ~face.inserts()) != 0;
-        if (face.present() == 1 && face.enabled() == 1 && !face.paused()) {
+        boolean removed = face.present() == 0;
+        if (removed || (face.present() == 1 && face.enabled() == 1 && !face.paused())) {
             faces[side.get3DDataValue()] = null;
             if (java.util.Arrays.equals(faces,new ChannelFace[6])) faces = null;
         }
         int bit = 1 << side.get3DDataValue();
-        setMasks(pull ? extractMask | bit : extractMask & ~bit,disconnectMask);
+        setMasks(pull ? extractMask | bit : extractMask & ~bit,removed ? disconnectMask | bit : disconnectMask);
         if (level instanceof ServerLevel server) {
             BasePipeBlock.refreshArms(server,worldPosition);
             channelsEdited();
@@ -906,11 +911,12 @@ public final class PipeDataBlockEntity extends BlockEntity {
             int present = saved.getInt("Present");
             int enabled = saved.getInt("Enabled");
             int inserts = saved.getInt("Insert");
-            if (saved.getInt("Version") != 1 || (present & 1)==0 || (present & ~255)!=0
+            if (saved.getInt("Version") != 1 || present==0 || (present & ~255)!=0
                     || (enabled & ~present)!=0 || (inserts & ~present)!=0
                     || !saved.contains("Insert",Tag.TAG_INT) || !saved.contains("Paused",Tag.TAG_BYTE)
                     || insert != ((present & ~inserts)==0)) return;
             ChannelFace face = new ChannelFace(this,side);
+            if ((present & 1) == 0) face.configure(0,false,false,true);
             // Validate detached copies before changing either direction on the real face.
             for (int index=0; index<ChannelFace.LIMIT; index++) {
                 int bit = 1 << index;

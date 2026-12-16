@@ -262,4 +262,22 @@ public final class ChannelTests {
         h.assertTrue(!pipe.hasChannels() && pipe.filterEntry(WEST,0,false,0).is(Items.COAL),"Lost channel one");
         h.succeed();
     }
+
+    @GameTest(template="empty")
+    public static void channelDeleteFirstKeepsNumbers(GameTestHelper h) {
+        var pipe = line(h);
+        var registry = h.getLevel().registryAccess();
+        pipe.setFilterEntry(WEST,0,new ItemStack(Items.COAL),false,0);
+        pipe.configureChannel(WEST,5,false,true,false);
+        pipe.configureChannel(WEST,0,false,false,true);
+        pipe.loadWithComponents(pipe.saveWithoutMetadata(registry),registry);
+        var face = pipe.channels(WEST);
+        h.assertTrue(face != null && face.present()==32 && face.enabled()==32,"Deleted 1 reappeared");
+        h.assertFalse(pipe.hasFilterEntries(WEST,false,0),"Deleted filter remained");
+        pipe.pasteSide(EAST,false,pipe.copySide(WEST,false,registry),registry);
+        h.assertTrue(pipe.channels(EAST).present()==32,"Paste renumbered 6");
+        pipe.configureChannel(WEST,5,false,false,true);
+        h.assertTrue(pipe.channels(WEST)==null && pipe.isDisconnected(WEST),"Last deletion must switch off");
+        h.succeed();
+    }
 }

@@ -454,15 +454,23 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** Screen x of the drawer panel's left edge. */
     private int preview = -1;
+    private int shownChannels;
+
+    private int channelState() {
+        var pipe = root();
+        var face = pipe == null ? null : pipe.channels(side);
+        return face == null ? 0 : face.present() | face.inserts()<<8 | face.enabled()<<16 | (face.paused() ? 1<<24 : 0);
+    }
     private boolean confirmDelete;
 
     private void channelHeader(int x, int y) {
         var pipe = root();
         var face = pipe == null ? null : pipe.channels(side);
+        shownChannels = channelState();
         int selected = menu.channel();
         for (int i=0; i<8; i++) {
             int n = i;
-            boolean present = i == 0 || (face != null && face.rule(i) != null);
+            boolean present = face == null ? i == 0 : face.rule(i) != null;
             boolean input = face == null ? insert : (face.inserts() & (1<<i)) != 0;
             boolean enabled = face == null || (face.enabled() & (1<<i)) != 0;
             Component label = DaisyGui.styled(Integer.toString(i+1));
@@ -489,8 +497,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             channelKey(x+7,y+40,42,"Pull",false,!insert,insert ? PullSideMenu.MODE : -2);
             channelKey(x+51,y+40,47,"Insert",true,insert,insert ? -2 : PullSideMenu.MODE);
             channelKey(x+101,y+40,42,enabled ? "On" : "Off",insert,enabled,PullSideMenu.TOGGLE);
-            if (face.paused()) channelKey(x+87,y+5,56,"Resume",false,false,PullSideMenu.RESUME);
-            else if (selected != 0) channelKey(x+87,y+5,56,confirmDelete ? "Confirm" : "Delete",
+            if (face.paused()) channelKey(x+36,y+5,50,"Resume",false,false,PullSideMenu.RESUME);
+            channelKey(x+87,y+5,56,confirmDelete ? "Confirm" : "Delete",
                     false,confirmDelete,confirmDelete ? PullSideMenu.DELETE : -3);
         } else {
             addRenderableWidget(DaisyKey.text(x+7,y+40,136,13,() -> DaisyGui.styled("Choose 2–8 to add"),
@@ -1159,6 +1167,12 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     @Override
     protected void containerTick() {
         super.containerTick();
+        if (advanced && openEntry < 0 && shownChannels != channelState()) {
+            preview = -1;
+            confirmDelete = false;
+            rebuildWidgets();
+            return;
+        }
         if (menu.resource() != shownResource) {
             // The server switched the shown resource (a tab click): rebuild buttons, units and help texts for it. The
             // open entry belonged to the other resource's filter, so it closes.
@@ -1638,7 +1652,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         int y = panelY + 56;
         var data = root();
         var face = data == null ? null : data.channels(side);
-        String name = preview >= 0 ? "Add " + (preview+1) + "?" : "Channel " + (menu.channel()+1);
+        String name = preview >= 0 ? "Add " + (preview+1) + "?" : (face != null && face.paused() ? "#" : "Channel ") + (menu.channel()+1);
         DaisyGui.text(graphics,font,DaisyGui.styled(name),x,panelY+9,DaisyGui.TEXT);
         for (int i=0; i<8; i++) {
             if (face == null ? i != 0 : (face.enabled() & (1<<i)) == 0) continue;

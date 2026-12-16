@@ -278,7 +278,8 @@ public final class PullSideMenu extends AbstractContainerMenu {
 
     /** Server: opens the Pull side screen (insert = false) or the Insert side screen (insert = true) for one side. */
     public static void open(ServerPlayer player, PipeDataBlockEntity data, BlockPos pos, Direction side, boolean insert) {
-        openRule(player,data,pos,side,insert,0,data.kind().firstResource());
+        var face = data.channels(side);
+        openRule(player,data,pos,side,insert,face == null ? 0 : face.first(),data.kind().firstResource());
     }
 
     private static void openRule(ServerPlayer player, PipeDataBlockEntity data, BlockPos pos, Direction side,
@@ -646,7 +647,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
             int target = channel;
             if (id < TOGGLE) {
                 target = (id-SELECT)%8;
-                boolean exists = target == 0 || (face != null && face.rule(target) != null);
+                boolean exists = face == null ? target == 0 : face.rule(target) != null;
                 if (id < ADD_PULL) {
                     if (!exists) return false;
                 } else {
@@ -654,7 +655,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     data.configureChannel(side,target,id>=ADD_INSERT,false,false);
                 }
             } else {
-                if (face == null || (id == DELETE && channel == 0)) return false;
+                if (face == null) return false;
                 if (id == RESUME) {
                     if (!face.paused()) return false;
                     face.togglePause();
@@ -662,7 +663,13 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     boolean on = (face.enabled() & (1<<channel)) != 0;
                     data.configureChannel(side,channel,id == MODE ? !insert : insert,
                             id == MODE ? false : id == TOGGLE ? !on : on,id == DELETE);
-                    if (id == DELETE) target = 0;
+                    if (id == DELETE) {
+                        if (data.isDisconnected(side)) {
+                            server.closeContainer();
+                            return true;
+                        }
+                        target = data.channels(side) == null ? 0 : data.channels(side).first();
+                    }
                 }
             }
             openRule(server,data,pos,side,(data.extractMask() & (1 << side.get3DDataValue())) == 0,target,resource);

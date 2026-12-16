@@ -20,7 +20,8 @@ public final class ChannelFace {
         inserts = (owner.extractMask() & (1 << side.get3DDataValue())) == 0 ? 1 : 0;
     }
 
-    public PipeDataBlockEntity rule(int index) { return rules[index]; }
+    public PipeDataBlockEntity rule(int index) { return (present & (1<<index)) == 0 ? null : rules[index]; }
+    public int first() { return Integer.numberOfTrailingZeros(present); }
     public int present() { return present; }
     public int enabled() { return enabled; }
     public int inserts() { return inserts; }
@@ -43,8 +44,7 @@ public final class ChannelFace {
     void configure(int index, boolean insert, boolean on, boolean delete) {
         int bit = 1 << index;
         if (delete) {
-            if (index == 0) return; // anchor for returning to the ordinary wrench cycle
-            rules[index] = null;
+            if (index != 0) rules[index] = null;
             present &= ~bit;
             inserts &= ~bit;
             enabled &= ~bit;
@@ -73,7 +73,7 @@ public final class ChannelFace {
         out.putInt("Insert",inserts);
         out.putBoolean("Paused",paused);
         for (int i=0; i<LIMIT; i++) {
-            if (rules[i] == null) continue;
+            if (rule(i) == null) continue;
             CompoundTag rule = new CompoundTag();
             if (i != 0) rules[i].writeRule(rule,registry,client);
             if (!client) rule.putInt("FiltersExpected",rules[i].expectedFilters(side));
@@ -86,7 +86,8 @@ public final class ChannelFace {
                             HolderLookup.Provider registry, boolean client) {
         ChannelFace face = new ChannelFace(owner,side);
         face.paused = tag.getBoolean("Paused");
-        face.present = (tag.getInt("Present") & 255) | 1;
+        face.present = tag.getInt("Present") & 255;
+        if (face.present == 0) face.present = 1;
         face.enabled = tag.getInt("Enabled") & face.present;
         face.inserts = tag.getInt("Insert") & face.present;
         boolean valid = tag.getInt("Version")==1 && tag.contains("Paused",Tag.TAG_BYTE)
