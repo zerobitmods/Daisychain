@@ -138,6 +138,86 @@ public final class PipeDataBlockEntity extends BlockEntity {
     @Nullable
     private BlockState cover;
 
+    private ChannelFace[] faces;
+    // Extra rule settings are detached. They never tick, own upgrades or register in the world.
+    private PipeDataBlockEntity owner;
+
+    PipeDataBlockEntity newRule() {
+        PipeDataBlockEntity rule = new PipeDataBlockEntity(worldPosition,getBlockState());
+        rule.owner = this;
+        return rule;
+    }
+
+    public boolean hasChannels() { return faces != null; }
+
+    @Nullable
+    public ChannelFace channels(Direction side) {
+        return faces == null ? null : faces[side.get3DDataValue()];
+    }
+
+    public void configureChannel(Direction side, int index, boolean insert, boolean enabled, boolean delete) {
+        if (index < 0 || index >= ChannelFace.LIMIT || kind().isRedstone() || owner != null) return;
+        ChannelFace face = channels(side);
+        if (face == null && (delete || index == 0)) return;
+        if (faces == null) faces = new ChannelFace[6];
+        if (face == null) faces[side.get3DDataValue()] = face = new ChannelFace(this,side);
+        face.configure(index,insert,enabled,delete);
+        channelsChanged(side);
+    }
+
+    void channelsChanged(Direction side) {
+        ChannelFace face = channels(side);
+        boolean pull = (face.present() & ~face.inserts()) != 0;
+        if (face.present() == 1 && face.enabled() == 1 && !face.paused()) {
+            faces[side.get3DDataValue()] = null;
+            if (java.util.Arrays.equals(faces,new ChannelFace[6])) faces = null;
+        }
+        int bit = 1 << side.get3DDataValue();
+        setMasks(pull ? extractMask | bit : extractMask & ~bit,disconnectMask);
+        if (level instanceof ServerLevel server) {
+            BasePipeBlock.refreshArms(server,worldPosition);
+            channelsEdited();
+        }
+    }
+
+    private void channelsEdited() {
+        setChanged();
+        if (level instanceof ServerLevel server) {
+            NetworkManager.get(server).onPipeChanged(worldPosition);
+            server.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),Block.UPDATE_CLIENTS);
+        }
+    }
+
+    int expectedFilters(Direction side) {
+        int mask = 0;
+        for (int r=0; r<PipeKind.RESOURCE_COUNT; r++) {
+            if (hasFilterEntries(side,false,r)) mask |= 1 << r;
+            if (hasFilterEntries(side,true,r)) mask |= 16 << r;
+        }
+        return mask;
+    }
+
+    void writeRule(CompoundTag tag, HolderLookup.Provider registry, boolean client) {
+        saveSettings(tag);
+        if (!client) {
+            saveFilters(tag,"Filters",filters,registry);
+            saveFilters(tag,"InsertFilters",insertFilters,registry);
+        }
+    }
+
+    void readRule(CompoundTag tag, HolderLookup.Provider registry) {
+        loadAdditional(tag,registry);
+    }
+
+    private void saveChannels(CompoundTag tag, HolderLookup.Provider registry, boolean client) {
+        if (faces == null) return;
+        CompoundTag saved = new CompoundTag();
+        for (ChannelFace face : faces) {
+            if (face != null) saved.put(face.side.getName(),face.save(registry,client));
+        }
+        tag.put(client ? "ChannelView" : "Channels",saved);
+    }
+
     public PipeDataBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.PIPE_DATA.get(), pos, state);
     }
@@ -457,6 +537,10 @@ public final class PipeDataBlockEntity extends BlockEntity {
                 return;
             }
         }
+        if (owner != null) {
+            owner.channelsEdited();
+            return;
+        }
         setChanged();
         if (level instanceof ServerLevel serverLevel) {
             BlockState state = getBlockState();
@@ -513,7 +597,8 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * ghosts only in fluid filters, chemical ghosts only in chemical filters (step 178); energy has no filter.
      */
     public void setFilterEntry(Direction side, int slot, ItemStack stack, boolean insert, int resource) {
-        if (slot < 0 || slot >= ItemFilter.SIZE || level == null || !carries(resource)) {
+        Level world = owner == null ? level : owner.level;
+        if (slot < 0 || slot >= ItemFilter.SIZE || world == null || !carries(resource)) {
             return;
         }
         PipeKind units = PipeKind.ofResource(resource);
@@ -528,7 +613,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
             }
             array[i] = new ItemFilter();
         }
-        if (array[i].set(slot, stack, level.registryAccess())) {
+        if (array[i].set(slot, stack, world.registryAccess())) {
             onFilterChanged(insert);
         }
     }
@@ -641,6 +726,12 @@ public final class PipeDataBlockEntity extends BlockEntity {
     }
 
     private void onFilterChanged(boolean insert) {
+        if (owner != null) {
+            filterMask = computeFilterMask();
+            owner.channelsEdited();
+            return;
+        }
+        if (faces != null) channelsEdited();
         if (insert) {
             setChanged();
             if (level instanceof ServerLevel serverLevel) {
@@ -857,7 +948,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
     // ---------------------------------------------------------------- upgrades
 
     public int upgradeLevel(Direction side) {
-        return upgrades[side.get3DDataValue()];
+        return owner == null ? upgrades[side.get3DDataValue()] : owner.upgradeLevel(side);
     }
 
     public boolean hasUpgrades() {
@@ -1036,6 +1127,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         saveFilters(tag, "Filters", filters, registries);
         saveFilters(tag, "InsertFilters", insertFilters, registries);
         tag.putByte("PullFromInsert", pullFromInsertMask);
+        saveChannels(tag,registries,false);
     }
 
     private static void saveFilters(CompoundTag tag, String key, ItemFilter[] array, HolderLookup.Provider registries) {
@@ -1164,6 +1256,16 @@ public final class PipeDataBlockEntity extends BlockEntity {
         boolean hadFilters = loadFilters(tag, "Filters", filters, legacyResource, kind, registries);
         // Disk saves have the filters themselves; client updates only carry the mask.
         filterMask = hadFilters ? computeFilterMask() : (byte) (tag.getByte("FilterMask") & 0b111111);
+        faces = null;
+        if (owner == null && !kind.isRedstone() && (tag.contains("Channels") || tag.contains("ChannelView"))) {
+            boolean client = !tag.contains("Channels");
+            CompoundTag saved = tag.getCompound(client ? "ChannelView" : "Channels");
+            faces = new ChannelFace[6];
+            for (Direction side : Direction.values()) {
+                if (saved.contains(side.getName())) faces[side.get3DDataValue()] =
+                        ChannelFace.read(this,side,saved.getCompound(side.getName()),registries,client);
+            }
+        }
         // Step 125: disk saves and client updates both carry the cover when there is one; missing = none.
         BlockState coverBefore = cover;
         cover = tag.contains("Cover", Tag.TAG_COMPOUND) ? readCover(tag.getCompound("Cover"), registries) : null;
@@ -1252,6 +1354,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
         saveSettings(tag);
+        saveChannels(tag,registries,true);
         return tag;
     }
 

@@ -263,7 +263,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
      */
     private static boolean hasStoredSettings(BlockGetter level, BlockPos pos, BlockState state) {
         PipeDataBlockEntity data = getData(level, pos, state);
-        return data != null && (data.hasUpgrades() || data.hasInsertSettings() || data.hasPullSettings()
+        return data != null && (data.hasChannels() || data.hasUpgrades() || data.hasInsertSettings() || data.hasPullSettings()
                 || data.hasCover() || data.outputMask() != 0); // step 163: wrenched redstone outputs
     }
 
@@ -708,6 +708,13 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         boolean neighborIsPipe = linksWith(neighborState);
         boolean neighborIsInventory = !neighborIsPipe && connectsToBlock(level, neighborPos, neighborState, side);
 
+        PipeDataBlockEntity data = getData(level,pos,state);
+        if (neighborIsInventory && data != null && data.channels(side) != null) {
+            data.channels(side).togglePause();
+            player.displayClientMessage(Component.literal(data.channels(side) == null || !data.channels(side).paused()
+                    ? "Channels resumed" : "Channels paused"),true);
+            return;
+        }
         int bit = 1 << side.get3DDataValue();
         int current = (disconnectMask(level, pos, state) & bit) != 0 ? MODE_DISCONNECTED
                 : (extractMask(level, pos, state) & bit) != 0 ? MODE_PULL
@@ -752,6 +759,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
 
     private void setSideModeInner(ServerLevel level, BlockPos pos, BlockState state, Direction side, @Nullable Player player, int target,
                              boolean announce) {
+        PipeDataBlockEntity settings = getData(level,pos,state);
+        if (settings != null && settings.channels(side) != null && level.isLoaded(pos.relative(side))
+                && !linksWith(level.getBlockState(pos.relative(side)))) return;
         BlockPos neighborPos = pos.relative(side);
         if (!level.isLoaded(neighborPos)) {
             return;
