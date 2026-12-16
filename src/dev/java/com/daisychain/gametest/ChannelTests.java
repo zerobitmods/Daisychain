@@ -11,7 +11,6 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -278,6 +277,20 @@ public final class ChannelTests {
         h.assertTrue(pipe.channels(EAST).present()==32,"Paste renumbered 6");
         pipe.configureChannel(WEST,5,false,false,true);
         h.assertTrue(pipe.channels(WEST)==null && pipe.isDisconnected(WEST),"Last deletion must switch off");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
+    public static void channelMissingFaceData(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.configureChannel(WEST,2,false,false,false);
+        pipe.configureChannel(WEST,0,false,false,false);
+        var registry = h.getLevel().registryAccess();
+        var saved = pipe.saveWithoutMetadata(registry);
+        saved.remove("Channels");
+        pipe.loadWithComponents(saved,registry);
+        var face = pipe.channels(WEST);
+        h.assertTrue(face != null && face.paused() && face.enabled()==0,"Missing face became ordinary");
         h.succeed();
     }
 }

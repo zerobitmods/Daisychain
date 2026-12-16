@@ -217,9 +217,14 @@ public final class PipeDataBlockEntity extends BlockEntity {
     private void saveChannels(CompoundTag tag, HolderLookup.Provider registry, boolean client) {
         if (faces == null) return;
         CompoundTag saved = new CompoundTag();
+        int mask = 0;
         for (ChannelFace face : faces) {
-            if (face != null) saved.put(face.side.getName(),face.save(registry,client));
+            if (face == null) continue;
+            mask |= 1 << face.side.get3DDataValue();
+            saved.put(face.side.getName(),face.save(registry,client));
         }
+        // Stored separately so loss of the whole rule list cannot turn a disabled face into a default pull.
+        if (!client) tag.putByte("ChannelMask",(byte) mask);
         tag.put(client ? "ChannelView" : "Channels",saved);
     }
 
@@ -1323,13 +1328,17 @@ public final class PipeDataBlockEntity extends BlockEntity {
         // Disk saves have the filters themselves; client updates only carry the mask.
         filterMask = hadFilters ? computeFilterMask() : (byte) (tag.getByte("FilterMask") & 0b111111);
         faces = null;
-        if (owner == null && !kind.isRedstone() && (tag.contains("Channels") || tag.contains("ChannelView"))) {
-            boolean client = !tag.contains("Channels");
+        int expectedFaces = tag.getByte("ChannelMask") & 63;
+        if (owner == null && !kind.isRedstone()
+                && (expectedFaces != 0 || tag.contains("Channels") || tag.contains("ChannelView"))) {
+            boolean client = expectedFaces == 0 && !tag.contains("Channels");
             CompoundTag saved = tag.getCompound(client ? "ChannelView" : "Channels");
             faces = new ChannelFace[6];
             for (Direction side : Direction.values()) {
-                if (saved.contains(side.getName())) faces[side.get3DDataValue()] =
-                        ChannelFace.read(this,side,saved.getCompound(side.getName()),registries,client);
+                int index = side.get3DDataValue();
+                if (saved.contains(side.getName()) || (expectedFaces & (1 << index)) != 0) {
+                    faces[index] = ChannelFace.read(this,side,saved.getCompound(side.getName()),registries,client);
+                }
             }
         }
         // Step 125: disk saves and client updates both carry the cover when there is one; missing = none.

@@ -92,7 +92,8 @@ public final class ChannelFace {
         face.inserts = tag.getInt("Insert") & face.present;
         boolean valid = tag.getInt("Version")==1 && tag.contains("Paused",Tag.TAG_BYTE)
                 && tag.contains("Insert",Tag.TAG_INT) && tag.contains("Enabled",Tag.TAG_INT)
-                && face.present == tag.getInt("Present");
+                && face.present == tag.getInt("Present") && face.enabled == tag.getInt("Enabled")
+                && face.inserts == tag.getInt("Insert");
         for (int i=0; i<LIMIT; i++) {
             if ((face.present & (1 << i)) == 0) continue;
             CompoundTag rule = tag.getCompound(Integer.toString(i));
