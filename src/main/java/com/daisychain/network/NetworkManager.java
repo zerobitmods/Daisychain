@@ -1304,6 +1304,8 @@ public final class NetworkManager {
             }
             int left = UpgradeSpeeds.amount(PipeKind.ofResource(r),tier);
             int first = schedule.cursor[r];
+            boolean empty = false;
+            int callsLeft = maxCalls;
             int sent = 0;
             boolean saw = false;
             for (int n=0; n<ChannelFace.LIMIT && left>0; n++) {
@@ -1320,6 +1322,11 @@ public final class NetworkManager {
                     if (!e.poweredKnown) next = Math.min(next,now+20);
                     continue;
                 }
+                if (callsLeft <= 0) {
+                    schedule.cursor[r] = i;
+                    next = Math.min(next,now+1);
+                    break;
+                }
                 if (outOfBudget || budgetSpent()) {
                     outOfBudget = true;
                     schedule.cursor[r] = i;
@@ -1327,6 +1334,7 @@ public final class NetworkManager {
                     return now+1;
                 }
                 schedule.pending[k] = false;
+                e.emptyItemScan = false;
                 e.sawItems = false;
                 e.calls = 0;
                 e.select(i);
@@ -1335,7 +1343,8 @@ public final class NetworkManager {
                 e.slotCursor[side] = schedule.slots[i];
                 int moved;
                 try {
-                    moved = transfer(e,direction,r,tier,rule,maxSlots,maxCalls);
+                    moved = empty ? 0 : transfer(e,direction,r,tier,rule,maxSlots,callsLeft);
+                    empty |= r == PipeKind.ITEMS && e.emptyItemScan;
                 } finally {
                     schedule.scans[i] = e.itemScans[side];
                     schedule.slots[i] = e.slotCursor[side];
@@ -1343,6 +1352,7 @@ public final class NetworkManager {
                     e.remaining = Integer.MAX_VALUE;
                     e.select(0);
                 }
+                callsLeft -= Math.max(1,e.calls);
                 tickCalls += Math.max(1,e.calls);
                 saw |= e.sawItems;
                 int delay = resourceInterval(rule,direction,r,tier);

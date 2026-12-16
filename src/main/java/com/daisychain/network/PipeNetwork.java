@@ -435,7 +435,8 @@ public final class PipeNetwork {
          * insert starts there. Only a hint: every slot is still asked (wrapping round) before the destination counts
          * as full. Shared by all pull sides sending here; starts at 0 when the network is built.
          */
-        int itemSlotHint;
+        int slotHint() { return caps.itemSlotHint; }
+        void rememberSlot(int slot) { caps.itemSlotHint = slot; }
         /** Step 184: game time until which chemical transfers skip this destination (its handler threw). */
         long chemicalFailedUntil;
         /** Step 185: the same for items, fluids and energy (HandlerFailures): the handler getters answer null till then. */
@@ -729,6 +730,8 @@ public final class PipeNetwork {
      * block themselves (NeoForge invalidates them when it changes or its chunk unloads/loads), so reusing them is safe.
      */
     static final class TargetCaps {
+        // Every number on a physical destination sees the same slots.
+        int itemSlotHint;
         @Nullable
         BlockCapabilityCache<IItemHandler, Direction> item;
         @Nullable

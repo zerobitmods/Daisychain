@@ -200,6 +200,7 @@ final class Extractor {
     private ArrayList<PipeNetwork.Endpoint>[] numbered;
     ChannelSchedule[] schedules;
     int remaining = Integer.MAX_VALUE;
+    boolean emptyItemScan;
 
     ChannelSchedule schedule(int side) {
         if (schedules == null) schedules = new ChannelSchedule[6];

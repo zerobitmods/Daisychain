@@ -37,32 +37,6 @@ public final class ChannelTests {
         return (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(new BlockPos(x,1,2)));
     }
 
-    @GameTest(template = "empty", batch = "channels_measure", timeoutTicks = 160)
-    public static void channelBenchmark(GameTestHelper h) {
-        int n = Integer.parseInt(System.getenv().getOrDefault("DAISY_BENCH", "0"));
-        if (n == 0) { h.succeed(); return; }
-        var pipe = line(h);
-        var source = barrel(h,1);
-        var sink = barrel(h,3);
-        for (int i=0;i<27;i++) source.setItem(i,new ItemStack(Items.STONE,64));
-        pipe.setUpgradeLevel(WEST, 2);
-        for (int i=1;i<n;i++) {
-            pipe.configureChannel(WEST,i,false,true,false);
-            pipe.configureChannel(EAST,i,true,true,false);
-        }
-        var manager = NetworkManager.get(h.getLevel());
-        for (int t=60;t<=120;t+=20) {
-            int tick = t;
-            h.runAfterDelay(t, () -> {
-                System.out.println("CHANNELBENCH n="+n+" tick="+tick+" ns/tick="+manager.lastSecondAverageNanos()
-                        +" calls/20t="+manager.lastSecondCalls()+" hits="+manager.lastSecondBudgetHits()
-                        +" arrived="+sink.countItem(Items.STONE));
-                h.assertTrue(source.countItem(Items.STONE)+sink.countItem(Items.STONE)==1728,"Conservation");
-                if (tick==120) h.succeed();
-            });
-        }
-    }
-
     @GameTest(template="empty")
     public static void channelsSurviveLoad(GameTestHelper h) {
         var data = line(h);
@@ -229,5 +203,63 @@ public final class ChannelTests {
                     && !pipe.channels(EAST).active(h.getLevel().getGameTime()),"Overlap bounced");
             h.succeed();
         });
+    }
+
+    @GameTest(template="empty",timeoutTicks=100)
+    public static void channelFluid(GameTestHelper h) {
+        BlockPos p = new BlockPos(2,1,2);
+        var water = new net.neoforged.neoforge.fluids.FluidStack(net.minecraft.world.level.material.Fluids.WATER,8000);
+        var from = new FluidTestHandlers.GiveOnly(water);
+        var to = new net.neoforged.neoforge.fluids.capability.templates.FluidTank(8000);
+        FluidTestHandlers.put(h.absolutePos(p.west()),from);
+        FluidTestHandlers.put(h.absolutePos(p.east()),to);
+        h.setBlock(p.west(),Blocks.OAK_SIGN.defaultBlockState());
+        h.setBlock(p.east(),Blocks.OAK_SIGN.defaultBlockState());
+        h.setBlock(p,ModBlocks.FLUID_PIPE.get().defaultBlockState());
+        BasePipeBlock.refreshArms(h.getLevel(),h.absolutePos(p));
+        BasePipeBlock.setPullSidesForTest(h.getLevel(),h.absolutePos(p),16);
+        var pipe = settings(h,p);
+        pipe.configureChannel(WEST,2,false,true,false);
+        pipe.configureChannel(EAST,2,true,true,false);
+        pipe.configureChannel(EAST,0,true,false,false);
+        h.runAfterDelay(60,()->{
+            FluidTestHandlers.remove(h.absolutePos(p.west()));
+            FluidTestHandlers.remove(h.absolutePos(p.east()));
+            h.assertTrue(to.getFluidAmount()>0 && to.getFluidAmount()+from.getFluidAmount()==8000,"Fluid loss");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="empty",timeoutTicks=120)
+    public static void channelChemical(GameTestHelper h) {
+        if (!com.daisychain.compat.Chemicals.mekanismLoaded()) { h.succeed(); return; }
+        GasPipeTests.gasLine(h,8000,null);
+        var from = settings(h,GasPipeTests.TANK_A.east());
+        var to = settings(h,GasPipeTests.TANK_B.west());
+        from.configureChannel(WEST,6,false,true,false);
+        to.configureChannel(EAST,6,true,true,false);
+        to.configureChannel(EAST,0,true,false,false);
+        h.runAfterDelay(80,()->{
+            long moved = GasPipeTests.gas(h,GasPipeTests.TANK_B);
+            h.assertTrue(moved>0 && moved+GasPipeTests.gas(h,GasPipeTests.TANK_A)==8000,"Chemical loss");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="empty")
+    public static void channelOldSaveAndDelete(GameTestHelper h) {
+        var pipe = line(h);
+        var registry = h.getLevel().registryAccess();
+        pipe.setFilterEntry(WEST,0,new ItemStack(Items.COAL),false,0);
+        pipe.setUpgradeLevel(WEST,2);
+        var old = pipe.saveWithoutMetadata(registry);
+        h.assertFalse(old.contains("Channels"),"Ordinary pipe grew channels");
+        pipe.configureChannel(WEST,3,false,true,false);
+        pipe.loadWithComponents(old,registry);
+        h.assertTrue(!pipe.hasChannels() && pipe.upgradeLevel(WEST)==2,"Legacy settings changed");
+        pipe.configureChannel(WEST,3,false,true,false);
+        pipe.configureChannel(WEST,3,false,false,true);
+        h.assertTrue(!pipe.hasChannels() && pipe.filterEntry(WEST,0,false,0).is(Items.COAL),"Lost channel one");
+        h.succeed();
     }
 }
