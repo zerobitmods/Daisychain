@@ -579,14 +579,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 DaisyGui.text(g,font,DaisyGui.styled("Empty"),x+17,mid,DaisyGui.DIM);
                 return;
             }
-            int r = menu.resource();
-            boolean off = (face != null && (face.enabled() & bit) == 0)
-                    || !(input ? rule.acceptsResource(side,r) : rule.pullsResource(side,r));
-            boolean paused = face != null && face.paused();
-            String status = off ? "Off" : paused ? "Paused" : menu.needsFilter(index) ? "Needs filter" : "On";
-            int color = off ? DaisyGui.DIM : paused || menu.needsFilter(index) ? DaisyGui.WARN_TEXT : DaisyGui.GREEN;
+            var status = menu.overviewStatus(pipe,index);
+            int color = switch (status) {
+                case OFF -> DaisyGui.DIM;
+                case PAUSED -> DaisyGui.WARN_TEXT;
+                case ON -> DaisyGui.GREEN;
+            };
             String name = pipe.channelName(side,index);
-            var state = DaisyGui.styled(status);
+            var state = DaisyGui.styled(status.text);
             int right = x+width-3;
             int top = y+(height-16)/2;
             DaisyGui.text(g,font,fitted(Component.literal(name.isEmpty() ? "No name" : name),width-21),
@@ -668,9 +668,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                     }
                 }));
         if (action >= PullSideMenu.ADD_PULL && action < PullSideMenu.TOGGLE) {
-            key.setTooltip(Tooltip.create(Component.literal("New channels start off. Set the filter, then turn the rule on.")));
+            key.setTooltip(Tooltip.create(Component.literal("New channels start off. Filters are optional.")));
         } else if (action == PullSideMenu.MODE || action == PullSideMenu.TOGGLE) {
-            key.setTooltip(Tooltip.create(Component.literal("Changing direction pauses this rule. Mixed faces need filters. If both filters match, Extract wins.")));
+            key.setTooltip(Tooltip.create(Component.literal("Changing direction turns this rule off. Only matching channel numbers connect.")));
         }
         return key;
     }
@@ -1629,7 +1629,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (face.paused()) return SideStatus.FACE_PAUSED;
         if (!face.runs(menu.channel(),insert)) return SideStatus.CHANNEL_OFF;
         if (resourceOff(menu.resource())) return SideStatus.SWITCHED_OFF;
-        if (face.mixed() && menu.hasFilter() && !hasFilterEntries()) return SideStatus.NEED_FILTER;
         int status = menu.sideStatus();
         return !insert && (status == SideStatus.NO_MATCHING_INSERT || status == SideStatus.REDSTONE_OFF
                 || status == SideStatus.WAITING_FOR_PULSE) ? status : -1;

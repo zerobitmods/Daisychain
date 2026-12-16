@@ -110,6 +110,25 @@ public final class PullSideMenu extends AbstractContainerMenu {
 
     public int channel() { return channel; }
 
+    public enum OverviewStatus {
+        ON("On"), OFF("Off"), PAUSED("Paused");
+
+        public final String text;
+
+        OverviewStatus(String text) { this.text = text; }
+    }
+
+    /** For a populated row. Show configured state even when the resource is idle or waiting for a match. */
+    public OverviewStatus overviewStatus(PipeDataBlockEntity pipe, int index) {
+        var face = pipe.channels(side);
+        int bit = 1 << index;
+        if (face != null && (face.enabled() & bit) == 0) return OverviewStatus.OFF;
+        var row = face == null ? pipe : face.rule(index);
+        boolean input = face == null ? insert : (face.inserts() & bit) != 0;
+        if (!(input ? row.acceptsResource(side,resource) : row.pullsResource(side,resource))) return OverviewStatus.OFF;
+        return face != null && face.paused() ? OverviewStatus.PAUSED : OverviewStatus.ON;
+    }
+
     public void copyChannel(Player player, int source, int target, boolean replace) {
         if (data == null || simpleView || source != channel || !getCarried().isEmpty() || !mayEdit(player)) return;
         if (data.copyChannel(side,source,target,replace)) selectRule(target);
@@ -147,11 +166,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
     private static final int STATUS_SHIFT = 3;
     /** 1 = Keep in source is paused because the source is too big to count. Synced to the client by vanilla. */
     private final DataSlot keepPaused;
-    private final DataSlot missingFilters;
 
-    public boolean needsFilter(int index) {
-        return (missingFilters.get() & (1 << index)) != 0;
-    }
     /**
      * Step 44: what the screen shows. Simple = filter entries 1-9; Advanced = 27 per page. Set on both sides (the client
      * tells the server with BUTTON_VIEW_* / BUTTON_STORE_* / BUTTON_PAGE), so slot clicks mean the same thing on both.
@@ -203,14 +218,6 @@ public final class PullSideMenu extends AbstractContainerMenu {
             }
         } : DataSlot.standalone();
         addDataSlot(keepPaused);
-        missingFilters = data == null ? DataSlot.standalone() : new DataSlot() {
-            @Override public int get() {
-                var face = data.channels(side);
-                return face == null || simpleView ? 0 : face.missingFilterMask(PullSideMenu.this.resource);
-            }
-            @Override public void set(int value) {}
-        };
-        addDataSlot(missingFilters);
         // Keep this container alive across channel changes. Reopening it grabs and recenters the mouse.
         // Sync the direction and number together so a frame cannot mix two different rules.
         addDataSlot(new DataSlot() {
@@ -727,7 +734,6 @@ public final class PullSideMenu extends AbstractContainerMenu {
         }
         if (id == BUTTON_CLEAR_FILTER && data != null && hasFilter()) {
             rule.clearFilter(side, insert, resource);
-            if (data.channels(side) != null) data.configureChannel(side,channel,insert,false,false);
             return true;
         }
         if (id == BUTTON_ADD_FROM_BLOCK && data != null && hasFilter()

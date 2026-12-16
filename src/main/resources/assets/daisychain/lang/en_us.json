@@ -305,8 +305,6 @@
   "screen.daisychain.status.face_paused.help": "Resume this face to run its enabled channels.",
   "screen.daisychain.status.channel_off": "Rule off",
   "screen.daisychain.status.channel_off.help": "Turn this rule on in Advanced. Its settings are saved.",
-  "screen.daisychain.status.need_filter": "No filter",
-  "screen.daisychain.status.need_filter.help": "A Mixed face needs a filter for this resource. If both filters match, Extract wins.",
   "screen.daisychain.status.no_matching_insert": "No matching Insert",
   "screen.daisychain.status.no_matching_insert.help": "Enable an Insert with the same number. Ordinary sides use channel 1.",
   "screen.daisychain.status.switched_off": "Switched off",

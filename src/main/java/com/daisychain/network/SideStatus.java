@@ -27,13 +27,13 @@ public final class SideStatus {
 
     public static final int FACE_PAUSED = 9;
     public static final int CHANNEL_OFF = 10;
-    public static final int NEED_FILTER = 11;
+    // 11 is retired. Keep the remaining status numbers stable.
     public static final int NO_MATCHING_INSERT = 12;
 
     /** Names for lang keys: screen.daisychain.status.<name> and .<name>.help. Indexed by the numbers above. */
     private static final String[] NAMES = {"starting", "moving", "waiting", "nothing_to_pull", "no_source",
             "no_destination", "redstone_off", "waiting_for_pulse", "switched_off",
-            "face_paused", "channel_off", "need_filter", "no_matching_insert"};
+            "face_paused", "channel_off", null, "no_matching_insert"};
 
     /**
      * Which status wins when a Universal pipe side shows one line for all its resources (Jade): the most useful news
@@ -59,7 +59,7 @@ public final class SideStatus {
 
     /** Clamps numbers from the network or old data to a known status. */
     public static int valid(int status) {
-        return status >= 0 && status < NAMES.length ? status : STARTING;
+        return status >= 0 && status < NAMES.length && NAMES[status] != null ? status : STARTING;
     }
 
     /** The more useful of two statuses (see RANK). */

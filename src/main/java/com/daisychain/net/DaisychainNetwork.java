@@ -22,8 +22,8 @@ public final class DaisychainNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // Version 12 adds same-face channel copies.
-        PayloadRegistrar registrar = event.registrar("12");
+        // Version 13 removes the filter warning slot from the channel menu.
+        PayloadRegistrar registrar = event.registrar("13");
         registrar.playToServer(CopyChannelPayload.TYPE, CopyChannelPayload.STREAM_CODEC, (payload,context) -> {
             if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof PullSideMenu menu
                     && menu.containerId == payload.containerId()) {

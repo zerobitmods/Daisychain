@@ -386,8 +386,7 @@ public final class NetworkManager {
             if (channel >= 0 && resource >= 0) {
                 if (!face.runs(channel,false)) return SideStatus.CHANNEL_OFF;
                 var rule = face.rule(channel);
-                if (!rule.pullsResource(side,resource)) return SideStatus.SWITCHED_OFF;
-                if (!face.allows(channel,resource,false)) return SideStatus.NEED_FILTER;
+                if (!face.allows(channel,resource,false)) return SideStatus.SWITCHED_OFF;
                 if (extractor.schedules == null || extractor.schedules[i] == null) return SideStatus.STARTING;
                 var schedule = extractor.schedules[i];
                 int k = resource*ChannelFace.LIMIT+channel;

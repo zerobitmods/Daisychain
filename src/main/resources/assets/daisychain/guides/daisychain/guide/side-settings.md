@@ -42,7 +42,11 @@ dot, so nothing hides from you.
 
 In Advanced, click **All** to see the eight numbers on this side. Each row shows the direction and status for
 the current resource. Click a row to edit it, or an empty row to choose a direction. **Back** returns to the editor.
-On a side with both Extract and Insert enabled, each filtered resource needs a filter. Energy has no filter.
+On a Mixed side, one number can insert while another extracts. Each number connects only to the same number
+elsewhere. Ordinary sides use channel 1. Filters are optional. An empty filter lets everything through.
+
+If two inventories send the same resource to each other on different numbers, it can travel back and forth.
+Use filters to separate what goes each way, or turn off one direction for that resource.
 
 ## Copy a channel
 

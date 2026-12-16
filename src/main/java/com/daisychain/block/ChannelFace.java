@@ -28,16 +28,6 @@ public final class ChannelFace {
     public boolean paused() { return paused; }
     public int pulls() { return enabled & ~inserts; }
     public boolean mixed() { return pulls() != 0 && (enabled & inserts) != 0; }
-    /** Only queried for the open menu. No filter stacks are sent for unselected channels. */
-    public int missingFilterMask(int resource) {
-        if (!mixed() || !PipeKind.ofResource(resource).hasFilter()) return 0;
-        int missing = 0;
-        for (int i=0; i<LIMIT; i++) {
-            int bit = 1 << i;
-            if ((enabled & bit) != 0 && !rules[i].hasFilterEntries(side,(inserts & bit) != 0,resource)) missing |= bit;
-        }
-        return missing;
-    }
 
     public boolean runs(int index, boolean insert) {
         return !paused && (enabled & (1 << index)) != 0 && ((inserts & (1 << index)) != 0) == insert;
@@ -45,8 +35,7 @@ public final class ChannelFace {
     public boolean allows(int index, int resource, boolean insert) {
         PipeDataBlockEntity rule = rules[index];
         if (!runs(index, insert) || !rule.carries(resource)) return false;
-        if (insert ? !rule.acceptsResource(side,resource) : !rule.pullsResource(side,resource)) return false;
-        return !mixed() || !PipeKind.ofResource(resource).hasFilter() || rule.hasFilterEntries(side,insert,resource);
+        return insert ? rule.acceptsResource(side,resource) : rule.pullsResource(side,resource);
     }
 
     public void moved(long now) { activity = now; }

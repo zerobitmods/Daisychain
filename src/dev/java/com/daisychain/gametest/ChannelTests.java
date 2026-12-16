@@ -2,6 +2,9 @@ package com.daisychain.gametest;
 
 import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
+import com.daisychain.block.PipeDataBlockEntity;
+import com.daisychain.block.PipeKind;
+import com.daisychain.menu.PullSideMenu;
 import com.daisychain.network.NetworkManager;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
@@ -102,18 +105,37 @@ public final class ChannelTests {
     }
 
     @GameTest(template="empty")
-    public static void channelOverviewFilters(GameTestHelper h) {
+    public static void channelOverviewUnfiltered(GameTestHelper h) {
         var pipe = line(h);
-        pipe.configureChannel(WEST,7,true,true,false);
-        var face = pipe.channels(WEST);
-        h.assertTrue(face.missingFilterMask(0)==129,"Both mixed channels need filters");
-        pipe.setFilterEntry(WEST,0,new ItemStack(Items.IRON_INGOT),false,0);
-        h.assertTrue(face.missingFilterMask(0)==128,"Insert still needs a filter");
-        face.rule(7).setFilterEntry(WEST,0,new ItemStack(Items.COAL),true,0);
-        h.assertTrue(face.missingFilterMask(0)==0,"Both filters set");
-        face.rule(7).clearFilter(WEST,true,0);
-        pipe.configureChannel(WEST,7,true,false,false);
-        h.assertTrue(face.missingFilterMask(0)==0,"Ordinary or disabled rule cannot require a filter");
+        pipe.configureChannel(EAST,1,false,true,false);
+        var face = pipe.channels(EAST);
+        h.assertTrue(face.allows(0,0,true) && face.allows(1,0,false),"Empty filters blocked a Mixed rule");
+        h.assertFalse(face.allows(0,0,false) || face.allows(1,0,true),"Wrong direction allowed");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
+    public static void channelClearKeepsEnabled(GameTestHelper h) throws ReflectiveOperationException {
+        var pipe = line(h);
+        pipe.configureChannel(EAST,1,false,true,false);
+        pipe.setFilterEntry(EAST,0,new ItemStack(Items.STONE),true,PipeKind.ITEMS);
+        var player = h.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        player.getAbilities().mayBuild = true;
+        var at = pipe.getBlockPos();
+        player.setPos(at.getX(),at.getY(),at.getZ());
+        var ctor = PullSideMenu.class.getDeclaredConstructor(int.class,net.minecraft.world.entity.player.Inventory.class,
+                BlockPos.class,Direction.class,boolean.class,PipeKind.class,int.class,PipeDataBlockEntity.class,int.class);
+        ctor.setAccessible(true);
+        var menu = ctor.newInstance(1,player.getInventory(),at,EAST,true,pipe.kind(),PipeKind.ITEMS,pipe,0);
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.BUTTON_CLEAR_FILTER)
+                && !pipe.hasFilterEntries(EAST,true,PipeKind.ITEMS),"Could not clear an Insert filter");
+        h.assertTrue(pipe.channels(EAST).mixed(),"Clear filter unexpectedly switched off Insert");
+        h.assertTrue(menu.overviewStatus(pipe,0).text.equals("On") && menu.overviewStatus(pipe,1).text.equals("On"),
+                "Unfiltered Mixed rows must show On");
+        pipe.channels(EAST).togglePause();
+        h.assertTrue(menu.overviewStatus(pipe,0)==PullSideMenu.OverviewStatus.PAUSED,"Paused row must show Paused");
+        pipe.configureChannel(EAST,1,false,false,false);
+        h.assertTrue(menu.overviewStatus(pipe,1)==PullSideMenu.OverviewStatus.OFF,"Disabled row must stay Off");
         h.succeed();
     }
 
@@ -340,24 +362,74 @@ public final class ChannelTests {
         });
     }
 
-    @GameTest(template="empty",timeoutTicks=80)
-    public static void channelOverlapDoesNotBounce(GameTestHelper h) {
+    @GameTest(template="empty",timeoutTicks=120)
+    public static void channelMixedItems(GameTestHelper h) {
+        mixedRelay(h,false);
+    }
+
+    @GameTest(template="empty",timeoutTicks=120)
+    public static void channelOverlapAllowsInsert(GameTestHelper h) {
+        mixedRelay(h,true);
+    }
+
+    // A sends on 1, B accepts on 1 and sends the same item on 2, C accepts only on 2.
+    private static void mixedRelay(GameTestHelper h, boolean filtered) {
         var pipe = line(h);
-        for (Direction side : List.of(WEST,EAST)) {
-            pipe.configureChannel(side,1,side==WEST,true,false);
-            pipe.setFilterEntry(side,0,new ItemStack(Items.STONE),side==EAST,0);
-            pipe.channels(side).rule(1).setFilterEntry(side,0,new ItemStack(Items.STONE),side==WEST,0);
+        pipe.configureChannel(EAST,1,false,true,false);
+        if (filtered) {
+            pipe.setFilterEntry(EAST,0,new ItemStack(Items.STONE),true,0);
+            pipe.channels(EAST).rule(1).setFilterEntry(EAST,0,new ItemStack(Items.STONE),false,0);
         }
         barrel(h,1).setItem(0,new ItemStack(Items.STONE,32));
+        if (filtered) barrel(h,1).setItem(1,new ItemStack(Items.COAL,8));
+        BlockPos dest = new BlockPos(2,1,3);
+        h.runAfterDelay(40,()->{
+            h.assertTrue(barrel(h,3).countItem(Items.STONE)>0,"Mixed channel 1 rejected stone");
+            h.setBlock(dest,Blocks.BARREL.defaultBlockState());
+            BasePipeBlock.refreshArms(h.getLevel(),pipe.getBlockPos());
+            pipe.configureChannel(Direction.SOUTH,1,true,true,false);
+            pipe.configureChannel(Direction.SOUTH,0,true,false,false);
+        });
+        h.runAfterDelay(95,()->{
+            var sink = (net.minecraft.world.Container)h.getLevel().getBlockEntity(h.absolutePos(dest));
+            int moved = sink.countItem(Items.STONE);
+            h.assertTrue(moved>0,"Mixed channel 2 failed to extract stone");
+            h.assertTrue(barrel(h,1).countItem(Items.STONE)+barrel(h,3).countItem(Items.STONE)+moved==32,
+                    "Lost or duplicated stone");
+            if (filtered) h.assertTrue(barrel(h,1).countItem(Items.COAL)==8,"Insert ignored its own filter");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="empty",timeoutTicks=80)
+    public static void channelMixedEnergy(GameTestHelper h) {
+        var p = new BlockPos(2,1,2);
+        h.setBlock(p.west(),Blocks.DAYLIGHT_DETECTOR.defaultBlockState());
+        h.setBlock(p.east(),Blocks.LECTERN.defaultBlockState());
+        h.setBlock(p,ModBlocks.ENERGY_PIPE.get().defaultBlockState());
+        BasePipeBlock.refreshArms(h.getLevel(),h.absolutePos(p));
+        BasePipeBlock.setPullSidesForTest(h.getLevel(),h.absolutePos(p),16);
+        var pipe = settings(h,p);
+        pipe.configureChannel(EAST,1,false,true,false);
+        var sink = h.getLevel().getBlockEntity(h.absolutePos(p.east()));
         h.runAfterDelay(50,()->{
-            h.assertTrue(barrel(h,1).countItem(Items.STONE)==32 && barrel(h,3).isEmpty()
-                    && !pipe.channels(EAST).active(h.getLevel().getGameTime()),"Overlap bounced");
+            h.assertTrue(com.daisychain.command.StressTestEnergy.received(sink)>0,
+                    "Extract on channel 2 blocked energy insertion on 1");
             h.succeed();
         });
     }
 
     @GameTest(template="empty",timeoutTicks=100)
+    public static void channelMixedFluid(GameTestHelper h) {
+        fluidLine(h,true);
+    }
+
+    @GameTest(template="empty",timeoutTicks=100)
     public static void channelFluid(GameTestHelper h) {
+        fluidLine(h,false);
+    }
+
+    private static void fluidLine(GameTestHelper h, boolean mixed) {
         BlockPos p = new BlockPos(2,1,2);
         var water = new net.neoforged.neoforge.fluids.FluidStack(net.minecraft.world.level.material.Fluids.WATER,8000);
         var from = new FluidTestHandlers.GiveOnly(water);
@@ -370,9 +442,15 @@ public final class ChannelTests {
         BasePipeBlock.refreshArms(h.getLevel(),h.absolutePos(p));
         BasePipeBlock.setPullSidesForTest(h.getLevel(),h.absolutePos(p),16);
         var pipe = settings(h,p);
-        pipe.configureChannel(WEST,2,false,true,false);
-        pipe.configureChannel(EAST,2,true,true,false);
-        pipe.configureChannel(EAST,0,true,false,false);
+        if (mixed) {
+            // No channel 2 destination or channel 3 source, so the transfer can only use 1.
+            pipe.configureChannel(WEST,2,true,true,false);
+            pipe.configureChannel(EAST,1,false,true,false);
+        } else {
+            pipe.configureChannel(WEST,2,false,true,false);
+            pipe.configureChannel(EAST,2,true,true,false);
+            pipe.configureChannel(EAST,0,true,false,false);
+        }
         h.runAfterDelay(60,()->{
             FluidTestHandlers.remove(h.absolutePos(p.west()));
             FluidTestHandlers.remove(h.absolutePos(p.east()));
@@ -382,14 +460,28 @@ public final class ChannelTests {
     }
 
     @GameTest(template="empty",timeoutTicks=120)
+    public static void channelMixedChemical(GameTestHelper h) {
+        chemicalLine(h,true);
+    }
+
+    @GameTest(template="empty",timeoutTicks=120)
     public static void channelChemical(GameTestHelper h) {
+        chemicalLine(h,false);
+    }
+
+    private static void chemicalLine(GameTestHelper h, boolean mixed) {
         if (!com.daisychain.compat.Chemicals.mekanismLoaded()) { h.succeed(); return; }
         GasPipeTests.gasLine(h,8000,null);
         var from = settings(h,GasPipeTests.TANK_A.east());
         var to = settings(h,GasPipeTests.TANK_B.west());
-        from.configureChannel(WEST,6,false,true,false);
-        to.configureChannel(EAST,6,true,true,false);
-        to.configureChannel(EAST,0,true,false,false);
+        if (mixed) {
+            from.configureChannel(WEST,2,true,true,false);
+            to.configureChannel(EAST,1,false,true,false);
+        } else {
+            from.configureChannel(WEST,6,false,true,false);
+            to.configureChannel(EAST,6,true,true,false);
+            to.configureChannel(EAST,0,true,false,false);
+        }
         h.runAfterDelay(80,()->{
             long moved = GasPipeTests.gas(h,GasPipeTests.TANK_B);
             h.assertTrue(moved>0 && moved+GasPipeTests.gas(h,GasPipeTests.TANK_A)==8000,"Chemical loss");
