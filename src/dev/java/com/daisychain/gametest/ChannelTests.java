@@ -37,6 +37,22 @@ public final class ChannelTests {
     }
 
     @GameTest(template="empty")
+    public static void channelOverviewFilters(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.configureChannel(WEST,7,true,true,false);
+        var face = pipe.channels(WEST);
+        h.assertTrue(face.missingFilterMask(0)==129,"Both mixed channels need filters");
+        pipe.setFilterEntry(WEST,0,new ItemStack(Items.IRON_INGOT),false,0);
+        h.assertTrue(face.missingFilterMask(0)==128,"Insert still needs a filter");
+        face.rule(7).setFilterEntry(WEST,0,new ItemStack(Items.COAL),true,0);
+        h.assertTrue(face.missingFilterMask(0)==0,"Both filters set");
+        face.rule(7).clearFilter(WEST,true,0);
+        pipe.configureChannel(WEST,7,true,false,false);
+        h.assertTrue(face.missingFilterMask(0)==0,"Ordinary or disabled rule cannot require a filter");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
     public static void channelNamesFollowRules(GameTestHelper h) {
         var pipe = line(h);
         var registry = h.getLevel().registryAccess();

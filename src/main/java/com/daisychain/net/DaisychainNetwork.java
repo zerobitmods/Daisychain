@@ -22,8 +22,8 @@ public final class DaisychainNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // Version 10 adds optional names to the selected channel.
-        PayloadRegistrar registrar = event.registrar("10");
+        // Version 11 adds the overview filter mask to the open menu.
+        PayloadRegistrar registrar = event.registrar("11");
         registrar.playToServer(RenameChannelPayload.TYPE, RenameChannelPayload.STREAM_CODEC,
                 DaisychainNetwork::handleRenameChannel);
         registrar.playToServer(UpdatePullSettingPayload.TYPE, UpdatePullSettingPayload.STREAM_CODEC,

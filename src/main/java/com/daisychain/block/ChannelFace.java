@@ -28,6 +28,17 @@ public final class ChannelFace {
     public boolean paused() { return paused; }
     public int pulls() { return enabled & ~inserts; }
     public boolean mixed() { return pulls() != 0 && (enabled & inserts) != 0; }
+    /** Only queried for the open menu. No filter stacks are sent for unselected channels. */
+    public int missingFilterMask(int resource) {
+        if (!mixed() || !PipeKind.ofResource(resource).hasFilter()) return 0;
+        int missing = 0;
+        for (int i=0; i<LIMIT; i++) {
+            int bit = 1 << i;
+            if ((enabled & bit) != 0 && !rules[i].hasFilterEntries(side,(inserts & bit) != 0,resource)) missing |= bit;
+        }
+        return missing;
+    }
+
     public boolean runs(int index, boolean insert) {
         return !paused && (enabled & (1 << index)) != 0 && ((inserts & (1 << index)) != 0) == insert;
     }

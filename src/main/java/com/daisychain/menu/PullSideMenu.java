@@ -133,6 +133,11 @@ public final class PullSideMenu extends AbstractContainerMenu {
     private static final int STATUS_SHIFT = 3;
     /** 1 = Keep in source is paused because the source is too big to count. Synced to the client by vanilla. */
     private final DataSlot keepPaused;
+    private final DataSlot missingFilters;
+
+    public boolean needsFilter(int index) {
+        return (missingFilters.get() & (1 << index)) != 0;
+    }
     /**
      * Step 44: what the screen shows. Simple = filter entries 1-9; Advanced = 27 per page. Set on both sides (the client
      * tells the server with BUTTON_VIEW_* / BUTTON_STORE_* / BUTTON_PAGE), so slot clicks mean the same thing on both.
@@ -184,6 +189,14 @@ public final class PullSideMenu extends AbstractContainerMenu {
             }
         } : DataSlot.standalone();
         addDataSlot(keepPaused);
+        missingFilters = data == null ? DataSlot.standalone() : new DataSlot() {
+            @Override public int get() {
+                var face = data.channels(side);
+                return face == null || simpleView ? 0 : face.missingFilterMask(PullSideMenu.this.resource);
+            }
+            @Override public void set(int value) {}
+        };
+        addDataSlot(missingFilters);
         // Keep this container alive across channel changes. Reopening it grabs and recenters the mouse.
         // Sync the direction and number together so a frame cannot mix two different rules.
         addDataSlot(new DataSlot() {
