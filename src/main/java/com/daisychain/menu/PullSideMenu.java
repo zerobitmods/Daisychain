@@ -102,13 +102,16 @@ public final class PullSideMenu extends AbstractContainerMenu {
     private final BlockPos pos;
     private final Direction side;
     /** True for an insert side (a normal side facing an inventory), false for a pull side. */
-    private final boolean insert;
-    private final int channel;
-    private final PipeDataBlockEntity rule;
+    private boolean insert;
+    private int channel;
+    private PipeDataBlockEntity rule;
     public static final int SELECT = 40, ADD_PULL = 48, ADD_INSERT = 56;
     public static final int TOGGLE = 64, MODE = 65, DELETE = 66, RESUME = 67;
 
     public int channel() { return channel; }
+
+    /** Reject an edit sent before the newly selected channel reached the client. */
+    public byte settingTarget() { return (byte) ((channel << 2) | resource); }
     public PipeDataBlockEntity rule() { return rule; }
     /** What the pipe carries. */
     private final PipeKind kind;
@@ -157,7 +160,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     if (manager == null) {
                         return 0;
                     }
-                    if (insert) {
+                    if (PullSideMenu.this.insert) {
                         // Bit 4: this destination's Max stock skipped it (too many slots to count).
                         return manager.isStockPaused(pos, side, PullSideMenu.this.resource) ? 4 : 0;
                     }
@@ -165,7 +168,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     // (step 108): the side's status (SideStatus) for the shown resource.
                     int r = PullSideMenu.this.resource;
                     return (manager.isKeepPaused(pos, side, r) ? 1 : 0) | (manager.isFillPaused(pos, side, r) ? 2 : 0)
-                            | manager.sideStatus(pos, side, r, channel) << STATUS_SHIFT;
+                            | manager.sideStatus(pos, side, r, PullSideMenu.this.channel) << STATUS_SHIFT;
                 }
                 return 0;
             }
@@ -175,6 +178,20 @@ public final class PullSideMenu extends AbstractContainerMenu {
             }
         } : DataSlot.standalone();
         addDataSlot(keepPaused);
+        // Keep this container alive across channel changes. Reopening it grabs and recenters the mouse.
+        // Sync the direction and number together so a frame cannot mix two different rules.
+        addDataSlot(new DataSlot() {
+            @Override
+            public int get() {
+                return PullSideMenu.this.channel | (PullSideMenu.this.insert ? 8 : 0);
+            }
+
+            @Override
+            public void set(int value) {
+                PullSideMenu.this.channel = value & 7;
+                PullSideMenu.this.insert = (value & 8) != 0;
+            }
+        });
         // Which resource is shown (step 33a): the server's choice, synced so the client screen follows it.
         addDataSlot(new DataSlot() {
             @Override
@@ -220,7 +237,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
             }
         });
 
-        Container filter = data != null ? new FilterSlotContainer(rule, side, insert, this::resource)
+        Container filter = data != null ? new FilterSlotContainer(this)
                 : new SimpleContainer(ItemFilter.SIZE);
         for (int entry = 0; entry < ItemFilter.SIZE; entry++) {
             int onPage = entry % PAGE_SIZE;
@@ -672,7 +689,12 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     }
                 }
             }
-            openRule(server,data,pos,side,(data.extractMask() & (1 << side.get3DDataValue())) == 0,target,resource);
+            var selected = data.channels(side);
+            channel = target;
+            rule = selected == null ? data : selected.rule(channel);
+            insert = selected == null ? (data.extractMask() & (1 << side.get3DDataValue())) == 0
+                    : (selected.inserts() & (1 << channel)) != 0;
+            broadcastChanges();
             return true;
         }
         if (id == BUTTON_CLEAR_FILTER && data != null && hasFilter()) {

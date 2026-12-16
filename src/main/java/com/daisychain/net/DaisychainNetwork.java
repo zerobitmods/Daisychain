@@ -22,9 +22,9 @@ public final class DaisychainNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // "7" since step 116c (LagHighlightPayload); "6" was step 48h (UndoPastePayload gained redo). A client and
+        // Version 9 syncs the selected channel in the same menu and identifies it on setting edits. A client and
         // server with different packet sets refuse to connect.
-        PayloadRegistrar registrar = event.registrar("8");
+        PayloadRegistrar registrar = event.registrar("9");
         registrar.playToServer(UpdatePullSettingPayload.TYPE, UpdatePullSettingPayload.STREAM_CODEC,
                 DaisychainNetwork::handleUpdatePullSetting);
         registrar.playToServer(SetSideModePayload.TYPE, SetSideModePayload.STREAM_CODEC,
@@ -174,8 +174,8 @@ public final class DaisychainNetwork {
                 || !menu.mayEdit(player)) {
             return;
         }
-        if (menu.containerId != payload.containerId() || menu.resource() != payload.resource()
+        if (menu.containerId != payload.containerId() || menu.settingTarget() != payload.target()
                 || menu.isInsert() != PipeDataBlockEntity.isInsertSetting(payload.setting())) return;
-        menu.rule().applySetting(side,payload.setting(),payload.value(),payload.resource());
+        menu.rule().applySetting(side,payload.setting(),payload.value(),menu.resource());
     }
 }

@@ -114,7 +114,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private final BlockPos pos;
     private final Direction side;
     /** True when this screen is for an insert side. */
-    private final boolean insert;
+    private boolean insert;
+    private int shownChannel;
     /** Set once the view has been picked (first init); later inits (resize, Advanced key) keep the menu's view. */
     private boolean viewChosen;
     /** Where the main panel is on screen (the menu origin topPos is this minus the view's panel offset). */
@@ -227,6 +228,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         this.pos = menu.pos();
         this.side = menu.side();
         this.insert = menu.isInsert();
+        this.shownChannel = menu.channel();
     }
 
     private int sideColor() {
@@ -316,7 +318,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
 
         if (tabsAbove) {
-            int tabX = panelX;
+            // JEI utility icons occupy the top-left corner at the minimum GUI scale.
+            int tabX = panelX + (imageWidth - (menu.hasResourceTabs() ? 6 : 2) * 26) / 2;
             for (var widget : children()) {
                 if (widget instanceof DaisyTab tab) {
                     tab.setX(tabX);
@@ -795,7 +798,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
         int next = Math.floorMod(data.getSetting(side, setting, menu.resource()) + step, valueCount);
         PacketDistributor.sendToServer(new UpdatePullSettingPayload(pos,
-                (byte) side.get3DDataValue(), (byte) setting, next, (byte) menu.resource(),menu.containerId));
+                (byte) side.get3DDataValue(), (byte) setting, next, menu.settingTarget(),menu.containerId));
     }
 
     /** The value to show and build on: a just-clicked local value for a second, else the server's. */
@@ -972,7 +975,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         localValue[setting] = value;
         localTicks[setting] = 20;
         PacketDistributor.sendToServer(new UpdatePullSettingPayload(pos,
-                (byte) side.get3DDataValue(), (byte) setting, value, (byte) menu.resource(),menu.containerId));
+                (byte) side.get3DDataValue(), (byte) setting, value, menu.settingTarget(),menu.containerId));
         refreshLabels();
     }
 
@@ -1188,6 +1191,17 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     @Override
     protected void containerTick() {
         super.containerTick();
+        if (menu.channel() != shownChannel || menu.isInsert() != insert) {
+            shownChannel = menu.channel();
+            insert = menu.isInsert();
+            java.util.Arrays.fill(localTicks,0);
+            openEntry = -1;
+            clearArmedTicks = 0;
+            preview = -1;
+            confirmDelete = false;
+            rebuildWidgets();
+            return;
+        }
         if (advanced && openEntry < 0 && shownChannels != channelState()) {
             preview = -1;
             confirmDelete = false;
