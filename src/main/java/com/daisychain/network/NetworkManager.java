@@ -484,7 +484,7 @@ public final class NetworkManager {
                         face.moved(now);
                         schedule.cursor[energy] = (channel+1)%ChannelFace.LIMIT;
                         schedule.status[k] = SideStatus.MOVING;
-                        schedule.ready[k] = now+resourceInterval(rule,side,energy,tier);
+                        schedule.lastSent[k] = now;
                     }
                     extractor.addEnergyUsed(s,moved);
                     extractor.energyPushTick[s] = now;
@@ -503,7 +503,8 @@ public final class NetworkManager {
 
     private static boolean mayPush(Extractor e, ChannelFace face, ChannelSchedule schedule, int i, long now) {
         int k = PipeKind.ENERGY_RES*ChannelFace.LIMIT+i;
-        return face.allows(i,PipeKind.ENERGY_RES,false) && schedule.ready[k] <= now
+        return face.allows(i,PipeKind.ENERGY_RES,false) && schedule.lastSent[k]
+                + resourceInterval(face.rule(i),face.side,PipeKind.ENERGY_RES,e.speedTier(e.data,face.side)) <= now
                 && schedule.permitted(e,face.rule(i).redstoneMode(face.side),k,true);
     }
 
@@ -1337,7 +1338,9 @@ public final class NetworkManager {
                 if (!face.allows(i,r,false)) continue;
                 var rule = face.rule(i);
                 int k = r*ChannelFace.LIMIT+i;
-                long due = Math.max(schedule.ready[k],schedule.retry[k]);
+                // Apply the current interval to the last success, including changes made during a cooldown.
+                int delay = resourceInterval(rule,direction,r,tier);
+                long due = Math.max(schedule.lastSent[k]+delay,schedule.retry[k]);
                 if (now < due) {
                     next = Math.min(next,due);
                     continue;
@@ -1383,11 +1386,10 @@ public final class NetworkManager {
                 callsLeft -= Math.max(1,e.calls);
                 tickCalls += Math.max(1,e.calls);
                 saw |= e.sawItems;
-                int delay = resourceInterval(rule,direction,r,tier);
                 if (moved > 0) {
                     left -= moved;
                     sent += moved;
-                    schedule.ready[k] = now+delay;
+                    schedule.lastSent[k] = now;
                     schedule.backoff[k] = 0;
                     schedule.cursor[r] = (i+1)%ChannelFace.LIMIT;
                     e.resourceLastRun[slot] = now;

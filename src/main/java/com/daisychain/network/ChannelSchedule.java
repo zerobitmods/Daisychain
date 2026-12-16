@@ -9,7 +9,7 @@ import java.util.Arrays;
 /** One per configured pulling face. Retry wakes never reset a successful transfer's cooldown. */
 final class ChannelSchedule {
     private static final int SIZE = ChannelFace.LIMIT * PipeKind.RESOURCE_COUNT;
-    final long[] retry = new long[SIZE], ready = new long[SIZE];
+    final long[] retry = new long[SIZE], lastSent = new long[SIZE];
     final int[] backoff = new int[SIZE];
     final byte[] status = new byte[SIZE];
     final boolean[] pending = new boolean[SIZE];
@@ -17,6 +17,10 @@ final class ChannelSchedule {
     final ItemTransfer.Scan[] scans = new ItemTransfer.Scan[ChannelFace.LIMIT];
     final int[] slots = new int[ChannelFace.LIMIT];
     int firstResource;
+
+    ChannelSchedule() {
+        Arrays.fill(lastSent, Long.MIN_VALUE / 2);
+    }
 
     void wake() {
         Arrays.fill(status,(byte) SideStatus.STARTING);
@@ -29,7 +33,11 @@ final class ChannelSchedule {
         for (int i=0; i<ChannelFace.LIMIT; i++) {
             if (!face.runs(i,false) || face.rule(i).redstoneMode(face.side) != RedstoneMode.PULSE) continue;
             for (int r=0; r<PipeKind.RESOURCE_COUNT; r++) {
-                if (face.allows(i,r,false)) pending[r*ChannelFace.LIMIT+i] = true;
+                if (!face.allows(i,r,false)) continue;
+                int slot = r*ChannelFace.LIMIT+i;
+                pending[slot] = true;
+                retry[slot] = 0; // A failed attempt must not swallow the next pulse.
+                backoff[slot] = 0;
             }
         }
     }

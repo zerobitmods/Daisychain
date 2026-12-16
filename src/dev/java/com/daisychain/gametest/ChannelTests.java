@@ -308,4 +308,24 @@ public final class ChannelTests {
             h.succeed();
         });
     }
+
+    @GameTest(template="empty",timeoutTicks=110)
+    public static void channelFasterIntervalTakesEffect(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.configureChannel(WEST,1,false,true,false);
+        pipe.configureChannel(WEST,0,false,false,false);
+        pipe.configureChannel(EAST,1,true,true,false);
+        var rule = pipe.channels(WEST).rule(1);
+        rule.applySetting(WEST,com.daisychain.block.PipeDataBlockEntity.SETTING_INTERVAL,200,0);
+        barrel(h,1).setItem(0,new ItemStack(Items.STONE,64));
+        h.runAfterDelay(35,()->{
+            int before = barrel(h,3).countItem(Items.STONE);
+            h.assertTrue(before>0 && before<64,"First transfer missing");
+            rule.applySetting(WEST,com.daisychain.block.PipeDataBlockEntity.SETTING_INTERVAL,0,0);
+            h.runAfterDelay(35,()->{
+                h.assertTrue(barrel(h,3).countItem(Items.STONE)>before,"Still waiting on the old 200 tick interval");
+                h.succeed();
+            });
+        });
+    }
 }
