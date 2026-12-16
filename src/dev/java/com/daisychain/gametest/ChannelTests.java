@@ -39,6 +39,107 @@ public final class ChannelTests {
         return (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(new BlockPos(x,1,2)));
     }
 
+    private static net.minecraft.server.level.ServerPlayer editor(GameTestHelper h, BlockPos pos) {
+        var player = net.neoforged.neoforge.common.util.FakePlayerFactory.get(h.getLevel(),
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(),"channel_test"));
+        player.getAbilities().mayBuild = true;
+        player.setPos(pos.getX(),pos.getY(),pos.getZ());
+        return player;
+    }
+
+    private static PullSideMenu firstMenu(net.minecraft.world.entity.player.Player player,
+            PipeDataBlockEntity pipe, Direction side, boolean insert) throws ReflectiveOperationException {
+        var ctor = PullSideMenu.class.getDeclaredConstructor(int.class,net.minecraft.world.entity.player.Inventory.class,
+                BlockPos.class,Direction.class,boolean.class,PipeKind.class,int.class,PipeDataBlockEntity.class,int.class);
+        ctor.setAccessible(true);
+        var menu = ctor.newInstance(1,player.getInventory(),pipe.getBlockPos(),side,insert,pipe.kind(),PipeKind.ITEMS,pipe,0);
+        menu.setView(false);
+        return menu;
+    }
+
+    @GameTest(template="empty",timeoutTicks=100)
+    public static void channelOneToggle(GameTestHelper h) throws ReflectiveOperationException {
+        var pipe = line(h);
+        var player = editor(h,pipe.getBlockPos());
+        var menu = firstMenu(player,pipe,WEST,false);
+        var registry = h.getLevel().registryAccess();
+        pipe.renameChannel(WEST,0,"Ore");
+        pipe.setFilterEntry(WEST,0,new ItemStack(Items.STONE),false,0);
+        pipe.applySetting(WEST,4,2,0);
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.TOGGLE),"Ordinary Extract rejected Off");
+        pipe.loadWithComponents(pipe.saveWithoutMetadata(registry),registry);
+        h.assertTrue(pipe.channels(WEST).enabled()==0 && !pipe.isDisconnected(WEST),"Off lost after reload");
+        barrel(h,1).setItem(0,new ItemStack(Items.STONE,32));
+        h.runAfterDelay(35,()->{
+            h.assertTrue(barrel(h,3).isEmpty(),"Off channel 1 moved items");
+            h.assertTrue(menu.clickMenuButton(player,PullSideMenu.TOGGLE),"Could not turn Extract on");
+            h.assertTrue(pipe.channels(WEST)==null && menu.stillValid(player),"Ordinary Extract did not resume");
+        });
+        h.runAfterDelay(80,()->{
+            h.assertTrue(barrel(h,3).countItem(Items.STONE)>0 && pipe.batch(WEST,0)==2
+                    && pipe.channelName(WEST,0).equals("Ore") && pipe.filterEntry(WEST,0,false,0).is(Items.STONE),
+                    "Resumed channel lost its settings or route");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="empty")
+    public static void channelOneDirection(GameTestHelper h) throws ReflectiveOperationException {
+        var pipe = line(h);
+        var player = editor(h,pipe.getBlockPos());
+        var menu = firstMenu(player,pipe,EAST,true);
+        var level = h.getLevel();
+        var registry = level.registryAccess();
+        pipe.renameChannel(EAST,0,"Fuel");
+        pipe.setFilterEntry(EAST,0,new ItemStack(Items.COAL),true,0);
+        pipe.setFilterEntry(EAST,0,new ItemStack(Items.STONE),false,0);
+        pipe.applySetting(EAST,9,16,0);
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.MODE),"Ordinary Insert rejected Extract");
+        h.assertTrue(!menu.isInsert() && menu.stillValid(player) && pipe.channels(EAST).enabled()==0
+                && BasePipeBlock.isPullSide(level,pipe.getBlockPos(),pipe.getBlockState(),EAST),"Wrong Extract state");
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.TOGGLE) && pipe.channels(EAST)==null,"Did not resume");
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.MODE),"Ordinary Extract rejected Insert");
+        pipe.loadWithComponents(pipe.saveWithoutMetadata(registry),registry);
+        h.assertTrue(menu.isInsert() && menu.stillValid(player) && pipe.channels(EAST).enabled()==0
+                && BasePipeBlock.isInsertSide(level,pipe.getBlockPos(),pipe.getBlockState(),EAST),"Wrong Insert state");
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.TOGGLE) && pipe.channels(EAST)==null,"Insert stuck off");
+        h.assertTrue(pipe.channelName(EAST,0).equals("Fuel") && pipe.maxStock(EAST,0)==16
+                && pipe.filterEntry(EAST,0,true,0).is(Items.COAL) && pipe.filterEntry(EAST,0,false,0).is(Items.STONE),
+                "Mode switch lost parked settings");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
+    public static void channelOneBareInsert(GameTestHelper h) throws ReflectiveOperationException {
+        var pipe = line(h);
+        var pos = pipe.getBlockPos();
+        var player = editor(h,pos);
+        var menu = firstMenu(player,pipe,WEST,false);
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.MODE),"Could not switch to a blank Insert");
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.TOGGLE) && menu.stillValid(player)
+                && pipe.channels(WEST)==null && menu.isInsert(),"Blank Insert closed the editor");
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.TOGGLE) && pipe.channels(WEST).enabled()==0,
+                "Ordinary Insert rejected Off");
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.TOGGLE) && menu.stillValid(player),"Lost blank Insert");
+        menu.removed(player);
+        h.assertTrue(h.getLevel().getBlockEntity(pos)==null,"Unused settings persisted after closing");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
+    public static void channelOneDelete(GameTestHelper h) throws ReflectiveOperationException {
+        var pipe = line(h);
+        var player = editor(h,pipe.getBlockPos());
+        var menu = firstMenu(player,pipe,EAST,true);
+        pipe.renameChannel(EAST,0,"Delete me");
+        pipe.setFilterEntry(EAST,0,new ItemStack(Items.COAL),true,0);
+        h.assertFalse(menu.clickMenuButton(player,PullSideMenu.RESUME),"Resumed a running face");
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.DELETE),"Ordinary channel rejected delete");
+        h.assertTrue(pipe.isDisconnected(EAST) && pipe.channelName(EAST,0).isEmpty()
+                && !pipe.hasFilterEntries(EAST,true,0) && !menu.stillValid(player),"Delete did not disconnect and reset");
+        h.succeed();
+    }
+
     @GameTest(template="empty")
     public static void channelSteppedOutline(GameTestHelper h) {
         var pipe = line(h);
@@ -123,10 +224,7 @@ public final class ChannelTests {
         player.getAbilities().mayBuild = true;
         var at = pipe.getBlockPos();
         player.setPos(at.getX(),at.getY(),at.getZ());
-        var ctor = PullSideMenu.class.getDeclaredConstructor(int.class,net.minecraft.world.entity.player.Inventory.class,
-                BlockPos.class,Direction.class,boolean.class,PipeKind.class,int.class,PipeDataBlockEntity.class,int.class);
-        ctor.setAccessible(true);
-        var menu = ctor.newInstance(1,player.getInventory(),at,EAST,true,pipe.kind(),PipeKind.ITEMS,pipe,0);
+        var menu = firstMenu(player,pipe,EAST,true);
         h.assertTrue(menu.clickMenuButton(player,PullSideMenu.BUTTON_CLEAR_FILTER)
                 && !pipe.hasFilterEntries(EAST,true,PipeKind.ITEMS),"Could not clear an Insert filter");
         h.assertTrue(pipe.channels(EAST).mixed(),"Clear filter unexpectedly switched off Insert");

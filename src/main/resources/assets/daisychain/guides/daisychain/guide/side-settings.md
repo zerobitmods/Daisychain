@@ -38,6 +38,13 @@ There are two views, and the pipe remembers which one you picked:
 The sliders key at the end of the key row flips between them. If something only Advanced can show is in use, that key gets a small
 dot, so nothing hides from you.
 
+## Channel 1
+
+In Advanced, choose **Extract** or **Insert** even if you use only channel 1. Changing direction turns
+the channel off. Click **Off** to turn it back on. Each direction keeps its own settings and filter.
+Use **On** to stop the channel without deleting it. Confirming **Del** on the last channel clears its
+settings and disconnects that side.
+
 ## All channels
 
 In Advanced, click **All** to see the eight numbers on this side. Each row shows the direction and status for

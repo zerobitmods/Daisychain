@@ -639,18 +639,17 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             channelKey(x+7,y+40,64,"Add Extract",false,false,PullSideMenu.ADD_PULL+preview);
             channelKey(x+73,y+40,70,"Add Insert",true,false,PullSideMenu.ADD_INSERT+preview);
             channelKey(x+90,y+5,53,"Cancel",false,false,-1);
-        } else if (face != null) {
-            boolean enabled = (face.enabled() & (1<<selected)) != 0;
+        } else {
+            boolean enabled = face == null || (face.enabled() & (1<<selected)) != 0;
             channelKey(x+7,y+40,42,"Extract",false,!insert,insert ? PullSideMenu.MODE : -2);
             channelKey(x+51,y+40,47,"Insert",true,insert,insert ? -2 : PullSideMenu.MODE);
             channelKey(x+101,y+40,42,enabled ? "On" : "Off",insert,enabled,PullSideMenu.TOGGLE);
-            if (face.paused()) resumeKey = channelKey(x+22,y+5,41,"Resume",false,false,PullSideMenu.RESUME);
+            if (face != null && face.paused()) resumeKey = channelKey(x+22,y+5,41,"Resume",false,false,PullSideMenu.RESUME);
             deleteKey = channelKey(x+118,y+5,25,confirmDelete ? "OK?" : "Del",
                     false,confirmDelete,confirmDelete ? PullSideMenu.DELETE : -3);
-            deleteKey.setTooltip(Tooltip.create(Component.literal(confirmDelete ? "Click again to delete this channel" : "Delete channel")));
-        } else {
-            addRenderableWidget(DaisyKey.text(x+7,y+40,136,13,() -> DaisyGui.styled("Choose 2–8 to add"),
-                    () -> false,DaisyGui.ON,DaisyGui.TEXT,() -> {})).active = false;
+            boolean last = face == null || Integer.bitCount(face.present()) == 1;
+            String action = last ? "delete the last channel and disconnect this side" : "delete this channel";
+            deleteKey.setTooltip(Tooltip.create(Component.literal((confirmDelete ? "Click again to " : "Click to ") + action)));
         }
     }
 

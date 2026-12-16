@@ -139,6 +139,20 @@ public final class PipeDataBlockEntity extends BlockEntity {
     private BlockState cover;
 
     private ChannelFace[] faces;
+
+    // A blank Insert normally needs no data. Keep its live container valid across mode and power changes.
+    private int openSideMenus;
+
+    public void sideMenuOpened() { openSideMenus++; }
+
+    boolean hasOpenSideMenu() { return openSideMenus > 0; }
+
+    public void sideMenuClosed() {
+        if (openSideMenus > 0 && --openSideMenus == 0 && !isRemoved() && level instanceof ServerLevel server) {
+            BasePipeBlock.dropDataIfUnused(server,worldPosition);
+        }
+    }
+
     // Independent of routing. Ordinary channel 1 can have a label without creating a ChannelFace.
     public static final int CHANNEL_NAME_LIMIT = 24;
     private String[][] channelNames;
@@ -250,7 +264,8 @@ public final class PipeDataBlockEntity extends BlockEntity {
     public void configureChannel(Direction side, int index, boolean insert, boolean enabled, boolean delete) {
         if (index < 0 || index >= ChannelFace.LIMIT || kind().isRedstone() || owner != null) return;
         ChannelFace face = channels(side);
-        if (face == null && (delete || index == 0)) return;
+        // An ordinary side is already an enabled channel 1. Materialize it only on edit.
+        if (face == null && delete && index != 0) return;
         if (faces == null) faces = new ChannelFace[6];
         if (face == null) faces[side.get3DDataValue()] = face = new ChannelFace(this,side);
         if (index == 0 && delete && level != null) {
@@ -1485,11 +1500,8 @@ public final class PipeDataBlockEntity extends BlockEntity {
 
     /** Step 123: Send every values, one per side per resource (always the full layout); bad values become 0. */
     private static void loadIntervals(int[] from, int[] to, PipeKind kind) {
-        java.util.Arrays.fill(to, 0);
-        for (int i = 0; i < SLOTS && i < from.length; i++) {
-            if (kind.carries(i / 6)) {
-                to[i] = inRange(from[i], MAX_SEND_INTERVAL);
-            }
+        for (int i = 0; i < SLOTS; i++) {
+            to[i] = i < from.length && kind.carries(i / 6) ? inRange(from[i], MAX_SEND_INTERVAL) : 0;
         }
     }
 
@@ -1511,11 +1523,12 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * carry stay 0. An old 6-value array belongs to the pipe's own resource.
      */
     private static void loadNumbers(int[] from, int[] to, int legacyResource, PipeKind kind, boolean isBatch) {
-        java.util.Arrays.fill(to, 0);
+        // An in-memory NBT round trip can reuse the live array. Read each slot before overwriting it.
         boolean legacy = from.length == 6;
         for (int i = 0; i < SLOTS; i++) {
             int resource = i / 6;
             if (!kind.carries(resource)) {
+                to[i] = 0;
                 continue;
             }
             int index = legacy ? (resource == legacyResource ? i % 6 : -1) : i;

@@ -189,6 +189,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
         this.kind = kind;
         this.resource = kind.carries(resource) ? resource : kind.firstResource();
         this.data = data;
+        if (data != null) data.sideMenuOpened();
         this.channel = channel;
         rule = data == null || channel == 0 ? data : data.channels(side).rule(channel);
 
@@ -513,9 +514,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
     @Override
     public void removed(Player player) {
         super.removed(player);
-        if (insert && data != null && !data.isRemoved() && data.getLevel() instanceof ServerLevel serverLevel) {
-            BasePipeBlock.dropDataIfUnused(serverLevel, pos);
-        }
+        if (data != null) data.sideMenuClosed();
     }
 
     /**
@@ -712,12 +711,11 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     data.configureChannel(side,target,id>=ADD_INSERT,false,false);
                 }
             } else {
-                if (face == null) return false;
                 if (id == RESUME) {
-                    if (!face.paused()) return false;
+                    if (face == null || !face.paused()) return false;
                     face.togglePause();
                 } else {
-                    boolean on = (face.enabled() & (1<<channel)) != 0;
+                    boolean on = face == null || (face.enabled() & (1<<channel)) != 0;
                     data.configureChannel(side,channel,id == MODE ? !insert : insert,
                             id == MODE ? false : id == TOGGLE ? !on : on,id == DELETE);
                     if (id == DELETE) {
