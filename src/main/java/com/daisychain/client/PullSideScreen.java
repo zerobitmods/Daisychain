@@ -508,15 +508,15 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                         }
                     }));
             key.setTooltip(Tooltip.create(Component.literal("Channel "+(i+1)+" · "+(!present ? "Unused"
-                    : (input ? "Insert" : "Pull")+(enabled ? "" : " · Off")))));
+                    : (input ? "Insert" : "Extract")+(enabled ? "" : " · Off")))));
         }
         if (preview >= 0) {
-            channelKey(x+7,y+40,64,"Add Pull",false,false,PullSideMenu.ADD_PULL+preview);
+            channelKey(x+7,y+40,64,"Add Extract",false,false,PullSideMenu.ADD_PULL+preview);
             channelKey(x+73,y+40,70,"Add Insert",true,false,PullSideMenu.ADD_INSERT+preview);
             channelKey(x+90,y+5,53,"Cancel",false,false,-1);
         } else if (face != null) {
             boolean enabled = (face.enabled() & (1<<selected)) != 0;
-            channelKey(x+7,y+40,42,"Pull",false,!insert,insert ? PullSideMenu.MODE : -2);
+            channelKey(x+7,y+40,42,"Extract",false,!insert,insert ? PullSideMenu.MODE : -2);
             channelKey(x+51,y+40,47,"Insert",true,insert,insert ? -2 : PullSideMenu.MODE);
             channelKey(x+101,y+40,42,enabled ? "On" : "Off",insert,enabled,PullSideMenu.TOGGLE);
             if (face.paused()) channelKey(x+36,y+5,50,"Resume",false,false,PullSideMenu.RESUME);
@@ -543,7 +543,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (action >= PullSideMenu.ADD_PULL && action < PullSideMenu.TOGGLE) {
             key.setTooltip(Tooltip.create(Component.literal("New channels start off. Set the filter, then turn the rule on.")));
         } else if (action == PullSideMenu.MODE || action == PullSideMenu.TOGGLE) {
-            key.setTooltip(Tooltip.create(Component.literal("Changing direction pauses this rule. Mixed faces need filters. Pull wins overlaps.")));
+            key.setTooltip(Tooltip.create(Component.literal("Changing direction pauses this rule. Mixed faces need filters. If both filters match, Extract wins.")));
         }
     }
 

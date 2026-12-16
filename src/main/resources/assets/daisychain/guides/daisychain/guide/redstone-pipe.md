@@ -17,7 +17,7 @@ glows bright red while it's on and goes dark when it's off, so you can tell from
 
 ## Inputs and outputs
 
-- **Inputs** are the sides with a pull plate. They read the signal of whatever they touch.
+- **Inputs** are the sides with an Extract plate. They read the signal of whatever they touch.
 - **Outputs** are the sides with an insert cap. They power the block they touch strongly, like a repeater, so redstone on the
   far side of that block reacts too.
 - The pipe reaches out on its own to redstone parts: levers, buttons, dust, repeaters, lamps, pistons, doors and friends. Sides

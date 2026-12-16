@@ -81,7 +81,7 @@ public enum PipeInfoProvider implements IBlockComponentProvider {
             CompoundTag result = accessor.getServerData();
             boolean active = !face.paused() && face.enabled() != 0 && result.getBoolean("ChannelActive")
                     && result.getInt("ChannelSide") == looked.get3DDataValue();
-            String role = face.mixed() ? "Mixed" : face.pulls()!=0 ? "Pull" : face.enabled()!=0 ? "Insert" : "Channels";
+            String role = face.mixed() ? "Mixed" : face.pulls()!=0 ? "Extract" : face.enabled()!=0 ? "Insert" : "Channels";
             tooltip.add(Component.literal(role + (active ? " · Active" : " · Inactive")));
             return;
         }

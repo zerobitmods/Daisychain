@@ -238,7 +238,7 @@ public final class LagProbe {
             first.append(teleport(level, near, "[teleport]"));
             send(level, first);
 
-            StringBuilder second = new StringBuilder(String.format(Locale.ROOT, "    %d pull side%s, %s calls/tick",
+            StringBuilder second = new StringBuilder(String.format(Locale.ROOT, "    %d Extract side%s, %s calls/tick",
                     stat.sides.size(), stat.sides.size() == 1 ? "" : "s", compact(stat.calls / tickCount)));
             second.append(movedText(stat.moved, seconds, tickCount));
             if (stat.waits > 0) {
@@ -265,7 +265,7 @@ public final class LagProbe {
 
         if (budgetHits > 0) {
             send(level, Component.literal(String.format(Locale.ROOT,
-                    "Pipes hit the per-tick limit on %,d of %,d ticks (up to %,d pulling pipes waited a tick). They "
+                    "Pipes hit the per-tick limit on %,d of %,d ticks (up to %,d extracting pipes waited a tick). They "
                             + "slow down; the server doesn't.", budgetHits, ticks, maxWaiting))
                     .withStyle(ChatFormatting.YELLOW));
         }
@@ -289,7 +289,7 @@ public final class LagProbe {
             String where = player.serverLevel() == level ? ""
                     : " once you're back in " + level.dimension().location();
             send(level, Component.literal(String.format(Locale.ROOT,
-                    "The busiest pull sides of these networks glow red for %d s%s (only you see them).",
+                    "The busiest Extract sides of these networks glow red for %d s%s (only you see them).",
                     LagHighlightPayload.SECONDS, where)).withStyle(ChatFormatting.RED));
         }
     }
@@ -310,7 +310,7 @@ public final class LagProbe {
             Direction direction = Direction.from3DDataValue(side);
             BlockState neighbor = Loaded.stateIfLoaded(level, top.extractor().pos.relative(direction));
             if (neighbor != null && !neighbor.isAir()) {
-                extra = Component.literal(". It pulls from: ").append(neighbor.getBlock().getName());
+                extra = Component.literal(". It extracts from: ").append(neighbor.getBlock().getName());
             }
         } else if (emptyShare >= 0.5 && callsPerRun >= FULL_DESTINATION_CALLS) {
             reason = String.format(Locale.ROOT, "destinations are full: %.0f%% of tries moved nothing, and each try "
@@ -320,7 +320,7 @@ public final class LagProbe {
                     + "blocks or top upgrades)", callsPerRun);
         } else if (movedNothing(stat.moved)) {
             // Step 152: "it just moves a lot" read wrong next to "moved nothing" on the line above.
-            reason = "it moved nothing while measured, its pull sides only checked for something to send";
+            reason = "it moved nothing while measured, its Extract sides only checked for something to send";
         } else {
             reason = "nothing unusual, it just moves a lot";
         }

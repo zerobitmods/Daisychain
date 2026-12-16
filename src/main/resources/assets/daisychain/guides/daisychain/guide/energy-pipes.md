@@ -14,7 +14,7 @@ item_ids:
 # Energy pipe tiers
 
 Energy pipes don't take upgrades. To move more power, you craft a faster pipe: eight pipes of one tier around the matching upgrade
-make eight pipes of the next. The line along the pipe and the rings behind its pull and insert caps show the tier.
+make eight pipes of the next. The line along the pipe and the rings behind its Extract and Insert caps show the tier.
 
 | Pipe | Up to, per tick |
 | --- | --- |
@@ -34,15 +34,15 @@ Energy pipes of every tier connect to each other and make one network. Energy go
 
 - A cheap branch only slows the machines on that branch. The main line stays fast.
 - One slow pipe in the middle of a fast line slows everything past it.
-- Each pull side sends at most what its fastest route can carry, and each machine gets at most what the route to it can carry.
+- Each Extract side sends at most what its fastest route can carry, and each machine gets at most what the route to it can carry.
 
 So you can upgrade a long line one stretch at a time and it keeps working the whole way.
 
-## Generators pull on their own
+## Automatic extraction from generators
 
-Put an energy pipe next to a generator (or a generator next to a pipe) and that side starts as a **pull side** by itself, so
+Put an energy pipe next to a generator (or a generator next to a pipe) and that side starts as an **Extract side** by itself, so
 the power starts flowing without a trip to the wrench. A **Flux Point**, which pushes its power out instead of handing it
-over, gets a pull side by itself too. Machines and batteries get an insert side as usual: the pipe never
+over, gets an Extract side by itself too. Machines and batteries get an insert side as usual: the pipe never
 starts draining a battery on its own. Other mods' cables stay insert sides too, since only you know which way they should run.
 
 It only happens when a side first connects. Wrench it back to insert and it stays that way.
@@ -50,17 +50,17 @@ It only happens when a side first connects. Wrench it back to insert and it stay
 ## Blocks that push power
 
 Some blocks never hand their power over when a pipe asks for it. They push it out on their own instead: a **Flux Point**
-is the classic, and plenty of generators and cables work the same way. Point a **pull side** at one and it catches what
+is the classic, and plenty of generators and cables work the same way. Point an **Extract side** at one and it catches what
 gets pushed in, then sends it straight on to your machines. That works on energy pipes and universal pipes, and a new
-energy pipe side next to a Flux Point starts as a pull side by itself.
+energy pipe side next to a Flux Point starts as an Extract side by itself.
 
-The pipe still keeps nothing. Power only goes in when a machine down the line wants it, at the pull side's speed, and the
+The pipe still keeps nothing. Power only goes in when a machine down the line wants it, at the Extract side's speed, and the
 rest stays in the block that pushed it. Priority, Send to and Fill to work as usual. A side set to **once per pulse** won't
 take pushed power.
 
 ## Swapping in place
 
-Hold a faster energy pipe, sneak and right-click a slower one: it's swapped on the spot. Its sides, pull settings and
+Hold a faster energy pipe, sneak and right-click a slower one: it's swapped on the spot. Its sides, Extract settings and
 filters all stay, and you get the old pipe back. It only goes up a tier, never down, so a sneak-click with a slower or equal
 pipe just places it next to the one you clicked, like any block.
 
