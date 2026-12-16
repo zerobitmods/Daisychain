@@ -21,6 +21,7 @@ import com.daisychain.filter.MatchMode;
 import com.daisychain.item.UpgradeTier;
 import com.daisychain.menu.PullSideMenu;
 import com.daisychain.network.SideStatus;
+import com.daisychain.net.RenameChannelPayload;
 import com.daisychain.net.SetFilterMatchPayload;
 import com.daisychain.net.SetFilterNumberPayload;
 import com.daisychain.net.UpdatePullSettingPayload;
@@ -162,6 +163,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private final DaisyKey[] pageKeys = new DaisyKey[2];
     /** Type-a-number box, shown over a number button while editing (Ctrl/Cmd+click the button). */
     private EditBox numberEditor;
+    private EditBox nameEditor;
+    private DaisyKey resumeKey, deleteKey;
+    private final DaisyKey[] channelKeys = new DaisyKey[8];
     private int editingSetting = -1;
     private NumberButton editingButton;
     /**
@@ -379,6 +383,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         int y = panelY;
         boolean amounts = menu.hasAmounts();
         boolean settingsDrawer = advanced && !entryMode;
+        nameEditor = null;
+        resumeKey = deleteKey = null;
         if (settingsDrawer) channelHeader(dx,y);
         y += CHANNEL_HEADER;
         boolean pullRows = settingsDrawer && !insert;
@@ -474,7 +480,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         refreshEntry();
     }
 
-    /** Screen x of the drawer panel's left edge. */
     private int preview = -1;
     private int shownChannels;
 
@@ -494,9 +499,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             int n = i;
             boolean present = face == null ? i == 0 : face.rule(i) != null;
             boolean input = face == null ? insert : (face.inserts() & (1<<i)) != 0;
-            boolean enabled = face == null || (face.enabled() & (1<<i)) != 0;
             Component label = DaisyGui.styled(Integer.toString(i+1));
-            DaisyKey key = addRenderableWidget(DaisyKey.text(x+7+i*17,y+20,16,15,() -> label,
+            channelKeys[i] = addRenderableWidget(DaisyKey.text(x+7+i*17,y+20,16,15,() -> label,
                     () -> (preview >= 0 ? preview : selected) == n,
                     input ? DaisyGui.INSERT_TINT : DaisyGui.PULL_TINT,
                     input ? DaisyGui.INSERT_INK : DaisyGui.PULL_INK,() -> {
@@ -507,8 +511,15 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                             rebuildWidgets();
                         }
                     }));
-            key.setTooltip(Tooltip.create(Component.literal("Channel "+(i+1)+" · "+(!present ? "Unused"
-                    : (input ? "Insert" : "Extract")+(enabled ? "" : " · Off")))));
+        }
+        if (preview < 0) {
+            nameEditor = addRenderableWidget(new EditBox(font,x+11,y+8,128,9,
+                    Component.translatable("screen.daisychain.channel.name")));
+            nameEditor.setBordered(false);
+            nameEditor.setMaxLength(PipeDataBlockEntity.CHANNEL_NAME_LIMIT);
+            nameEditor.setFilter(PipeDataBlockEntity::validChannelName);
+            nameEditor.setHint(Component.translatable("screen.daisychain.channel.name"));
+            nameEditor.visible = false;
         }
         if (preview >= 0) {
             channelKey(x+7,y+40,64,"Add Extract",false,false,PullSideMenu.ADD_PULL+preview);
@@ -519,8 +530,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             channelKey(x+7,y+40,42,"Extract",false,!insert,insert ? PullSideMenu.MODE : -2);
             channelKey(x+51,y+40,47,"Insert",true,insert,insert ? -2 : PullSideMenu.MODE);
             channelKey(x+101,y+40,42,enabled ? "On" : "Off",insert,enabled,PullSideMenu.TOGGLE);
-            if (face.paused()) channelKey(x+36,y+5,50,"Resume",false,false,PullSideMenu.RESUME);
-            channelKey(x+87,y+5,56,confirmDelete ? "Confirm" : "Delete",
+            if (face.paused()) resumeKey = channelKey(x+36,y+5,50,"Resume",false,false,PullSideMenu.RESUME);
+            deleteKey = channelKey(x+87,y+5,56,confirmDelete ? "Confirm" : "Delete",
                     false,confirmDelete,confirmDelete ? PullSideMenu.DELETE : -3);
         } else {
             addRenderableWidget(DaisyKey.text(x+7,y+40,136,13,() -> DaisyGui.styled("Choose 2–8 to add"),
@@ -528,7 +539,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
     }
 
-    private void channelKey(int x,int y,int width,String text,boolean input,boolean on,int action) {
+    private DaisyKey channelKey(int x,int y,int width,String text,boolean input,boolean on,int action) {
         Component label = DaisyGui.styled(text);
         DaisyKey key = addRenderableWidget(DaisyKey.text(x,y,width,13,() -> label,() -> on,
                 input ? DaisyGui.INSERT_TINT : DaisyGui.PULL_TINT,
@@ -545,8 +556,45 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         } else if (action == PullSideMenu.MODE || action == PullSideMenu.TOGGLE) {
             key.setTooltip(Tooltip.create(Component.literal("Changing direction pauses this rule. Mixed faces need filters. If both filters match, Extract wins.")));
         }
+        return key;
     }
 
+    private boolean naming() {
+        return nameEditor != null && nameEditor.visible;
+    }
+
+    private boolean overChannelTitle(double x, double y) {
+        return nameEditor != null && !naming() && x >= drawerX()+7 && x < drawerX()+(resumeKey == null ? 85 : 35)
+                && y >= panelY+5 && y < panelY+18;
+    }
+
+    private void editName(boolean editing) {
+        nameEditor.visible = editing;
+        if (deleteKey != null) deleteKey.visible = !editing;
+        if (resumeKey != null) resumeKey.visible = !editing;
+        setFocused(editing ? nameEditor : null);
+        nameEditor.setFocused(editing);
+    }
+
+    private void startNaming() {
+        var pipe = root();
+        if (pipe == null || shownChannel != menu.channel()) return;
+        editName(true);
+        nameEditor.setValue(pipe.channelName(side,shownChannel));
+        nameEditor.moveCursorToEnd(false);
+        nameEditor.setHighlightPos(0);
+    }
+
+    private void finishNaming(boolean apply) {
+        String name = nameEditor.getValue().strip();
+        var pipe = root();
+        if (apply && shownChannel == menu.channel() && pipe != null && !name.equals(pipe.channelName(side,shownChannel))) {
+            PacketDistributor.sendToServer(new RenameChannelPayload(menu.containerId,(byte)shownChannel,name));
+        }
+        editName(false);
+    }
+
+    /** Screen x of the drawer panel's left edge. */
     private int drawerX() {
         return panelX + panelWidth + gap;
     }
@@ -1077,6 +1125,12 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     /** While typing, keys go to the box (so E, Q and number keys don't close the screen or move items). */
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (naming()) {
+            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) finishNaming(true);
+            else if (keyCode == GLFW.GLFW_KEY_ESCAPE) finishNaming(false);
+            else nameEditor.keyPressed(keyCode,scanCode,modifiers);
+            return true;
+        }
         if (editingSetting >= 0) {
             if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
                 finishEditing(true);
@@ -1109,6 +1163,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     /** Typed characters go straight to the number box or the tag search while one is open. */
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
+        if (naming()) {
+            nameEditor.charTyped(codePoint,modifiers);
+            return true;
+        }
         if (editingSetting >= 0) {
             numberEditor.charTyped(codePoint, modifiers);
             return true;
@@ -1474,6 +1532,28 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
+        if (advanced && openEntry < 0 && !naming() && menu.getCarried().isEmpty()) {
+            if (overChannelTitle(mouseX,mouseY)) {
+                graphics.renderTooltip(font,font.split(Component.translatable("screen.daisychain.channel.rename"),150),mouseX,mouseY);
+                return;
+            }
+            for (int i=0; i<channelKeys.length; i++) {
+                if (!channelKeys[i].isMouseOver(mouseX,mouseY)) continue;
+                // Fetch the current name on hover, including edits from other players.
+                var pipe = root();
+                var face = pipe == null ? null : pipe.channels(side);
+                boolean present = face == null ? i == 0 : face.rule(i) != null;
+                boolean input = face == null ? insert : (face.inserts() & (1<<i)) != 0;
+                boolean enabled = face == null || (face.enabled() & (1<<i)) != 0;
+                String label = pipe == null || !present ? "" : pipe.channelName(side,i);
+                MutableComponent tip = Component.literal("Channel "+(i+1)+" · "+(!present ? "Unused"
+                        : (input ? "Insert" : "Extract")+(enabled ? "" : " · Off")));
+                if (!label.isEmpty()) tip.append("\n").append(Component.literal(label).withStyle(ChatFormatting.GRAY));
+                // Leave all eight numbers visible, even on the smallest window.
+                graphics.renderTooltip(font,font.split(tip,Math.min(160,mouseX-16)),mouseX,panelY+54);
+                return;
+            }
+        }
         if (overStatusDot(mouseX, mouseY) && menu.getCarried().isEmpty()) {
             graphics.renderComponentTooltip(font, statusTooltip(), mouseX, mouseY);
             return;
@@ -1510,6 +1590,13 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             if (editingSetting >= 0) {
                 finishEditing(false); // not a valid number: give up rather than trap the player in the box
             }
+        }
+        if (naming()) {
+            if (nameEditor.isMouseOver(mouseX,mouseY)) return super.mouseClicked(mouseX,mouseY,button);
+            finishNaming(true);
+        } else if (button == 0 && overChannelTitle(mouseX,mouseY) && menu.getCarried().isEmpty()) {
+            startNaming();
+            return true;
         }
         if (searchFocused() && !tagSearch.isMouseOver(mouseX, mouseY)) {
             unfocusSearch();
@@ -1704,7 +1791,13 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         var data = root();
         var face = data == null ? null : data.channels(side);
         String name = preview >= 0 ? "Add " + (preview+1) + "?" : (face != null && face.paused() ? "#" : "Channel ") + (menu.channel()+1);
-        DaisyGui.text(graphics,font,DaisyGui.styled(name),x,panelY+9,DaisyGui.TEXT);
+        if (naming()) {
+            int right = drawerX()+DRAWER_RIGHT;
+            DaisyGui.round(graphics,x,panelY+5,right,panelY+18,DaisyGui.FIELD_HOVER,1);
+            graphics.fill(x+1,panelY+6,right-1,panelY+17,DaisyGui.SLOT);
+        } else {
+            DaisyGui.text(graphics,font,DaisyGui.styled(name),x,panelY+9,DaisyGui.TEXT);
+        }
         for (int i=0; i<8; i++) {
             if (face == null ? i != 0 : (face.enabled() & (1<<i)) == 0) continue;
             boolean input = face == null ? insert : (face.inserts() & (1<<i)) != 0;

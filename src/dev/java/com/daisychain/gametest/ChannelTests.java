@@ -37,6 +37,77 @@ public final class ChannelTests {
     }
 
     @GameTest(template="empty")
+    public static void channelNamesFollowRules(GameTestHelper h) {
+        var pipe = line(h);
+        var registry = h.getLevel().registryAccess();
+        pipe.configureChannel(WEST,7,true,false,false);
+        pipe.channels(WEST).togglePause();
+        var save = pipe.saveWithoutMetadata(registry);
+        var names = new net.minecraft.nbt.CompoundTag();
+        var west = new net.minecraft.nbt.CompoundTag();
+        west.putString("0","Iron output");
+        west.putString("7","Coal supply");
+        names.put("west",west);
+        save.put("ChannelNames",names);
+        pipe.loadWithComponents(save,registry);
+        var synced = pipe.getUpdateTag(registry).getCompound("ChannelNames").getCompound("west");
+        h.assertTrue("Coal supply".equals(synced.getString("7")), "Channel 8 name lost on reload or sync");
+        pipe.pasteSide(EAST,false,pipe.copySide(WEST,false,registry),registry);
+        var copied = pipe.saveWithoutMetadata(registry).getCompound("ChannelNames").getCompound("east");
+        h.assertTrue(copied.equals(west),"Whole face paste lost names");
+        pipe.channels(WEST).togglePause();
+        pipe.configureChannel(WEST,7,false,false,true);
+        h.assertTrue(pipe.channels(WEST)==null,"Names changed ordinary routing");
+        pipe.configureChannel(WEST,7,true,false,false);
+        var again = pipe.saveWithoutMetadata(registry).getCompound("ChannelNames").getCompound("west");
+        h.assertTrue(!again.contains("7") && "Iron output".equals(again.getString("0")),"Deleted name leaked or 1 lost");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
+    public static void channelNamesRejectBadInput(GameTestHelper h) {
+        var pipe = line(h);
+        var registry = h.getLevel().registryAccess();
+        var copy = pipe.copySide(EAST,true,registry);
+        var names = new net.minecraft.nbt.CompoundTag();
+        names.putString("0","  Furnace  ");
+        names.putString("2","Missing channel");
+        copy.put("ChannelNames",names);
+        pipe.pasteSide(EAST,true,copy,registry);
+        var synced = pipe.getUpdateTag(registry).getCompound("ChannelNames").getCompound("east");
+        h.assertTrue("Furnace".equals(synced.getString("0")) && !synced.contains("2"),"Expected only a trimmed name on ordinary 1");
+        h.assertFalse(pipe.hasChannels(),"Naming ordinary 1 changed routing");
+        for (String invalid : List.of(" ", "a".repeat(25), "x\ny", "§cRed", "x\u202Ey")) {
+            names.putString("0",invalid);
+            pipe.pasteSide(EAST,true,copy,registry);
+            h.assertFalse(pipe.getUpdateTag(registry).contains("ChannelNames"),"Unsafe or empty name kept");
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
+    public static void channelRenameIsLocal(GameTestHelper h) {
+        var pipe = line(h);
+        var registry = h.getLevel().registryAccess();
+        pipe.renameChannel(EAST,0,"  Iron  ");
+        pipe.renameChannel(EAST,7,"Missing");
+        pipe.renameChannel(WEST,0,"Coal");
+        pipe.renameChannel(WEST,0,"§cBad");
+        pipe.renameChannel(WEST,0,"z".repeat(25));
+        h.assertTrue("Iron".equals(pipe.channelName(EAST,0)) && pipe.channelName(EAST,7).isEmpty()
+                && "Coal".equals(pipe.channelName(WEST,0)) && !pipe.hasChannels(),"Rename changed another target");
+        pipe.configureChannel(WEST,1,true,true,false);
+        pipe.renameChannel(WEST,1,"Fuel");
+        pipe.configureChannel(WEST,1,false,false,false);
+        pipe.loadWithComponents(pipe.saveWithoutMetadata(registry),registry);
+        h.assertTrue("Fuel".equals(pipe.channelName(WEST,1)) && pipe.channels(WEST).enabled()==1,
+                "Name or state changed after disabling and changing direction");
+        pipe.renameChannel(WEST,1,"");
+        h.assertTrue(pipe.channelName(WEST,1).isEmpty(),"Blank edit did not remove the name");
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
     public static void channelsSurviveLoad(GameTestHelper h) {
         var data = line(h);
         var registry = h.getLevel().registryAccess();

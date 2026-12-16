@@ -66,6 +66,8 @@
   "screen.daisychain.add_from_block.help": "Lists what's in the block on this side, once each, in the free filter slots",
   "message.daisychain.filter_added": "Added %s to the filter",
   "message.daisychain.filter_added_none": "Nothing new to add from that block",
+  "screen.daisychain.channel.name": "Channel name",
+  "screen.daisychain.channel.rename": "Click to name this channel. Hover over its number to see the name. Leave blank to clear.",
   "screen.daisychain.channel.clear": "Clear",
   "screen.daisychain.channel.confirm": "Confirm",
   "screen.daisychain.clear_filter": "Clear filter",

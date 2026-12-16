@@ -22,9 +22,10 @@ public final class DaisychainNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // Version 9 syncs the selected channel in the same menu and identifies it on setting edits. A client and
-        // server with different packet sets refuse to connect.
-        PayloadRegistrar registrar = event.registrar("9");
+        // Version 10 adds optional names to the selected channel.
+        PayloadRegistrar registrar = event.registrar("10");
+        registrar.playToServer(RenameChannelPayload.TYPE, RenameChannelPayload.STREAM_CODEC,
+                DaisychainNetwork::handleRenameChannel);
         registrar.playToServer(UpdatePullSettingPayload.TYPE, UpdatePullSettingPayload.STREAM_CODEC,
                 DaisychainNetwork::handleUpdatePullSetting);
         registrar.playToServer(SetSideModePayload.TYPE, SetSideModePayload.STREAM_CODEC,
@@ -112,6 +113,13 @@ public final class DaisychainNetwork {
             return;
         }
         menu.setMatch(payload.slot(), payload.mode(), payload.value());
+    }
+
+    private static void handleRenameChannel(RenameChannelPayload payload, IPayloadContext context) {
+        if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof PullSideMenu menu
+                && menu.containerId == payload.containerId()) {
+            menu.renameChannel(player,payload.channel(),payload.name());
+        }
     }
 
     private static void handleOpenPullSide(OpenPullSidePayload payload, IPayloadContext context) {

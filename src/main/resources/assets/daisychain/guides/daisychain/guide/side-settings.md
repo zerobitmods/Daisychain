@@ -38,6 +38,14 @@ There are two views, and the pipe remembers which one you picked:
 The sliders key at the end of the key row flips between them. If something only Advanced can show is in use, that key gets a small
 dot, so nothing hides from you.
 
+## Channel names
+
+In Advanced, click the **Channel 1** title (or **#1** while paused) to name the selected channel.
+Type up to 24 characters. Enter or a click elsewhere saves the name. Escape cancels. Save a blank name to clear it.
+
+Hover over a number to see its name. Names belong to this side and apply across its resource tabs.
+The pipe matches numbers, so two sides can use different names for the same channel.
+
 ## The key row
 
 Right under the filter, from left to right:

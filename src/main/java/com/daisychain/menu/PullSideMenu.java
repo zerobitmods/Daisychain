@@ -110,6 +110,12 @@ public final class PullSideMenu extends AbstractContainerMenu {
 
     public int channel() { return channel; }
 
+    public void renameChannel(Player player, int target, String name) {
+        if (data != null && !simpleView && target == channel && mayEdit(player)) {
+            data.renameChannel(side,channel,name);
+        }
+    }
+
     /** Reject an edit sent before the newly selected channel reached the client. */
     public byte settingTarget() { return (byte) ((channel << 2) | resource); }
     public PipeDataBlockEntity rule() { return rule; }

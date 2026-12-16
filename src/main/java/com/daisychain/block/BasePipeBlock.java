@@ -263,7 +263,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
      */
     private static boolean hasStoredSettings(BlockGetter level, BlockPos pos, BlockState state) {
         PipeDataBlockEntity data = getData(level, pos, state);
-        return data != null && (data.hasChannels() || data.hasUpgrades() || data.hasInsertSettings() || data.hasPullSettings()
+        return data != null && (data.hasChannels() || data.hasChannelNames() || data.hasUpgrades() || data.hasInsertSettings() || data.hasPullSettings()
                 || data.hasCover() || data.outputMask() != 0); // step 163: wrenched redstone outputs
     }
 

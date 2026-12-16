@@ -139,6 +139,73 @@ public final class PipeDataBlockEntity extends BlockEntity {
     private BlockState cover;
 
     private ChannelFace[] faces;
+    // Independent of routing. Ordinary channel 1 can have a label without creating a ChannelFace.
+    public static final int CHANNEL_NAME_LIMIT = 24;
+    private String[][] channelNames;
+
+    boolean hasChannelNames() { return channelNames != null; }
+
+    public String channelName(Direction side, int index) {
+        if (channelNames == null || index < 0 || index >= ChannelFace.LIMIT) return "";
+        String[] row = channelNames[side.get3DDataValue()];
+        return row == null || row[index] == null ? "" : row[index];
+    }
+
+    public static boolean validChannelName(String text) {
+        return text.length() <= CHANNEL_NAME_LIMIT && text.codePoints().noneMatch(c ->
+                c == '§' || Character.isISOControl(c) || Character.getType(c) == Character.FORMAT
+                || Character.getType(c) == Character.SURROGATE || c == 0x2028 || c == 0x2029);
+    }
+
+    public void renameChannel(Direction side, int index, String text) {
+        if (owner != null || kind().isRedstone() || index < 0 || index >= ChannelFace.LIMIT
+                || !validChannelName(text)) return;
+        ChannelFace face = channels(side);
+        if (face == null ? index != 0 : face.rule(index) == null) return;
+        String name = text.strip();
+        if (name.equals(channelName(side,index))) return;
+        storeName(side,index,name);
+        setChanged();
+        if (level instanceof ServerLevel server) {
+            server.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),Block.UPDATE_CLIENTS);
+        }
+    }
+
+    private void storeName(Direction side, int index, String name) {
+        int d = side.get3DDataValue();
+        if (name.isEmpty()) {
+            if (channelNames == null || channelNames[d] == null) return;
+            channelNames[d][index] = null;
+            for (String label : channelNames[d]) if (label != null) return;
+            channelNames[d] = null;
+            for (String[] row : channelNames) if (row != null) return;
+            channelNames = null;
+        } else {
+            if (channelNames == null) channelNames = new String[6][];
+            if (channelNames[d] == null) channelNames[d] = new String[ChannelFace.LIMIT];
+            channelNames[d][index] = name;
+        }
+    }
+
+    private void saveNames(CompoundTag tag, String key, Direction side) {
+        if (channelNames == null || channelNames[side.get3DDataValue()] == null) return;
+        CompoundTag names = new CompoundTag();
+        for (int i = 0; i < ChannelFace.LIMIT; i++) {
+            String name = channelName(side,i);
+            if (!name.isEmpty()) names.putString(Integer.toString(i),name);
+        }
+        tag.put(key,names);
+    }
+
+    private void loadNames(Direction side, CompoundTag names) {
+        ChannelFace face = channels(side);
+        for (int i = 0; i < ChannelFace.LIMIT; i++) {
+            String name = names.getString(Integer.toString(i));
+            boolean present = face == null ? i == 0 : face.rule(i) != null;
+            storeName(side,i,present && validChannelName(name) ? name.strip() : "");
+        }
+    }
+
     // Extra rule settings are detached. They never tick, own upgrades or register in the world.
     private PipeDataBlockEntity owner;
 
@@ -165,6 +232,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
             pasteRule(side,false,new CompoundTag(),level.registryAccess());
             pasteRule(side,true,new CompoundTag(),level.registryAccess());
         }
+        if (delete) storeName(side,index,"");
         face.configure(index,insert,enabled,delete);
         channelsChanged(side);
     }
@@ -215,6 +283,11 @@ public final class PipeDataBlockEntity extends BlockEntity {
     }
 
     private void saveChannels(CompoundTag tag, HolderLookup.Provider registry, boolean client) {
+        if (channelNames != null) {
+            CompoundTag names = new CompoundTag();
+            for (Direction side : Direction.values()) saveNames(names,side.getName(),side);
+            tag.put("ChannelNames",names);
+        }
         if (faces == null) return;
         CompoundTag saved = new CompoundTag();
         int mask = 0;
@@ -822,6 +895,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
      */
     public CompoundTag copySide(Direction side, boolean insert, HolderLookup.Provider registries) {
         CompoundTag result = copyRule(side,insert,registries);
+        saveNames(result,"ChannelNames",side);
         ChannelFace face = channels(side);
         if (face != null) {
             CompoundTag channels = face.save(registries,true);
@@ -938,6 +1012,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
             if (faces == null) faces = new ChannelFace[6];
             faces[side.get3DDataValue()] = face;
             face.restorePause(saved.getBoolean("Paused"));
+            loadNames(side,tag.getCompound("ChannelNames"));
             pasteRule(side,false,saved.getCompound("0").getCompound("Pull"),registries);
             pasteRule(side,true,saved.getCompound("0").getCompound("Insert"),registries);
             channelsChanged(side);
@@ -948,6 +1023,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
             if (java.util.Arrays.equals(faces,new ChannelFace[6])) faces = null;
             channelsEdited();
         }
+        loadNames(side,tag.getCompound("ChannelNames"));
         pasteRule(side,insert,tag,registries);
     }
 
@@ -1339,6 +1415,13 @@ public final class PipeDataBlockEntity extends BlockEntity {
                 if (saved.contains(side.getName()) || (expectedFaces & (1 << index)) != 0) {
                     faces[index] = ChannelFace.read(this,side,saved.getCompound(side.getName()),registries,client);
                 }
+            }
+        }
+        channelNames = null;
+        if (owner == null && !kind.isRedstone() && tag.contains("ChannelNames",Tag.TAG_COMPOUND)) {
+            CompoundTag names = tag.getCompound("ChannelNames");
+            for (Direction side : Direction.values()) {
+                if (names.contains(side.getName())) loadNames(side,names.getCompound(side.getName()));
             }
         }
         // Step 125: disk saves and client updates both carry the cover when there is one; missing = none.
