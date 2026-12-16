@@ -378,6 +378,32 @@ public final class PipeNetwork {
         private final BlockPos pipePos;
         private final Direction side;
         private final boolean extract;
+        int channel;
+        int physicalIndex = -1;
+        com.daisychain.block.ChannelFace face;
+
+        void received(long now) {
+            if (face != null) face.moved(now);
+        }
+
+        // A Mixed machine never takes a resource that it would immediately send out again.
+        private boolean overlaps(int resource, Object value, ChemicalOps<?, ?> ops) {
+            if (face == null || !face.mixed()) return false;
+            for (int bits = face.pulls(); bits != 0; bits &= bits - 1) {
+                int i = Integer.numberOfTrailingZeros(bits);
+                if (!face.allows(i,resource,false)) continue;
+                var settings = face.rule(i);
+                ItemFilter filter = settings.activeFilter(side,resource);
+                boolean deny = settings.filterDenies(side,resource);
+                if (filter == null || switch (resource) {
+                    case PipeKind.ITEMS -> filter.test((ItemStack)value,deny);
+                    case PipeKind.FLUIDS -> filter.testFluid((FluidStack)value,deny);
+                    case PipeKind.CHEMICALS -> filter.testChemical(ops,value,deny);
+                    default -> true;
+                }) return true;
+            }
+            return false;
+        }
         private final BlockPos targetPos;
         /** Review R4: the target is in another chunk than the pipe. */
         private final boolean crossChunk;
@@ -572,7 +598,7 @@ public final class PipeNetwork {
          * only where Mekanism errors are caught (ChemicalTransfer). No allocation.
          */
         public boolean acceptsChemical(ChemicalOps<?, ?> ops, Object chemical) {
-            if (redstoneBlocked || (insertOffMask & (1 << PipeKind.CHEMICALS)) != 0) {
+            if (redstoneBlocked || overlaps(PipeKind.CHEMICALS,chemical,ops) || (insertOffMask & (1 << PipeKind.CHEMICALS)) != 0) {
                 return false;
             }
             ItemFilter filter = insertFilters[PipeKind.CHEMICALS];
@@ -599,7 +625,7 @@ public final class PipeNetwork {
 
         /** Energy: false if this insert side is switched off for energy (step 33a). */
         public boolean acceptsEnergy() {
-            return !redstoneBlocked && (insertOffMask & (1 << PipeKind.ENERGY_RES)) == 0;
+            return !redstoneBlocked && !overlaps(PipeKind.ENERGY_RES,null,null) && (insertOffMask & (1 << PipeKind.ENERGY_RES)) == 0;
         }
 
         /** Energy pipes: Max stock in FE (0 = no limit). Energy has no filter, so it is always the side's value. */
@@ -617,7 +643,7 @@ public final class PipeNetwork {
          * the pipe's own, so edits to its entries apply at once; no allocation.
          */
         public boolean accepts(ItemStack stack) {
-            if (redstoneBlocked || (insertOffMask & (1 << PipeKind.ITEMS)) != 0) {
+            if (redstoneBlocked || overlaps(PipeKind.ITEMS,stack,null) || (insertOffMask & (1 << PipeKind.ITEMS)) != 0) {
                 return false;
             }
             ItemFilter filter = insertFilters[PipeKind.ITEMS];
@@ -626,7 +652,7 @@ public final class PipeNetwork {
 
         /** Fluid pipes: true if this destination's insert filter lets the fluid in (always without one). */
         public boolean acceptsFluid(FluidStack stack) {
-            if (redstoneBlocked || (insertOffMask & (1 << PipeKind.FLUIDS)) != 0) {
+            if (redstoneBlocked || overlaps(PipeKind.FLUIDS,stack,null) || (insertOffMask & (1 << PipeKind.FLUIDS)) != 0) {
                 return false;
             }
             ItemFilter filter = insertFilters[PipeKind.FLUIDS];

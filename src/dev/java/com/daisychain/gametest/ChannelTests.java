@@ -46,7 +46,10 @@ public final class ChannelTests {
         var sink = barrel(h,3);
         for (int i=0;i<27;i++) source.setItem(i,new ItemStack(Items.STONE,64));
         pipe.setUpgradeLevel(WEST, 2);
-        // Configure numbered rules here after recording the baseline.
+        for (int i=1;i<n;i++) {
+            pipe.configureChannel(WEST,i,false,true,false);
+            pipe.configureChannel(EAST,i,true,true,false);
+        }
         var manager = NetworkManager.get(h.getLevel());
         for (int t=60;t<=120;t+=20) {
             int tick = t;
@@ -72,5 +75,49 @@ public final class ChannelTests {
         h.assertTrue(data.saveWithoutMetadata(registry).getCompound("Channels").getCompound("west")
                 .getBoolean("Paused"), "Damaged channel data must stay paused");
         h.succeed();
+    }
+
+    @GameTest(template="empty",timeoutTicks=100)
+    public static void channelsRouteBothWays(GameTestHelper h) {
+        var pipe = line(h);
+        var west = barrel(h,1);
+        var east = barrel(h,3);
+        west.setItem(0,new ItemStack(Items.STONE,8));
+        east.setItem(0,new ItemStack(Items.COAL,8));
+        pipe.configureChannel(WEST,1,true,true,false);
+        pipe.configureChannel(EAST,1,false,true,false);
+        for (Direction side : List.of(WEST,EAST)) {
+            pipe.setFilterEntry(side,0,new ItemStack(Items.STONE),side==EAST,0);
+            pipe.channels(side).rule(1).setFilterEntry(side,0,new ItemStack(Items.COAL),side==WEST,0);
+        }
+        var registry = h.getLevel().registryAccess();
+        pipe.configureChannel(WEST,7,false,false,false);
+        pipe.channels(WEST).togglePause();
+        pipe.loadWithComponents(pipe.saveWithoutMetadata(registry),registry);
+        h.assertTrue(pipe.channels(WEST).paused() && pipe.channels(WEST).enabled()==3,"Pause and flags");
+        pipe.channels(WEST).togglePause();
+        h.assertTrue(!pipe.channels(WEST).runs(7,false),"Disabled rule resumed");
+        h.runAfterDelay(70,()->{
+            h.assertTrue(west.countItem(Items.COAL)>0 && east.countItem(Items.STONE)>0,"Missing mixed transfer");
+            for (var item : List.of(Items.STONE,Items.COAL))
+                h.assertTrue(west.countItem(item)+east.countItem(item)==8,"Loss or duplication");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="empty",timeoutTicks=100)
+    public static void channelTwoCannotSendToOrdinary(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.configureChannel(WEST,1,false,true,false);
+        pipe.configureChannel(WEST,0,false,false,false);
+        barrel(h,1).setItem(0,new ItemStack(Items.STONE,64));
+        h.runAfterDelay(40,()->{
+            h.assertTrue(barrel(h,3).isEmpty(),"Channel two leaked into channel one");
+            pipe.configureChannel(EAST,1,true,true,false);
+        });
+        h.runAfterDelay(80,()->{
+            h.assertTrue(barrel(h,3).countItem(Items.STONE)>0,"No matching delivery");
+            h.succeed();
+        });
     }
 }

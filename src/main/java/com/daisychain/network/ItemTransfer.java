@@ -705,6 +705,7 @@ final class ItemTransfer {
                     return moved + (got - back);
                 }
             }
+            destination.received(level.getGameTime());
             moved += got;
             if (got != took) {
                 return moved; // the source gave something else than it offered: stop here, nothing is in doubt
