@@ -14,6 +14,10 @@ final class ChannelSchedule {
     final byte[] status = new byte[SIZE];
     final boolean[] pending = new boolean[SIZE];
     final int[] cursor = new int[PipeKind.RESOURCE_COUNT];
+    final int[] turns = new int[SIZE];
+    // Retain each blocked result while that channel backs off. An empty sibling may retry sooner.
+    int waiting, unmatched;
+
     final ItemTransfer.Scan[] scans = new ItemTransfer.Scan[ChannelFace.LIMIT];
     final int[] slots = new int[ChannelFace.LIMIT];
     int firstResource;
@@ -22,7 +26,15 @@ final class ChannelSchedule {
         Arrays.fill(lastSent, Long.MIN_VALUE / 2);
     }
 
+    void recordStatus(int slot, int value) {
+        status[slot] = (byte) value;
+        int bit = 1 << slot;
+        waiting = value == SideStatus.WAITING ? waiting | bit : waiting & ~bit;
+        unmatched = value == SideStatus.NO_MATCHING_INSERT ? unmatched | bit : unmatched & ~bit;
+    }
+
     void wake() {
+        waiting = unmatched = 0;
         Arrays.fill(status,(byte) SideStatus.STARTING);
         Arrays.fill(retry,0);
         Arrays.fill(backoff,0);

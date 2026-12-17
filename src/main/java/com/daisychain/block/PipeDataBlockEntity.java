@@ -288,6 +288,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         int bit = 1 << side.get3DDataValue();
         setMasks(pull ? extractMask | bit : extractMask & ~bit,removed ? disconnectMask | bit : disconnectMask);
         if (level instanceof ServerLevel server) {
+            NetworkManager.get(server).resetStuck(worldPosition,side);
             BasePipeBlock.refreshArms(server,worldPosition);
             channelsEdited();
         }

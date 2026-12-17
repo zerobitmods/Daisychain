@@ -482,7 +482,8 @@ public final class NetworkManager {
                     if (face != null) {
                         face.moved(now);
                         schedule.cursor[energy] = (channel+1)%ChannelFace.LIMIT;
-                        schedule.status[k] = SideStatus.MOVING;
+                        schedule.recordStatus(k, SideStatus.MOVING);
+                        extractor.stuckSince[s] = 0;
                         schedule.lastSent[k] = now;
                     }
                     extractor.addEnergyUsed(s,moved);
@@ -916,10 +917,17 @@ public final class NetworkManager {
         return lastSecondBudgetHits;
     }
 
+    /** A channel edit can remove the last blocked channel or restore an ordinary side.
+     * Only the edited side loses its previous waiting time, even though the network wakes. */
+    public void resetStuck(BlockPos pos, Direction side) {
+        Extractor extractor = extractorsByPos.get(pos.asLong());
+        if (extractor != null) extractor.stuckSince[side.get3DDataValue()] = 0;
+    }
+
     /** Step 198: remembers since when a side has had something to send that went nowhere (for /daisychain stuck). */
-    private static void noteStuck(Extractor extractor, int side, int moved, boolean noDestination, boolean sawItems,
+    private static void noteStuck(Extractor extractor, int side, boolean moved, boolean noDestination, boolean sawItems,
                                   long now) {
-        if (moved > 0 || !(sawItems || noDestination)) {
+        if (moved || !(sawItems || noDestination)) {
             extractor.stuckSince[side] = 0;
         } else if (extractor.stuckSince[side] == 0) {
             extractor.stuckSince[side] = Math.max(1, now);
@@ -985,11 +993,20 @@ public final class NetworkManager {
             for (int side = 0; side < 6; side++) {
                 long since = extractor.stuckSince[side];
                 if (since > 0 && now - since >= minTicks && (extractor.extractMask & (1 << side)) != 0) {
+                    Direction direction = Direction.from3DDataValue(side);
                     int status = SideStatus.STARTING;
-                    for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
-                        status = SideStatus.better(status, extractor.sideStatus[resource * 6 + side]);
+                    var face = extractor.data.channels(direction);
+                    if (face != null) {
+                        var schedule = extractor.schedules == null ? null : extractor.schedules[side];
+                        if (face.paused() || face.pulls() == 0 || schedule == null
+                                || (schedule.waiting | schedule.unmatched) == 0) continue;
+                        status = schedule.waiting != 0 ? SideStatus.WAITING : SideStatus.NO_DESTINATION;
+                    } else {
+                        for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
+                            status = SideStatus.better(status, extractor.sideStatus[resource * 6 + side]);
+                        }
                     }
-                    out.add(new StuckSide(extractor.pos, Direction.from3DDataValue(side), since, status));
+                    out.add(new StuckSide(extractor.pos, direction, since, status));
                 }
             }
         }
@@ -1245,7 +1262,7 @@ public final class NetworkManager {
                     itemsBlocked |= resource == PipeKind.ITEMS && movedNow == 0 && extractor.sawItems;
                 }
                 extractor.sawItems = saw; // any resource had something to give (backoff below)
-                noteStuck(extractor, side, moved, noDestination, saw, now);
+                noteStuck(extractor, side, moved > 0, noDestination, saw, now);
             } else if (data.pullsResource(direction, extractor.kind.resource())) {
                 moved = transfer(extractor, direction, extractor.kind.resource(), tier, data, maxSlots, maxCalls);
                 if (moved > 0) {
@@ -1256,7 +1273,7 @@ public final class NetworkManager {
                 extractor.sideStatus[extractor.kind.resource() * 6 + side] =
                         (byte) status(moved, noDestination, extractor.sawItems);
                 noteMoved(extractor, extractor.kind.resource() * 6 + side, moved, now);
-                noteStuck(extractor, side, moved, noDestination, extractor.sawItems, now);
+                noteStuck(extractor, side, moved > 0, noDestination, extractor.sawItems, now);
             } else {
                 extractor.stuckSince[side] = 0; // step 204: this side's pulling is switched off
             }
@@ -1276,23 +1293,9 @@ public final class NetworkManager {
             extractor.idleMask &= ~bit;
             if (moved > 0) {
                 extractor.sideBackoff[side] = 1;
-            } else if (!extractor.sawItems) {
-                // Step 38: nothing to pull (empty source, or nothing the filter wants). Each check is cheap, but
-                // thousands of idle pipes add up and used the whole per-tick call limit, making busy pipes wait. So
-                // check less often, but never wait longer than max_empty_wait_ticks (or the normal interval if that is
-                // longer); items that show up are picked up within that time.
-                int cap = Math.max(1, maxEmptyWait / interval);
-                extractor.sideBackoff[side] = Math.min(cap, extractor.sideBackoff[side] * 2);
             } else {
-                // Items are waiting but every destination refused them: this is the expensive case, so slow down.
-                // Decision 2 (zerobit, 2026-11-09; review R6): for items, down to at least blocked_wait_ticks between
-                // tries. max_backoff_multiplier alone let the fastest upgrades (1 tick apart) walk a full storage
-                // again every 4 ticks. Fluids and energy keep the old limit: asking a full tank or machine is cheap,
-                // and a machine with a small buffer shouldn't wait a second for its power.
-                int cap = itemsBlocked ? Math.max(maxBackoff, (blockedWait + interval - 1) / interval) : maxBackoff;
-                if (extractor.sideBackoff[side] < cap) {
-                    extractor.sideBackoff[side] = Math.min(cap, extractor.sideBackoff[side] * 2);
-                }
+                extractor.sideBackoff[side] = retryFactor(extractor.sideBackoff[side], interval,
+                        extractor.sawItems, itemsBlocked, maxBackoff);
             }
             // Spread pipes over the interval so they don't all run on the same tick. Step 123: over at most 20 ticks,
             // so a side set to send every 2 minutes doesn't wait up to 2 more after being woken.
@@ -1308,14 +1311,27 @@ public final class NetworkManager {
         extractor.nextRun = next;
     }
 
+    // Empty sources are checked within maxEmptyWait (or one interval if longer). A full item
+    // inventory costs more to scan, so round its minimum wait up. Tanks and energy use the multiplier.
+    private int retryFactor(int previous, int interval, boolean saw, boolean itemsBlocked, int maxBackoff) {
+        int cap = !saw ? Math.max(1, maxEmptyWait / interval)
+                : itemsBlocked ? Math.max(maxBackoff, (blockedWait + interval - 1) / interval) : maxBackoff;
+        return Math.min(cap, Math.max(1, previous) * 2);
+    }
+
     private long runChannels(Extractor e, ChannelFace face, long now, int maxSlots, int maxCalls, int maxBackoff) {
-        if (face.paused() || face.pulls() == 0) return Long.MAX_VALUE;
         Direction direction = face.side;
         int side = direction.get3DDataValue();
+        if (face.paused() || face.pulls() == 0) {
+            e.stuckSince[side] = 0;
+            return Long.MAX_VALUE;
+        }
         ChannelSchedule schedule = e.schedule(side);
         int tier = e.speedTier(e.data,direction);
         long next = Long.MAX_VALUE;
         int start = schedule.firstResource;
+        boolean movedAny = false;
+        resources:
         for (int offset=0; offset<PipeKind.RESOURCE_COUNT; offset++) {
             int r = (start + offset) % PipeKind.RESOURCE_COUNT;
             if (!e.kind.carries(r)) continue;
@@ -1345,8 +1361,8 @@ public final class NetworkManager {
                     continue;
                 }
                 if (!schedule.permitted(e,rule.redstoneMode(direction),k,false)) {
-                    schedule.status[k] = rule.redstoneMode(direction) == RedstoneMode.PULSE
-                            ? (byte) SideStatus.WAITING_FOR_PULSE : (byte) SideStatus.REDSTONE_OFF;
+                    schedule.recordStatus(k, rule.redstoneMode(direction) == RedstoneMode.PULSE
+                            ? SideStatus.WAITING_FOR_PULSE : SideStatus.REDSTONE_OFF);
                     if (!e.poweredKnown) next = Math.min(next,now+20);
                     continue;
                 }
@@ -1359,7 +1375,8 @@ public final class NetworkManager {
                     outOfBudget = true;
                     schedule.cursor[r] = i;
                     schedule.firstResource = r;
-                    return now+1;
+                    next = now+1;
+                    break resources;
                 }
                 schedule.pending[k] = false;
                 e.emptyItemScan = false;
@@ -1372,8 +1389,8 @@ public final class NetworkManager {
                 int moved;
                 try {
                     moved = empty ? 0 : transfer(e,direction,r,tier,rule,maxSlots,callsLeft);
-                    schedule.status[k] = e.destinations.isEmpty() ? (byte) SideStatus.NO_MATCHING_INSERT
-                            : (byte) status(moved,false,e.sawItems);
+                    schedule.recordStatus(k, e.destinations.isEmpty() ? SideStatus.NO_MATCHING_INSERT
+                            : status(moved,false,e.sawItems));
                     empty |= r == PipeKind.ITEMS && e.emptyItemScan;
                 } finally {
                     schedule.scans[i] = e.itemScans[side];
@@ -1388,6 +1405,7 @@ public final class NetworkManager {
                 if (moved > 0) {
                     left -= moved;
                     sent += moved;
+                    movedAny = true;
                     schedule.lastSent[k] = now;
                     schedule.backoff[k] = 0;
                     schedule.cursor[r] = (i+1)%ChannelFace.LIMIT;
@@ -1397,7 +1415,7 @@ public final class NetworkManager {
                     noteMoved(e,slot,moved,now);
                     next = Math.min(next,now+interval);
                 } else {
-                    int factor = Math.max(1,Math.min(maxBackoff,schedule.backoff[k]*2));
+                    int factor = retryFactor(schedule.backoff[k], delay, e.sawItems, r == PipeKind.ITEMS, maxBackoff);
                     schedule.backoff[k] = factor;
                     schedule.retry[k] = now+(long)delay*factor;
                     next = Math.min(next,schedule.retry[k]);
@@ -1406,6 +1424,7 @@ public final class NetworkManager {
             }
             e.sideStatus[slot] = (byte) status(sent,false,saw);
         }
+        noteStuck(e, side, movedAny, schedule.unmatched != 0, schedule.waiting != 0, now);
         return next;
     }
 

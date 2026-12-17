@@ -1,6 +1,7 @@
 package com.daisychain.network;
 
 import com.daisychain.compat.Chemicals;
+import com.daisychain.block.ChannelFace;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
@@ -61,17 +62,26 @@ final class Extractor {
     // Overflow groups have independent turns. Keep the one-priority path allocation-free.
     private final Int2IntOpenHashMap[] overflowTurns = new Int2IntOpenHashMap[PipeKind.RESOURCE_COUNT];
 
+    // select() pairs the destination list with its turns, including during energy pushes.
+    private int selectedChannel;
+
+    private int overflowKey(int side, int from) {
+        return (from * 6 + side) * ChannelFace.LIMIT + selectedChannel;
+    }
+
     int turn(int resource, int side, int from) {
         if (from == 0) {
-            return roundRobin[resource * 6 + side];
+            return selectedChannel == 0 ? roundRobin[resource * 6 + side]
+                    : schedules[side].turns[resource * ChannelFace.LIMIT + selectedChannel];
         }
         var turns = overflowTurns[resource];
-        return turns == null ? from : turns.getOrDefault(from * 6 + side, from);
+        return turns == null ? from : turns.getOrDefault(overflowKey(side, from), from);
     }
 
     void rememberTurn(int resource, int side, int from, int next) {
         if (from == 0) {
-            roundRobin[resource * 6 + side] = next;
+            if (selectedChannel == 0) roundRobin[resource * 6 + side] = next;
+            else schedules[side].turns[resource * ChannelFace.LIMIT + selectedChannel] = next;
         } else {
             if (overflowTurns[resource] == null) {
                 if (next == from) {
@@ -79,7 +89,7 @@ final class Extractor {
                 }
                 overflowTurns[resource] = new Int2IntOpenHashMap(2);
             }
-            overflowTurns[resource].put(from * 6 + side, next);
+            overflowTurns[resource].put(overflowKey(side, from), next);
         }
     }
     /** Step 108: SideStatus per side per resource (index = resource * 6 + side), from the side's last run. */
@@ -209,6 +219,7 @@ final class Extractor {
     }
 
     void select(int channel) {
+        selectedChannel = channel;
         destinations = channel == 0 ? ordinary : numbered == null || numbered[channel] == null
                 ? EMPTY : numbered[channel];
         if (destinationsFarthest != null) destinationsFarthest.clear();
@@ -227,7 +238,7 @@ final class Extractor {
                 if (keep != i) ordinary.set(keep,endpoint);
                 keep++;
             } else {
-                if (numbered == null) numbered = new ArrayList[com.daisychain.block.ChannelFace.LIMIT];
+                if (numbered == null) numbered = new ArrayList[ChannelFace.LIMIT];
                 if (numbered[channel] == null) numbered[channel] = new ArrayList<>();
                 numbered[channel].add(endpoint);
             }
