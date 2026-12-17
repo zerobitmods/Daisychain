@@ -1,5 +1,6 @@
 package com.daisychain.network;
 
+import com.daisychain.block.ChannelFace;
 import com.daisychain.compat.Chemicals;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
@@ -60,17 +61,27 @@ final class Extractor {
     // Overflow groups have independent turns. Keep the one-priority path allocation-free.
     private final Int2IntOpenHashMap[] overflowTurns = new Int2IntOpenHashMap[PipeKind.RESOURCE_COUNT];
 
+    // select() brackets both scheduled pulls and externally pushed energy. Channel 1 keeps the
+    // ordinary cursor, so adding channels never changes its turn or allocates for plain faces.
+    private int selectedChannel;
+
+    private int overflowKey(int side, int from) {
+        return (from * 6 + side) * ChannelFace.LIMIT + selectedChannel;
+    }
+
     int turn(int resource, int side, int from) {
         if (from == 0) {
-            return roundRobin[resource * 6 + side];
+            return selectedChannel == 0 ? roundRobin[resource * 6 + side]
+                    : schedule(side).turns[resource * ChannelFace.LIMIT + selectedChannel];
         }
         var turns = overflowTurns[resource];
-        return turns == null ? from : turns.getOrDefault(from * 6 + side, from);
+        return turns == null ? from : turns.getOrDefault(overflowKey(side, from), from);
     }
 
     void rememberTurn(int resource, int side, int from, int next) {
         if (from == 0) {
-            roundRobin[resource * 6 + side] = next;
+            if (selectedChannel == 0) roundRobin[resource * 6 + side] = next;
+            else schedule(side).turns[resource * ChannelFace.LIMIT + selectedChannel] = next;
         } else {
             if (overflowTurns[resource] == null) {
                 if (next == from) {
@@ -78,7 +89,7 @@ final class Extractor {
                 }
                 overflowTurns[resource] = new Int2IntOpenHashMap(2);
             }
-            overflowTurns[resource].put(from * 6 + side, next);
+            overflowTurns[resource].put(overflowKey(side, from), next);
         }
     }
     /** Step 108: SideStatus per side per resource (index = resource * 6 + side), from the side's last run. */
@@ -214,6 +225,7 @@ final class Extractor {
     }
 
     void select(int channel) {
+        selectedChannel = channel;
         destinations = channel == 0 ? ordinary : numbered == null || numbered[channel] == null
                 ? EMPTY : numbered[channel];
         if (destinationsFarthest != null) destinationsFarthest.clear();
@@ -632,8 +644,14 @@ final class Extractor {
                 }
             }
         }
-        if (schedules != null) for (ChannelSchedule schedule : schedules) {
-            if (schedule != null) schedule.wake();
+        if (schedules != null) {
+            for (int side = 0; side < schedules.length; side++) {
+                if (schedules[side] == null) continue;
+                var face = data == null ? null : data.channels(Direction.from3DDataValue(side));
+                if (face == null || face.paused() || face.pulls() == 0) stuckSince[side] = 0;
+                if (face == null) schedules[side] = null;
+                else schedules[side].wake();
+            }
         }
         idleMask = 0;
         nextRun = 0;

@@ -13,6 +13,8 @@ final class ChannelSchedule {
     final int[] backoff = new int[SIZE];
     final byte[] status = new byte[SIZE];
     final boolean[] pending = new boolean[SIZE];
+    // Per resource and channel, distinct from the next channel to schedule.
+    final int[] turns = new int[SIZE];
     final int[] cursor = new int[PipeKind.RESOURCE_COUNT];
     final ItemTransfer.Scan[] scans = new ItemTransfer.Scan[ChannelFace.LIMIT];
     final int[] slots = new int[ChannelFace.LIMIT];
@@ -27,6 +29,17 @@ final class ChannelSchedule {
         Arrays.fill(retry,0);
         Arrays.fill(backoff,0);
         Arrays.fill(scans,null);
+    }
+
+    // Include channels still on cooldown. An empty sibling must not erase a blocked channel's age.
+    int summary(int resource) {
+        int best = SideStatus.STARTING;
+        int start = resource * ChannelFace.LIMIT;
+        for (int k = start; k < start + ChannelFace.LIMIT; k++) {
+            if (status[k] == SideStatus.MOVING) return SideStatus.MOVING;
+            if (status[k] != SideStatus.STARTING) best = SideStatus.better(best, status[k]);
+        }
+        return best == SideStatus.NO_MATCHING_INSERT ? SideStatus.NO_DESTINATION : best;
     }
 
     void pulse(ChannelFace face) {
