@@ -6,6 +6,9 @@ import net.neoforged.neoforge.transfer.transaction.Transaction;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
+import com.daisychain.block.Distribution;
+import com.daisychain.block.RedstoneMode;
+import com.daisychain.config.DaisychainConfig;
 import com.daisychain.menu.PullSideMenu;
 import com.daisychain.network.NetworkManager;
 import com.daisychain.network.SideStatus;
@@ -554,17 +557,22 @@ public final class ChannelTests {
 
     @GameTest(template="empty",timeoutTicks=100)
     public static void channelMixedFluid(GameTestHelper h) {
-        fluidLine(h,true);
+        fluidLine(h, true, 8000);
     }
 
     @GameTest(template="empty",timeoutTicks=100)
     public static void channelFluid(GameTestHelper h) {
-        fluidLine(h,false);
+        fluidLine(h, false, 8000);
     }
 
-    private static void fluidLine(GameTestHelper h, boolean mixed) {
+    @GameTest(template = "empty")
+    public static void completeFluidFillMarksInsertActive(GameTestHelper h) {
+        fluidLine(h, false, 1);
+    }
+
+    private static void fluidLine(GameTestHelper h, boolean mixed, int amount) {
         BlockPos p = new BlockPos(2,1,2);
-        var water = new net.neoforged.neoforge.fluids.FluidStack(net.minecraft.world.level.material.Fluids.WATER,8000);
+        var water = new net.neoforged.neoforge.fluids.FluidStack(net.minecraft.world.level.material.Fluids.WATER,amount);
         var from = new FluidTestHandlers.GiveOnly(water);
         var to = new FluidTestHandlers.Tank();
         FluidTestHandlers.put(h.absolutePos(p.west()),from);
@@ -584,10 +592,14 @@ public final class ChannelTests {
             pipe.configureChannel(EAST,2,true,true,false);
             pipe.configureChannel(EAST,0,true,false,false);
         }
-        h.runAfterDelay(60,()->{
+        h.runAfterDelay(amount == 1 ? 15 : 60, () -> {
             FluidTestHandlers.remove(h.absolutePos(p.west()));
             FluidTestHandlers.remove(h.absolutePos(p.east()));
-            h.assertTrue(to.getFluidAmount()>0 && to.getFluidAmount()+from.getFluidAmount()==8000,"Fluid loss");
+            h.assertTrue(to.getFluidAmount()>0 && to.getFluidAmount()+from.getFluidAmount()==amount,"Fluid loss");
+            if (amount == 1) {
+                h.assertTrue(from.getFluidAmount() == 0 && pipe.channels(EAST).active(h.getLevel().getGameTime()),
+                        "Full fluid fill did not mark Insert active");
+            }
             h.succeed();
         });
     }
@@ -696,5 +708,193 @@ public final class ChannelTests {
                 h.succeed();
             });
         });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 90)
+    public static void independentChannelTurns(GameTestHelper h) {
+        channelTurns(h, false);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 90)
+    public static void independentChannelOverflowTurns(GameTestHelper h) {
+        channelTurns(h, true);
+    }
+
+    // With batch 1 and a shared cursor, each of the two items always goes to the same barrel.
+    private static void channelTurns(GameTestHelper h, boolean overflow) {
+        var pipe = line(h);
+        var pos = new BlockPos(2, 1, 2);
+        h.setBlock(pos.south(), Blocks.BARREL.defaultBlockState());
+        if (overflow) h.setBlock(pos.north(), Blocks.BARREL.defaultBlockState());
+        BasePipeBlock.refreshArms(h.getLevel(), pipe.getBlockPos());
+        pipe.setUpgradeLevel(WEST, 3);
+        pipe.configureChannel(WEST, 1, false, true, false);
+        pipe.configureChannel(EAST, 1, true, true, false);
+        pipe.configureChannel(Direction.SOUTH, 1, true, true, false);
+        if (overflow) pipe.configureChannel(Direction.NORTH, 1, true, true, false);
+        var items = List.of(Items.STONE, Items.COAL);
+        for (int i = 0; i < 2; i++) {
+            var rule = pipe.channels(WEST).rule(i);
+            rule.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 1, PipeKind.ITEMS);
+            rule.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION,
+                    Distribution.ROUND_ROBIN.ordinal(), PipeKind.ITEMS);
+            rule.setFilterEntry(WEST, 0, new ItemStack(items.get(i)), false, PipeKind.ITEMS);
+            barrel(h, 1).setItem(i, new ItemStack(items.get(i), 12));
+            if (overflow) {
+                var first = pipe.channels(Direction.NORTH).rule(i);
+                first.applySetting(Direction.NORTH, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ITEMS);
+                first.setFilterEntry(Direction.NORTH, 0, new ItemStack(Items.DIRT), true, PipeKind.ITEMS);
+            }
+        }
+        h.runAfterDelay(50, () -> {
+            var south = (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(pos.south()));
+            for (var item : items) {
+                int a = barrel(h, 3).countItem(item), b = south.countItem(item);
+                h.assertTrue(a == 6 && b == 6, "Channel split for " + item + " was " + a + "/" + b);
+            }
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "channelWaits", timeoutTicks = 160)
+    public static void blockedChannelWait(GameTestHelper h) {
+        retryWait(h, true);
+    }
+
+    @GameTest(template = "empty", batch = "channelWaits", timeoutTicks = 160)
+    public static void emptyChannelWait(GameTestHelper h) {
+        retryWait(h, false);
+    }
+
+    // Count actual source scans, including the time between scans after exponential backoff levels out.
+    private static void retryWait(GameTestHelper h, boolean blocked) {
+        var p = new BlockPos(2, 1, 2);
+        var at = h.absolutePos(p.west());
+        var source = new TestInventories.Counting(1);
+        if (blocked) source.setStackInSlot(0, new ItemStack(Items.STONE, 64));
+        SwitchableInventory.setHandler(at, source);
+        h.setBlock(p.west(), Blocks.ENCHANTING_TABLE.defaultBlockState());
+        h.setBlock(p.east(), Blocks.BARREL.defaultBlockState());
+        h.setBlock(p, ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        BasePipeBlock.refreshArms(h.getLevel(), h.absolutePos(p));
+        BasePipeBlock.setPullSidesForTest(h.getLevel(), h.absolutePos(p), 1 << WEST.get3DDataValue());
+        var pipe = settings(h, p);
+        pipe.setUpgradeLevel(WEST, 3);
+        pipe.configureChannel(WEST, 7, false, true, false);
+        pipe.configureChannel(WEST, 0, false, false, false);
+        pipe.configureChannel(EAST, 7, true, true, false);
+        if (blocked) {
+            for (int i = 0; i < 27; i++) barrel(h, 3).setItem(i, new ItemStack(Items.DIRT, 64));
+        }
+        int expected = blocked ? Math.max(DaisychainConfig.BLOCKED_WAIT_TICKS.getAsInt(),
+                DaisychainConfig.MAX_IDLE_BACKOFF.getAsInt()) : DaisychainConfig.MAX_EMPTY_WAIT_TICKS.getAsInt();
+        var scans = new java.util.ArrayList<Long>();
+        h.onEachTick(() -> {
+            if (source.calls > 0) {
+                scans.add(h.getLevel().getGameTime());
+                source.calls = 0;
+            }
+        });
+        h.runAfterDelay(125, () -> {
+            SwitchableInventory.set(at, false);
+            int size = scans.size();
+            h.assertTrue(size >= 3 && scans.get(size - 1) - scans.get(size - 2) == expected
+                    && scans.get(size - 2) - scans.get(size - 3) == expected,
+                    "Expected " + expected + " ticks between scans, got " + scans);
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "channelWaits", timeoutTicks = 80)
+    public static void channelPulseWakesBlockedRetry(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.setUpgradeLevel(WEST, 2); // Five ticks between sends, ten ticks to retry a failed attempt.
+        pipe.configureChannel(WEST, 1, false, true, false);
+        pipe.configureChannel(WEST, 0, false, false, false);
+        pipe.configureChannel(EAST, 1, true, true, false);
+        var rule = pipe.channels(WEST).rule(1);
+        rule.applySetting(WEST, PipeDataBlockEntity.SETTING_REDSTONE, RedstoneMode.PULSE.ordinal(), PipeKind.ITEMS);
+        rule.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 1, PipeKind.ITEMS);
+        barrel(h, 1).setItem(0, new ItemStack(Items.STONE, 4));
+        for (int i = 0; i < 27; i++) barrel(h, 3).setItem(i, new ItemStack(Items.DIRT, 64));
+        var signal = new BlockPos(2, 2, 2);
+        h.runAfterDelay(10, () -> h.setBlock(signal, Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        h.runAfterDelay(13, () -> {
+            h.assertTrue(NetworkManager.get(h.getLevel()).sideStatus(pipe.getBlockPos(), WEST, PipeKind.ITEMS, 1)
+                    == SideStatus.WAITING, "First pulse did not encounter the full barrel");
+            h.setBlock(signal, Blocks.AIR.defaultBlockState());
+            barrel(h, 3).clearContent();
+        });
+        h.runAfterDelay(16, () -> h.setBlock(signal, Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        h.runAfterDelay(19, () -> h.assertTrue(barrel(h, 3).countItem(Items.STONE) == 1,
+                "The failed attempt delayed the next pulse"));
+        h.runAfterDelay(40, () -> {
+            h.assertTrue(barrel(h, 3).countItem(Items.STONE) == 1, "A retry sent without a new pulse");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 110)
+    public static void channelStuckSurvivesEmptySiblingRetry(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.setUpgradeLevel(WEST, 3);
+        pipe.configureChannel(WEST, 1, false, true, false);
+        pipe.configureChannel(EAST, 1, true, true, false);
+        pipe.setFilterEntry(WEST, 0, new ItemStack(Items.COAL), false, PipeKind.ITEMS);
+        barrel(h, 1).setItem(0, new ItemStack(Items.STONE, 64));
+        for (int i = 0; i < 27; i++) barrel(h, 3).setItem(i, new ItemStack(Items.DIRT, 64));
+        var manager = NetworkManager.get(h.getLevel());
+        h.runAfterDelay(65, () -> {
+            h.assertTrue(manager.stuckSides(50).stream().anyMatch(s -> s.pos().equals(pipe.getBlockPos())
+                    && s.side() == WEST && s.status() == SideStatus.WAITING), "Empty channel reset the blocked timer");
+            pipe.configureChannel(WEST, 1, false, false, true);
+        });
+        h.runAfterDelay(85, () -> {
+            h.assertFalse(manager.stuckSides(1).stream().anyMatch(s -> s.pos().equals(pipe.getBlockPos())),
+                    "Removed channel still listed");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 160)
+    public static void channelStuckTracksPauseAndRecovery(GameTestHelper h) {
+        var pipe = line(h);
+        pipe.setUpgradeLevel(WEST, 3);
+        pipe.configureChannel(WEST, 1, false, true, false);
+        pipe.configureChannel(WEST, 0, false, false, false);
+        pipe.configureChannel(EAST, 1, true, true, false);
+        barrel(h, 1).setItem(0, new ItemStack(Items.STONE, 64));
+        for (int i = 0; i < 27; i++) barrel(h, 3).setItem(i, new ItemStack(Items.DIRT, 64));
+        var manager = NetworkManager.get(h.getLevel());
+        java.util.function.BooleanSupplier listed = () -> manager.stuckSides(5).stream()
+                .anyMatch(s -> s.pos().equals(pipe.getBlockPos()) && s.side() == WEST);
+        h.startSequence().thenIdle(30).thenExecute(() -> {
+            h.assertTrue(listed.getAsBoolean(), "Blocked channel missing from stuck sides");
+            pipe.channels(WEST).togglePause();
+        }).thenIdle(8).thenExecute(() -> {
+            h.assertFalse(listed.getAsBoolean(), "Paused channel still listed");
+            pipe.channels(WEST).togglePause();
+        }).thenIdle(30).thenExecute(() -> {
+            h.assertTrue(listed.getAsBoolean(), "Resumed blocked channel not listed");
+            barrel(h, 3).clearContent();
+        }).thenIdle(35).thenExecute(() -> {
+            h.assertTrue(barrel(h, 3).countItem(Items.STONE) == 64, "Source did not drain");
+            h.assertFalse(listed.getAsBoolean(), "Recovered channel still listed");
+        }).thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void stuckOrdinaryFaceBecomesDisabledChannels(GameTestHelper h) {
+        var pipe = line(h);
+        barrel(h, 1).setItem(0, new ItemStack(Items.STONE, 64));
+        for (int i = 0; i < 27; i++) barrel(h, 3).setItem(i, new ItemStack(Items.DIRT, 64));
+        var manager = NetworkManager.get(h.getLevel());
+        java.util.function.BooleanSupplier listed = () -> manager.stuckSides(5).stream()
+                .anyMatch(s -> s.pos().equals(pipe.getBlockPos()) && s.side() == WEST);
+        h.startSequence().thenIdle(40).thenExecute(() -> {
+            h.assertTrue(listed.getAsBoolean(), "Ordinary side never blocked");
+            pipe.configureChannel(WEST, 0, false, false, false);
+        }).thenIdle(10).thenExecute(() -> h.assertFalse(listed.getAsBoolean(),
+                "Disabled channel inherited an old stuck entry")).thenSucceed();
     }
 }

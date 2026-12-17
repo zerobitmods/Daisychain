@@ -74,19 +74,25 @@ final class Extractor {
     final long[] resourceLastRun = new long[PipeKind.RESOURCE_COUNT * 6];
     /** Round robin position per side per resource (index = resource * 6 + side). */
     final int[] roundRobin = new int[PipeKind.RESOURCE_COUNT * 6];
-    // Overflow groups have independent turns. Keep the one-priority path allocation-free.
+    // Channel 1's first priority keeps the ordinary allocation-free path. Additional channels
+    // and priorities use the same sparse map, including the rollback journal for energy pushes.
+    private int selectedChannel;
     private final Int2IntOpenHashMap[] overflowTurns = new Int2IntOpenHashMap[PipeKind.RESOURCE_COUNT];
 
+    private int turnKey(int side, int from) {
+        return (from * 6 + side) * ChannelFace.LIMIT + selectedChannel;
+    }
+
     int turn(int resource, int side, int from) {
-        if (from == 0) {
+        if (from == 0 && selectedChannel == 0) {
             return roundRobin[resource * 6 + side];
         }
         var turns = overflowTurns[resource];
-        return turns == null ? from : turns.getOrDefault(from * 6 + side, from);
+        return turns == null ? from : turns.getOrDefault(turnKey(side, from), from);
     }
 
     void rememberTurn(int resource, int side, int from, int next) {
-        if (from == 0) {
+        if (from == 0 && selectedChannel == 0) {
             roundRobin[resource * 6 + side] = next;
         } else {
             if (overflowTurns[resource] == null) {
@@ -95,7 +101,7 @@ final class Extractor {
                 }
                 overflowTurns[resource] = new Int2IntOpenHashMap(2);
             }
-            overflowTurns[resource].put(from * 6 + side, next);
+            overflowTurns[resource].put(turnKey(side, from), next);
         }
     }
     /** Step 108: SideStatus per side per resource (index = resource * 6 + side), from the side's last run. */
@@ -226,6 +232,7 @@ final class Extractor {
     }
 
     void select(int channel) {
+        selectedChannel = channel;
         destinations = channel == 0 ? ordinary : numbered == null || numbered[channel] == null
                 ? EMPTY : numbered[channel];
         if (destinationsFarthest != null) destinationsFarthest.clear();
@@ -300,13 +307,16 @@ final class Extractor {
      * so a cancelled push doesn't move whose turn it is (a block checking how much a side takes rolls back its push).
      */
     final SnapshotJournal<long[]> energyBudget = new SnapshotJournal<>() {
+        // Five fields per face. A rolled-back push must restore a blocked face's original wait.
+        private static final int FIXED = 5 * 6;
+
         @Override
         protected long[] createSnapshot() {
             // Save only the overflow groups that have actually rotated, independent of network size.
             var overflow = overflowTurns[PipeKind.ENERGY_RES];
-            long[] copy = new long[24 + (overflow == null ? 0 : overflow.size())];
+            long[] copy = new long[FIXED + (overflow == null ? 0 : overflow.size())];
             if (overflow != null) {
-                int slot = 24;
+                int slot = FIXED;
                 var entries = overflow.int2IntEntrySet().fastIterator();
                 while (entries.hasNext()) {
                     var entry = entries.next();
@@ -318,6 +328,7 @@ final class Extractor {
                 copy[6 + i] = energyUsed[i];
                 copy[12 + i] = energyPushTick[i];
                 copy[18 + i] = roundRobin[PipeKind.ENERGY_RES * 6 + i];
+                copy[24 + i] = stuckSince[i];
             }
             return copy;
         }
@@ -327,7 +338,7 @@ final class Extractor {
             var overflow = overflowTurns[PipeKind.ENERGY_RES];
             if (overflow != null) {
                 overflow.clear();
-                for (int i = 24; i < copy.length; i++) {
+                for (int i = FIXED; i < copy.length; i++) {
                     overflow.put((int) (copy[i] >>> 32), (int) copy[i]);
                 }
             }
@@ -336,6 +347,7 @@ final class Extractor {
                 energyUsed[i] = (int) copy[6 + i];
                 energyPushTick[i] = copy[12 + i];
                 roundRobin[PipeKind.ENERGY_RES * 6 + i] = (int) copy[18 + i];
+                stuckSince[i] = copy[24 + i];
             }
         }
     };
