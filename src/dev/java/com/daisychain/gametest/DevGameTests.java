@@ -42,6 +42,8 @@ public final class DevGameTests {
      */
     private static final List<Class<?>> HOLDERS = List.of(
             BigInventoryTests.class,
+            ChannelBench.class,
+            ChannelTests.class,
             ChunkTicketTests.class,
             CopierClaimTests.class,
             CouncilLeftoverTests.class,

@@ -212,7 +212,9 @@ dependencies {
     // dependency of the released mod. Step P31: back on 26.1 (JEI 29.54).
     compileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
     compileOnly "mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}"
-    localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
+    if (!project.hasProperty('without_jei')) {
+        localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
+    }
 
     // Jade (optional): pipe side info when you look at a pipe. Compile against it; in the dev game for testing.
     // Step P30: back on 26.1 (Jade 26.1.12).
@@ -220,7 +222,9 @@ dependencies {
     // Step P51: Iris, compile only, for the pipeline API the optional Iris add-on (compat/iris) calls. Not in the dev game
     // by default (drop the jars into run/mods to check shaders), never required.
     compileOnly("maven.modrinth:iris:${iris_version}") { transitive = false }
-    localRuntime "maven.modrinth:jade:${jade_version}"
+    if (!project.hasProperty('without_jade')) {
+        localRuntime "maven.modrinth:jade:${jade_version}"
+    }
     // // Mekanism + Mekanism Generators, only so energy pipes can be tested in ./gradlew runClient (step 29a).
     // // localRuntime: present in the dev game, never a dependency of Daisychain itself.
     // // Step 171: gas pipes compile against Mekanism's published API only (its api jar, never the rest of Mekanism).
@@ -251,8 +255,10 @@ dependencies {
     // Teams (-Pwith_ftbchunks, below) since P49.
     compileOnly("dev.ftb.mods:ftb-ultimine-neoforge:${ultimine_version}") { transitive = false }
     compileOnly("dev.ftb.mods:ftb-library-neoforge:${ftb_library_version}") { transitive = false } // its event base class
-    localRuntime("dev.ftb.mods:ftb-ultimine-neoforge:${ultimine_version}") { transitive = false }
-    localRuntime("dev.ftb.mods:ftb-library-neoforge:${ftb_library_version}") { transitive = false }
+    if (!project.hasProperty('without_ultimine')) {
+        localRuntime("dev.ftb.mods:ftb-ultimine-neoforge:${ultimine_version}") { transitive = false }
+        localRuntime("dev.ftb.mods:ftb-library-neoforge:${ftb_library_version}") { transitive = false }
+    }
     // Step 132: ./gradlew runClient -Pwith_ftbchunks also puts FTB Chunks and FTB Teams in the dev game, to check that
     // claims stop a mass facade click (P49: back on 26.1).
     if (project.hasProperty('with_ftbchunks')) {

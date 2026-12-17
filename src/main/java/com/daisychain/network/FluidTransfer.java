@@ -445,6 +445,7 @@ final class FluidTransfer {
                     continue;
                 }
                 kept = true;
+                destination.received(level.getGameTime(), move);
                 boolean commitThrew = batch.keep();
                 if (batch.leaked) {
                     // Step P55: a handler (source or destination) left a transaction open, so this move was rolled

@@ -50,8 +50,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * while a chunk section is built, so the insert and capped sides are read from the neighbours right here instead of from
  * the block entity's model data. Quads are put together once per (block state, insert sides, capped sides, glow) and kept.
  * <p>
- * Not yet ported (later client steps): facade covers (steps 126-135: the cover's own model, see-through with a wrench,
- * the transparent cover, same-cover faces). A covered pipe is drawn as a plain pipe for now.
+ * Mixed sides reuse the tinted Extract arm in both the ordinary and wrench views. The mixed mask is part of
+ * each cache key because changing a channel can change the collar without changing the block state.
  */
 public final class PipeBlockModel implements DynamicBlockStateModel {
     static final int LINK = 0;
@@ -97,7 +97,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
     private final Material.Baked particle;
     @BakedQuad.MaterialFlags
     private final int materialFlags;
-    /** Built pipes by (state id << 13 | glow << 12 | capped sides << 6 | insert sides). */
+    /** Built pipes by (state id << 19 | mixed << 13 | glow << 12 | capped sides << 6 | insert sides). */
     private final ConcurrentHashMap<Long, Part> cache = new ConcurrentHashMap<>();
 
     private PipeBlockModel(BlockStateModelPart node, BlockStateModelPart[][] cores, BlockStateModelPart[][] pieces,
@@ -144,13 +144,16 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
             return;
         }
         BlockState cover = coverOf(level, pos, state);
+        Integer mask = state.getValue(BasePipeBlock.HAS_DATA)
+                ? level.getModelData(pos).get(PipeDataBlockEntity.MIXED_MODEL) : null;
+        int mixed = mask == null ? 0 : mask & 63;
         boolean glow = DaisychainClientConfig.energyGlow();
         if (cover != null && WrenchSeeThrough.drawSeeThrough(pos)) {
             // Step 129: wrench in hand: the pipe inside (no end caps; covered neighbors show their pipe too). The
             // faded cover on top is drawn by the overlay, not in the chunk mesh (step 129c).
             int light = state.getValue(BasePipeBlock.COVER) == CoverShape.SOLID ? lightFloor(level, pos) : 0;
             parts.add(seeThroughPart(state, sideBits(level, pos, state) & 0b111111, continuingSides(level, pos, state),
-                    glow, light));
+                    mixed, glow, light));
             return;
         }
         if (cover != null && addCover(level, pos, cover, random, parts)) {
@@ -162,10 +165,10 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
             // drawSeeThrough records the section, so it's redrawn with its caps when the wrench goes away.
             sides &= 0b111111;
         }
-        long key = ((long) Block.getId(state) << 13) | (glow ? 1L << 12 : 0L) | sides;
+        long key = ((long) Block.getId(state) << 19) | (long) mixed << 13 | (glow ? 1L << 12 : 0L) | sides;
         Part part = cache.get(key);
         if (part == null) {
-            part = build(state, sides & 0b111111, sides >>> 6, glow);
+            part = build(state, sides & 0b111111, sides >>> 6, mixed, glow);
             Part earlier = cache.putIfAbsent(key, part);
             if (earlier != null) {
                 part = earlier;
@@ -211,7 +214,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
     }
 
     @SuppressWarnings("unchecked")
-    private Part build(BlockState state, int insert, int capped, boolean glow) {
+    private Part build(BlockState state, int insert, int capped, int mixed, boolean glow) {
         boolean energy = EnergyPipeBlock.tierOf(state.getBlock()) >= 0;
         // Step 164: a powered redstone pipe's line and rings glow, always.
         boolean redstoneLit = state.getBlock() instanceof com.daisychain.block.RedstonePipeBlock
@@ -239,6 +242,8 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
             }
         }
         List<BlockStateModelPart> used = new ArrayList<>(19);
+        // End and lone pieces can omit core faces, so list indices are not side indices.
+        Direction[] collars = mixed == 0 ? null : new Direction[6];
         for (int side = 0; side < 6; side++) {
             int bit = 1 << side;
             if ((connected & bit) != 0) {
@@ -252,6 +257,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
                 if ((capped & ~pull & bit) != 0 && (kind == LINK || kind == END)) {
                     kind = CAP; // step 146: ends here like a dead end (covered neighbour)
                 }
+                if ((mixed & pull & bit) != 0) collars[used.size()] = DIRECTIONS[side];
                 used.add(pieces[kind][side]);
             } else if (endSide < 0) {
                 used.add(cores[side][coreMask(side, connected)]);
@@ -272,8 +278,14 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
         for (int i = 0; i < 7; i++) {
             Direction face = i < 6 ? Direction.from3DDataValue(i) : null;
             List<BakedQuad> quads = new ArrayList<>();
-            for (BlockStateModelPart part : used) {
-                for (BakedQuad quad : part.getQuads(face)) {
+            for (int j = 0; j < used.size(); j++) {
+                BlockStateModelPart part = used.get(j);
+                List<BakedQuad> piece = part.getQuads(face);
+                if (collars != null && j < 6 && collars[j] != null) {
+                    Direction outward = collars[j];
+                    piece = MixedPipeQuads.step(outward, piece, face == null ? part.getQuads(outward) : List.of());
+                }
+                for (BakedQuad quad : piece) {
                     int tint = quad.materialInfo().tintIndex();
                     // Step 154: an energy pipe's pull and insert rings (tints 0-11) glow with its line.
                     boolean lit = glow && (tint == PipeColors.BAND_TINT || energy && tint >= 0 && tint <= 11)
@@ -437,17 +449,17 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
     private volatile int seeThroughGeneration;
 
     /** Step 129: the pipe inside a see-through cover. Cached until the wrench goes away. */
-    private Part seeThroughPart(BlockState state, int insert, int continuing, boolean glow, int light) {
+    private Part seeThroughPart(BlockState state, int insert, int continuing, int mixed, boolean glow, int light) {
         int generation = WrenchSeeThrough.generation();
         if (generation != seeThroughGeneration) {
             seeThroughCache.clear();
             seeThroughGeneration = generation;
         }
-        long key = ((long) Block.getId(state) << 20) | (long) light << 12 | (long) continuing << 6 | insert
+        long key = ((long) Block.getId(state) << 26) | (long) mixed << 20 | (long) light << 12 | (long) continuing << 6 | insert
                 | (glow ? Long.MIN_VALUE : 0L);
         Part part = seeThroughCache.get(key);
         if (part == null) {
-            Part plain = build(state, insert, 0, glow);
+            Part plain = build(state, insert, 0, mixed, glow);
             @SuppressWarnings("unchecked")
             List<BakedQuad>[] lists = new List[plain.lists().length];
             for (int i = 0; i < lists.length; i++) {

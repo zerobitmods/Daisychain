@@ -1,13 +1,9 @@
 package com.daisychain.menu;
 
-import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.filter.ItemFilter;
-import net.minecraft.core.Direction;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-
-import java.util.function.IntSupplier;
 
 /**
  * Server side of the 54 filter slots: a live view of the pipe's filter for one side (its pull filter, or its insert
@@ -16,17 +12,11 @@ import java.util.function.IntSupplier;
  * taking from these slots is blocked by PullSideMenu and by the slots themselves.
  */
 final class FilterSlotContainer implements Container {
-    private final PipeDataBlockEntity data;
-    private final Direction side;
-    private final boolean insert;
-    /** The resource the menu shows right now (its filter is the one these slots view). */
-    private final IntSupplier resource;
+    // Slot objects outlive a channel selection. Resolve the current rule for every read and write.
+    private final PullSideMenu menu;
 
-    FilterSlotContainer(PipeDataBlockEntity data, Direction side, boolean insert, IntSupplier resource) {
-        this.data = data;
-        this.side = side;
-        this.insert = insert;
-        this.resource = resource;
+    FilterSlotContainer(PullSideMenu menu) {
+        this.menu = menu;
     }
 
     @Override
@@ -36,12 +26,12 @@ final class FilterSlotContainer implements Container {
 
     @Override
     public boolean isEmpty() {
-        return !data.hasFilterEntries(side, insert, resource.getAsInt());
+        return !menu.rule().hasFilterEntries(menu.side(), menu.isInsert(), menu.resource());
     }
 
     @Override
     public ItemStack getItem(int slot) {
-        return data.filterEntry(side, slot, insert, resource.getAsInt());
+        return menu.rule().filterEntry(menu.side(), slot, menu.isInsert(), menu.resource());
     }
 
     /** Never hands out an item: filter entries are not real. */
@@ -57,7 +47,7 @@ final class FilterSlotContainer implements Container {
 
     @Override
     public void setItem(int slot, ItemStack stack) {
-        data.setFilterEntry(side, slot, stack, insert, resource.getAsInt());
+        menu.rule().setFilterEntry(menu.side(), slot, stack, menu.isInsert(), menu.resource());
     }
 
     @Override
@@ -71,11 +61,11 @@ final class FilterSlotContainer implements Container {
 
     @Override
     public boolean stillValid(Player player) {
-        return !data.isRemoved();
+        return !menu.rule().isRemoved();
     }
 
     @Override
     public void clearContent() {
-        data.clearFilter(side, insert, resource.getAsInt());
+        menu.rule().clearFilter(menu.side(), menu.isInsert(), menu.resource());
     }
 }

@@ -439,6 +439,7 @@ final class EnergyTransfer {
                     continue;
                 }
                 extractor.addRouteSent(sideIndex, destination, accepted, move);
+                destination.received(level.getGameTime(), move);
                 try {
                     move.commit(); // nested: no callbacks run here, they run when the pushing block commits
                 } catch (IllegalStateException e) {
@@ -502,6 +503,7 @@ final class EnergyTransfer {
                     continue;
                 }
                 extractor.addRouteSent(sideIndex, destination, accepted, move);
+                destination.received(level.getGameTime(), move);
                 kept = true;
                 boolean commitThrew = batch.keep();
                 if (batch.leaked) {

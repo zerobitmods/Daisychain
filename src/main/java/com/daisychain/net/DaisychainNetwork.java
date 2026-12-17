@@ -22,9 +22,16 @@ public final class DaisychainNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // "7" since step 116c (LagHighlightPayload); "6" was step 48h (UndoPastePayload gained redo). A client and
-        // server with different packet sets refuse to connect.
-        PayloadRegistrar registrar = event.registrar("7");
+        // Version 13 removes the filter warning slot from the channel menu.
+        PayloadRegistrar registrar = event.registrar("13");
+        registrar.playToServer(CopyChannelPayload.TYPE, CopyChannelPayload.STREAM_CODEC, (payload,context) -> {
+            if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof PullSideMenu menu
+                    && menu.containerId == payload.containerId()) {
+                menu.copyChannel(player,payload.source(),payload.target(),payload.replace());
+            }
+        });
+        registrar.playToServer(RenameChannelPayload.TYPE, RenameChannelPayload.STREAM_CODEC,
+                DaisychainNetwork::handleRenameChannel);
         registrar.playToServer(UpdatePullSettingPayload.TYPE, UpdatePullSettingPayload.STREAM_CODEC,
                 DaisychainNetwork::handleUpdatePullSetting);
         registrar.playToServer(SetSideModePayload.TYPE, SetSideModePayload.STREAM_CODEC,
@@ -114,6 +121,13 @@ public final class DaisychainNetwork {
         menu.setMatch(payload.slot(), payload.mode(), payload.value());
     }
 
+    private static void handleRenameChannel(RenameChannelPayload payload, IPayloadContext context) {
+        if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof PullSideMenu menu
+                && menu.containerId == payload.containerId()) {
+            menu.renameChannel(player,payload.channel(),payload.name());
+        }
+    }
+
     private static void handleOpenPullSide(OpenPullSidePayload payload, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player) || player.isSpectator() || !player.mayBuild()) {
             return;
@@ -174,16 +188,8 @@ public final class DaisychainNetwork {
                 || !menu.mayEdit(player)) {
             return;
         }
-        BlockState state = level.getBlockState(pos);
-        // Pull settings only on pull sides, insert settings only on insert sides.
-        boolean allowed = PipeDataBlockEntity.isInsertSetting(payload.setting())
-                ? BasePipeBlock.isInsertSide(level, pos, state, side)
-                : BasePipeBlock.isPullSide(level, pos, state, side);
-        if (!allowed) {
-            return;
-        }
-        if (level.getBlockEntity(pos) instanceof PipeDataBlockEntity data) {
-            data.applySetting(side, payload.setting(), payload.value(), payload.resource());
-        }
+        if (menu.containerId != payload.containerId() || menu.settingTarget() != payload.target()
+                || menu.isInsert() != PipeDataBlockEntity.isInsertSetting(payload.setting())) return;
+        menu.rule().applySetting(side,payload.setting(),payload.value(),menu.resource());
     }
 }

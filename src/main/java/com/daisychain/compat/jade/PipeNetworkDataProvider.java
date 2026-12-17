@@ -42,7 +42,8 @@ public enum PipeNetworkDataProvider implements IServerDataProvider<BlockAccessor
             return false;
         }
         Direction looked = BasePipeBlock.targetedSide(state, accessor.getPosition(), accessor.getHitResult());
-        return BasePipeBlock.isPullSide(accessor.getLevel(), accessor.getPosition(), state, looked);
+        var pipe = BasePipeBlock.getData(accessor.getLevel(),accessor.getPosition(),state);
+        return (pipe != null && pipe.channels(looked) != null) || BasePipeBlock.isPullSide(accessor.getLevel(), accessor.getPosition(), state, looked);
     }
 
     @Override
@@ -53,6 +54,12 @@ public enum PipeNetworkDataProvider implements IServerDataProvider<BlockAccessor
         }
         BlockPos pos = accessor.getPosition();
         Direction looked = BasePipeBlock.targetedSide(state, pos, accessor.getHitResult());
+        var pipe = BasePipeBlock.getData(level,pos,state);
+        if (pipe != null && pipe.channels(looked) != null) {
+            data.putBoolean("ChannelActive",pipe.channels(looked).active(level.getGameTime()));
+            data.putInt("ChannelSide",looked.get3DDataValue());
+            return;
+        }
         if (!BasePipeBlock.isPullSide(level, pos, state, looked)) {
             return;
         }

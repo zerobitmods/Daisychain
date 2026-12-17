@@ -23,7 +23,7 @@ public final class DaisychainClientConfig {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         SHOW_HINTS = builder
                 .comment("Show how-to hints in Daisychain screens (e.g. \"Shift+click: remove\").",
-                        "The ? button in the Pull side screen toggles this too.")
+                        "The ? button in the Extract side screen toggles this too.")
                 .translation("daisychain.configuration.show_hints")
                 .define("show_hints", true);
         SIDES_VIEW_3D = builder

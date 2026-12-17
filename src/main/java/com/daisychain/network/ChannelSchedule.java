@@ -1,0 +1,78 @@
+package com.daisychain.network;
+
+import com.daisychain.block.ChannelFace;
+import com.daisychain.block.PipeKind;
+import com.daisychain.block.RedstoneMode;
+
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
+import java.util.Arrays;
+
+/** One per configured pulling face. Retry wakes never reset a successful transfer's cooldown. */
+final class ChannelSchedule {
+    private static final int SIZE = ChannelFace.LIMIT * PipeKind.RESOURCE_COUNT;
+    final long[] retry = new long[SIZE], lastSent = new long[SIZE];
+    final int[] backoff = new int[SIZE];
+    final byte[] status = new byte[SIZE];
+    final boolean[] pending = new boolean[SIZE];
+    final int[] cursor = new int[PipeKind.RESOURCE_COUNT];
+    final ItemTransfer.Scan[] scans = new ItemTransfer.Scan[ChannelFace.LIMIT];
+    final int[] slots = new int[ChannelFace.LIMIT];
+    int firstResource;
+
+    // An energy probe can try several channels in a single external transaction.
+    // Journal the cursor and cooldowns alongside the extractor's shared FE budget.
+    private static final int ENERGY = PipeKind.ENERGY_RES;
+    private static final int FIRST = ENERGY * ChannelFace.LIMIT;
+    final SnapshotJournal<long[]> pushSnapshot = new SnapshotJournal<>() {
+        @Override protected long[] createSnapshot() {
+            long[] before = new long[1 + 2 * ChannelFace.LIMIT];
+            before[0] = cursor[ENERGY];
+            for (int i = 0; i < ChannelFace.LIMIT; i++) {
+                before[1 + 2 * i] = lastSent[FIRST + i];
+                before[2 + 2 * i] = status[FIRST + i];
+            }
+            return before;
+        }
+
+        @Override protected void revertToSnapshot(long[] before) {
+            cursor[ENERGY] = (int) before[0];
+            for (int i = 0; i < ChannelFace.LIMIT; i++) {
+                lastSent[FIRST + i] = before[1 + 2 * i];
+                status[FIRST + i] = (byte) before[2 + 2 * i];
+            }
+        }
+    };
+
+    ChannelSchedule() {
+        Arrays.fill(lastSent, Long.MIN_VALUE / 2);
+    }
+
+    void wake() {
+        Arrays.fill(status,(byte) SideStatus.STARTING);
+        Arrays.fill(retry,0);
+        Arrays.fill(backoff,0);
+        Arrays.fill(scans,null);
+    }
+
+    void pulse(ChannelFace face) {
+        for (int i=0; i<ChannelFace.LIMIT; i++) {
+            if (!face.runs(i,false) || face.rule(i).redstoneMode(face.side) != RedstoneMode.PULSE) continue;
+            for (int r=0; r<PipeKind.RESOURCE_COUNT; r++) {
+                if (!face.allows(i,r,false)) continue;
+                int slot = r*ChannelFace.LIMIT+i;
+                pending[slot] = true;
+                retry[slot] = 0; // A failed attempt must not swallow the next pulse.
+                backoff[slot] = 0;
+            }
+        }
+    }
+
+    boolean permitted(Extractor e, RedstoneMode mode, int slot, boolean pushing) {
+        return switch (mode) {
+            case ALWAYS -> true;
+            case ON_WITH_SIGNAL -> e.poweredKnown && e.lastPowered;
+            case OFF_WITH_SIGNAL -> e.poweredKnown && !e.lastPowered;
+            case PULSE -> !pushing && pending[slot];
+        };
+    }
+}

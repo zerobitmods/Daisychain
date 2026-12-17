@@ -390,12 +390,25 @@ public final class LeakTests {
      */
     @GameTest(template = EMPTY, timeoutTicks = 200)
     public static void universalPipeAsksALeakingSourceNothingMore(GameTestHelper helper) {
+        checkLeakingSource(helper, false);
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void channelsShareTheLeakingSourceHold(GameTestHelper helper) {
+        checkLeakingSource(helper, true);
+    }
+
+    private static void checkLeakingSource(GameTestHelper helper, boolean numbered) {
         LeakyHandlers.ItemSource items = LeakyHandlers.itemSource(helper.absolutePos(SOURCE), 64, true);
         LeakyHandlers.EnergySource energy = LeakyHandlers.energySource(helper.absolutePos(SOURCE), 10_000_000L, false);
         helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
         helper.setBlock(NORMAL, Blocks.CHEST.defaultBlockState());
         helper.setBlock(BAD, Blocks.LECTERN.defaultBlockState());
         line(helper, ModBlocks.UNIVERSAL_PIPE.get(), null);
+        if (numbered) {
+            var pipe = (PipeDataBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(SOURCE.east()));
+            pipe.configureChannel(Direction.WEST, 7, false, true, false);
+        }
         helper.onEachTick(() -> {
             assertNoOpenTransaction(helper);
             if (energy.asks > 0) {

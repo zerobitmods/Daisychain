@@ -1,6 +1,7 @@
 package com.daisychain.network;
 
 import com.daisychain.compat.Chemicals;
+import com.daisychain.block.ChannelFace;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
@@ -211,7 +212,45 @@ final class Extractor {
      * the next run (within the re-sort budget, like after a rebuild).
      */
     boolean needsResort;
-    final ArrayList<PipeNetwork.Endpoint> destinations = new ArrayList<>();
+    private final ArrayList<PipeNetwork.Endpoint> ordinary = new ArrayList<>();
+    ArrayList<PipeNetwork.Endpoint> destinations = ordinary;
+    private ArrayList<PipeNetwork.Endpoint>[] numbered;
+    ChannelSchedule[] schedules;
+    int remaining = Integer.MAX_VALUE;
+    boolean emptyItemScan;
+
+    ChannelSchedule schedule(int side) {
+        if (schedules == null) schedules = new ChannelSchedule[6];
+        if (schedules[side] == null) schedules[side] = new ChannelSchedule();
+        return schedules[side];
+    }
+
+    void select(int channel) {
+        destinations = channel == 0 ? ordinary : numbered == null || numbered[channel] == null
+                ? EMPTY : numbered[channel];
+        if (destinationsFarthest != null) destinationsFarthest.clear();
+    }
+
+    private static final ArrayList<PipeNetwork.Endpoint> EMPTY = new ArrayList<>();
+
+    @SuppressWarnings("unchecked")
+    private void splitChannels() {
+        numbered = null;
+        int keep = 0;
+        for (int i=0; i<ordinary.size(); i++) {
+            var endpoint = ordinary.get(i);
+            int channel = endpoint.channel;
+            if (channel == 0) {
+                if (keep != i) ordinary.set(keep,endpoint);
+                keep++;
+            } else {
+                if (numbered == null) numbered = new ArrayList[ChannelFace.LIMIT];
+                if (numbered[channel] == null) numbered[channel] = new ArrayList<>();
+                numbered[channel].add(endpoint);
+            }
+        }
+        while (ordinary.size() > keep) ordinary.remove(ordinary.size()-1);
+    }
     /** The same destinations for "farthest first": highest priority first, then farthest first within a priority. */
     private ArrayList<PipeNetwork.Endpoint> destinationsFarthest;
     /**
@@ -626,6 +665,7 @@ final class Extractor {
         Arrays.fill(overflowTurns, null);
         destinations.clear();
         network.orderDestinations(pos, destinations); // step 39: no per-pipe sort or garbage
+        splitChannels();
         if (destinationsFarthest != null) {
             destinationsFarthest.clear();
         }
@@ -686,6 +726,7 @@ final class Extractor {
         if (tier < 0) {
             return 0;
         }
+        if (destination.physicalIndex >= 0) index = destination.physicalIndex;
         RouteUsage usage = routeSent == null || routeSent[side] == null ? null : routeSent[side][index];
         int sent = usage != null && usage.window == energyWindowStart[side] ? usage.amount : 0;
         return Math.max(0, tierCap[tier] - sent);
@@ -701,10 +742,11 @@ final class Extractor {
         if (routeSent[side] == null) {
             routeSent[side] = new RouteUsage[routeTier.length];
         }
-        RouteUsage usage = routeSent[side][destination.index];
+        int index = destination.physicalIndex < 0 ? destination.index : destination.physicalIndex;
+        RouteUsage usage = routeSent[side][index];
         if (usage == null) {
             usage = new RouteUsage();
-            routeSent[side][destination.index] = usage;
+            routeSent[side][index] = usage;
         }
         usage.updateSnapshots(transaction);
         if (usage.window != energyWindowStart[side]) {
@@ -749,6 +791,9 @@ final class Extractor {
 
     /** Settings, upgrades or sides changed: every side runs again on the next tick. */
     void wake() {
+        if (schedules != null) for (ChannelSchedule schedule : schedules) {
+            if (schedule != null) schedule.wake();
+        }
         idleMask = 0;
         nextRun = 0;
         Arrays.fill(itemScans, null);

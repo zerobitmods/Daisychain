@@ -19,18 +19,21 @@ With them off, you change a side by clicking the pipe's own face on that side.
 
 ## What each sneak-click does
 
-It depends on what the side is touching:
+On a machine side with several channels, sneak and right-click to pause them all. Repeat to resume the
+enabled channels. To change just one channel, open [Advanced settings](side-settings.md).
+
+For ordinary sides, it depends on what the side is touching.
 
 | Side touches | Each click goes |
 | --- | --- |
-| A block | Off → Pull → Insert → Pull → Off … |
-| Air | Off ↔ Pull |
+| A block | Off → Extract → Insert → Extract → Off … |
+| Air | Off ↔ Extract |
 | Another pipe | Connected ↔ Off |
 
-Next to a block, **Pull is always one click away**, whichever end you're starting from. From Insert, one click gives you Pull, and
+Next to a block, **Extract is always one click away**, whichever end you're starting from. From Insert, one click gives you Extract, and
 the next takes you to Off. It bounces back and forth like that forever.
 
-You can even make a pull side that faces nothing at all. It'll wait there patiently, and as soon as you place a <ItemLink id="minecraft:chest" /> in front of it, it gets to work.
+You can even make an Extract side that faces nothing at all. It'll wait there patiently, and as soon as you place a <ItemLink id="minecraft:chest" /> in front of it, it gets to work.
 
 Switching a pipe-to-pipe connection off splits the two pipes apart, which is a handy way to turn one long line into two separate
 networks.

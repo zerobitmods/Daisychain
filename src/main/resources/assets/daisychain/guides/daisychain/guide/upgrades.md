@@ -13,8 +13,8 @@ item_ids:
 
 # Upgrades
 
-Good news first: every feature works without upgrades. Upgrades just make a pull side **faster**. The same five work on item,
-fluid and universal pipes, and Jade or the pull side's settings tell you which one a side is wearing. Energy pipes are
+Good news first: every feature works without upgrades. Upgrades just make an Extract side **faster**. The same five work on item,
+fluid and universal pipes, and Jade or the Extract side's settings tell you which one a side is wearing. Energy pipes are
 the exception: they get faster by crafting a better pipe instead (see [Energy pipe tiers](energy-pipes.md)), and the energy column
 below is their speed per tier.
 
@@ -38,24 +38,24 @@ Got an upgrade left in an energy pipe from before energy pipes had tiers? It doe
 
 ## Putting them in
 
-- **One side:** right-click a pull side with an upgrade. If there's a lower tier in there, they swap and you get the old one
+- **One side:** right-click an Extract side with an upgrade. If there's a lower tier in there, they swap and you get the old one
   back. Upgrades only go up: to put in a lower tier, take the better one out first.
-- **A whole network at once:** sneak and right-click any pipe while holding a stack. Every pull side on that network with a lower
+- **A whole network at once:** sneak and right-click any pipe while holding a stack. Every Extract side on that network with a lower
   tier gets one, until your stack runs out. Very satisfying.
 
 ## Taking them out
 
-Sneak and right-click the pull side with empty hands, or take it out of the upgrade slot in the side's settings.
+Sneak and right-click the Extract side with empty hands, or take it out of the upgrade slot in the side's settings.
 
 You'll never lose one, either. Break or blow up a pipe and its upgrades drop right out.
 
-## Switching a side away from Pull
+## Switching a side away from Extract
 
-Changed a pull side to Insert or Off, on purpose or by accident? Its upgrade stays put, "parked". It does nothing while the side
-isn't pulling, but switch it back to Pull and it's working again, along with the side's filter and amounts. You can spot a parked
+Changed an Extract side to Insert or Off, on purpose or by accident? Its upgrade stays put, "parked". It does nothing while the side
+isn't extracting, but switch it back to Extract and it's working again, along with the side's filter and amounts. You can spot a parked
 upgrade by the faded slot in the side's settings or the little colored mark in the Pipe sides
 screen. Take it out the usual way if you want it back. If you place a pipe where that side points, the side joins the two pipes
-and the upgrade pops out, since a pipe-to-pipe side can never pull.
+and the upgrade pops out, since a pipe-to-pipe side can never extract.
 
 ## Recipes
 

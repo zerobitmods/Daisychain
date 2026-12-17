@@ -75,6 +75,16 @@ public enum PipeInfoProvider implements IBlockComponentProvider {
         Level level = accessor.getLevel();
         BlockPos pos = accessor.getPosition();
         Direction looked = BasePipeBlock.targetedSide(state, pos, accessor.getHitResult());
+        var pipe = BasePipeBlock.getData(level,pos,state);
+        if (pipe != null && pipe.channels(looked) != null) {
+            var face = pipe.channels(looked);
+            CompoundTag result = accessor.getServerData();
+            boolean active = !face.paused() && face.enabled() != 0 && result.getBooleanOr("ChannelActive", false)
+                    && result.getIntOr("ChannelSide", -1) == looked.get3DDataValue();
+            String role = face.mixed() ? "Mixed" : face.pulls()!=0 ? "Extract" : face.enabled()!=0 ? "Insert" : "Channels";
+            tooltip.add(Component.literal(role + (active ? " · Active" : " · Inactive")));
+            return;
+        }
         if (!BasePipeBlock.isPullSide(level, pos, state, looked)) {
             return; // only pull sides move things, so only they have a status, an upgrade and a speed
         }

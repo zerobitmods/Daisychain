@@ -9,10 +9,12 @@ item_ids:
 
 # Gas pipe
 
+**NeoForge 26.1** has no Mekanism integration in this build. These instructions apply to versions with gas pipes.
+
 The <ItemLink id="daisychain:gas_pipe" /> carries Mekanism's chemicals: gases like hydrogen and oxygen, plus infusion,
 pigments and slurries. It only turns up when Mekanism is installed; without Mekanism there is nothing for it to carry.
 
-It works like a fluid pipe. Put a pull side on a block that holds chemicals and the line hands them to every other block it
+It works like a fluid pipe. Put an Extract side on a block that holds chemicals and the line hands them to every other block it
 touches that takes them. Priority, Nearest / Farthest / Round robin, Batch, Keep in source, Fill destination to and Max stock
 all work the way they do for fluids, counted in mB ([Side settings](side-settings.md)). The same
 [upgrades](upgrades.md) make it faster.

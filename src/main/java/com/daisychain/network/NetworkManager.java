@@ -4,6 +4,7 @@ import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 import com.daisychain.block.EnergyPipeBlock;
 import com.daisychain.block.BasePipeBlock;
+import com.daisychain.block.ChannelFace;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.block.RedstoneMode;
@@ -305,6 +306,12 @@ public final class NetworkManager {
         for (Direction direction : DIRECTIONS) {
             int i = direction.get3DDataValue();
             if ((extractor.extractMask & (1 << i)) != 0) {
+                if (data != null && data.channels(direction) != null) {
+                    if (rising) extractor.schedule(i).pulse(data.channels(direction));
+                    extractor.sideNextRun[i] = 0;
+                    next = 0;
+                    continue;
+                }
                 if (rising && data != null && data.redstoneMode(direction) == RedstoneMode.PULSE) {
                     extractor.pendingPulse |= 1 << i;
                 }
@@ -412,12 +419,34 @@ public final class NetworkManager {
      * side screen (each tick) and by Jade (a few times a second), never by the transfer itself.
      */
     public int sideStatus(BlockPos pos, Direction side, int resource) {
+        return sideStatus(pos,side,resource,-1);
+    }
+
+    /** A menu follows its own number. An ordinary side still uses the original resource summary. */
+    public int sideStatus(BlockPos pos, Direction side, int resource, int channel) {
         Extractor extractor = extractorsByPos.get(pos.asLong());
         if (extractor == null) {
             return SideStatus.STARTING;
         }
         int i = side.get3DDataValue();
         PipeDataBlockEntity data = extractor.data;
+        var face = data == null ? null : data.channels(side);
+        if (face != null) {
+            if (face.paused()) return SideStatus.FACE_PAUSED;
+            if (face.pulls() == 0) return SideStatus.CHANNEL_OFF;
+            if (channel >= 0 && resource >= 0) {
+                if (!face.runs(channel,false)) return SideStatus.CHANNEL_OFF;
+                var rule = face.rule(channel);
+                if (!face.allows(channel,resource,false)) return SideStatus.SWITCHED_OFF;
+                if (extractor.schedules == null || extractor.schedules[i] == null) return SideStatus.STARTING;
+                var schedule = extractor.schedules[i];
+                int k = resource*ChannelFace.LIMIT+channel;
+                RedstoneMode mode = rule.redstoneMode(side);
+                if (mode != RedstoneMode.PULSE && !schedule.permitted(extractor,mode,k,false))
+                    return SideStatus.REDSTONE_OFF;
+                return SideStatus.valid(schedule.status[k]);
+            }
+        }
         if (resource >= 0) {
             if (data != null && !data.pullsResource(side, resource)) {
                 return SideStatus.SWITCHED_OFF;
@@ -469,35 +498,57 @@ public final class NetworkManager {
         }
         int s = side.get3DDataValue();
         int tier = extractor.speedTier(data, side);
-        int perTransfer = UpgradeSpeeds.energyFe(tier);
-        int batch = data.batch(side, PipeKind.ENERGY_RES);
-        if (batch > 0) {
-            perTransfer = Math.min(perTransfer, batch);
-        }
+        ChannelFace face = data.channels(side);
+        final int energy = PipeKind.ENERGY_RES;
         long now = level.getGameTime();
-        int allowance = extractor.energyAllowance(s, now, resourceInterval(data, side, PipeKind.ENERGY_RES, tier),
-                perTransfer);
-        if (allowance <= 0) {
-            return 0;
-        }
-        int moved;
+        int callsLeft = DaisychainConfig.MAX_HANDLER_CALLS_PER_TRANSFER.getAsInt();
+        ChannelSchedule schedule = face == null ? null : extractor.schedule(s);
         extractor.busy = true;
         try {
-            moved = EnergyTransfer.push(level, extractor, side, extractor.destinations,
-                    data.allowsSelfFeed(side), Math.min(maxReceive, allowance),
-                    data.fillDestinationTo(side, PipeKind.ENERGY_RES),
-                    DaisychainConfig.MAX_HANDLER_CALLS_PER_TRANSFER.getAsInt(), transaction);
+            for (int n=0; n<(face == null ? 1 : ChannelFace.LIMIT) && callsLeft>0; n++) {
+                int channel = face == null ? 0 : (schedule.cursor[energy]+n)%ChannelFace.LIMIT;
+                int k = energy*ChannelFace.LIMIT+channel;
+                if (face != null && !mayPush(extractor,face,schedule,channel,now)) continue;
+                var rule = face == null ? data : face.rule(channel);
+                int batch = rule.batch(side,energy);
+                int limit = UpgradeSpeeds.energyFe(tier);
+                if (face == null && batch > 0) limit = Math.min(limit,batch);
+                int interval = face == null ? resourceInterval(data,side,energy,tier) : UpgradeSpeeds.energyInterval(tier);
+                int allowance = extractor.energyAllowance(s,now,interval,limit);
+                if (allowance <= 0) return 0;
+                if (batch > 0) allowance = Math.min(allowance,batch);
+                if (face != null) extractor.select(channel);
+                int moved = EnergyTransfer.push(level,extractor,side,extractor.destinations,
+                        rule.allowsSelfFeed(side),Math.min(maxReceive,allowance),
+                        rule.fillDestinationTo(side,energy),callsLeft,transaction);
+                callsLeft -= extractor.calls;
+                if (moved <= 0) continue;
+                if (face != null) {
+                    face.moved(now, transaction);
+                    schedule.pushSnapshot.updateSnapshots(transaction);
+                    schedule.cursor[energy] = (channel + 1) % ChannelFace.LIMIT;
+                    schedule.status[k] = SideStatus.MOVING;
+                    schedule.lastSent[k] = now;
+                }
+                extractor.addEnergyUsed(s, moved);
+                extractor.energyPushTick[s] = now;
+                return moved;
+            }
+            return 0;
         } catch (RuntimeException e) {
-            HandlerFailures.side(extractor, side, e); // step 185: never into the pushing mod's code
+            HandlerFailures.side(extractor,side,e);
             return 0;
         } finally {
+            if (face != null) extractor.select(0);
             extractor.busy = false;
         }
-        if (moved > 0) {
-            extractor.addEnergyUsed(s, moved); // journaled (energyBudget): undone if the push is rolled back
-            extractor.energyPushTick[s] = now;
-        }
-        return moved;
+    }
+
+    private static boolean mayPush(Extractor e, ChannelFace face, ChannelSchedule schedule, int i, long now) {
+        int k = PipeKind.ENERGY_RES*ChannelFace.LIMIT+i;
+        return face.allows(i,PipeKind.ENERGY_RES,false) && schedule.lastSent[k]
+                + resourceInterval(face.rule(i),face.side,PipeKind.ENERGY_RES,e.speedTier(e.data,face.side)) <= now
+                && schedule.permitted(e,face.rule(i).redstoneMode(face.side),k,true);
     }
 
     /**
@@ -563,13 +614,20 @@ public final class NetworkManager {
         }
         PipeDataBlockEntity data = extractor.data;
         if (data == null || (extractor.extractMask & (1 << side.get3DDataValue())) == 0
-                || !data.pullsResource(side, PipeKind.ENERGY_RES)) {
+                || (data.channels(side) == null && !data.pullsResource(side, PipeKind.ENERGY_RES))) {
             return null;
         }
         if (!extractor.poweredKnown && signalReadable(extractor.pos)) {
             MoveBatch.flushGroup(); // step P61: reading the signal runs the neighbours' own code
             extractor.lastPowered = level.hasNeighborSignal(extractor.pos);
             extractor.poweredKnown = true;
+        }
+        if (data.channels(side) != null) {
+            var schedule = extractor.schedule(side.get3DDataValue());
+            for (int i=0; i<ChannelFace.LIMIT; i++) {
+                if (mayPush(extractor,data.channels(side),schedule,i,level.getGameTime())) return extractor;
+            }
+            return null;
         }
         RedstoneMode mode = data.redstoneMode(side);
         if (!extractor.poweredKnown && (mode == RedstoneMode.ON_WITH_SIGNAL || mode == RedstoneMode.OFF_WITH_SIGNAL)) {
@@ -1153,7 +1211,7 @@ public final class NetworkManager {
             return ChemicalTransfer.transfer(level, extractor, direction, extractor.destinations,
                     data.distribution(direction), data.allowsSelfFeed(direction),
                     data.activeFilter(direction, resource), data.filterDenies(direction, resource),
-                    UpgradeSpeeds.chemicalMb(tier), data.batch(direction, resource),
+                    Math.min(extractor.remaining,UpgradeSpeeds.chemicalMb(tier)), data.batch(direction, resource),
                     data.keepInSource(direction, resource), data.fillDestinationTo(direction, resource),
                     maxCounted, maxSlots, maxCalls);
         }
@@ -1161,7 +1219,7 @@ public final class NetworkManager {
             return FluidTransfer.transfer(level, extractor, direction, extractor.destinations,
                     data.distribution(direction), data.allowsSelfFeed(direction),
                     data.activeFilter(direction, resource), data.filterDenies(direction, resource),
-                    UpgradeSpeeds.fluidMb(tier), data.batch(direction, resource),
+                    Math.min(extractor.remaining,UpgradeSpeeds.fluidMb(tier)), data.batch(direction, resource),
                     data.keepInSource(direction, resource), data.fillDestinationTo(direction, resource),
                     maxCounted, maxSlots, maxCalls);
         }
@@ -1170,11 +1228,12 @@ public final class NetworkManager {
             int side = direction.get3DDataValue();
             int perTransfer = UpgradeSpeeds.energyFe(tier);
             int batch = data.batch(direction, resource);
-            if (batch > 0) {
+            if (batch > 0 && extractor.data.channels(direction) == null) {
                 perTransfer = Math.min(perTransfer, batch);
             }
             int allowance = extractor.energyAllowance(side, level.getGameTime(),
-                    resourceInterval(data, direction, resource, tier), perTransfer);
+                    extractor.data.channels(direction) == null ? resourceInterval(data, direction, resource, tier)
+                            : UpgradeSpeeds.energyInterval(tier), perTransfer);
             int moved = EnergyTransfer.transfer(level, extractor, direction, extractor.destinations,
                     data.allowsSelfFeed(direction),
                     allowance, data.batch(direction, resource),
@@ -1185,7 +1244,7 @@ public final class NetworkManager {
         int movedItems = ItemTransfer.transfer(level, extractor, direction, extractor.destinations,
                 data.distribution(direction), data.allowsSelfFeed(direction),
                 data.activeFilter(direction, resource), data.filterDenies(direction, resource),
-                UpgradeSpeeds.items(tier), data.batch(direction, resource),
+                Math.min(extractor.remaining,UpgradeSpeeds.items(tier)), data.batch(direction, resource),
                 data.keepInSource(direction, resource), data.fillDestinationTo(direction, resource),
                 maxCounted, maxSlots, maxCalls);
         peakItemsMoved += movedItems;
@@ -1278,6 +1337,17 @@ public final class NetworkManager {
             }
             if (now < extractor.sideNextRun[side]) {
                 next = Math.min(next, extractor.sideNextRun[side]);
+                continue;
+            }
+            ChannelFace face = data.channels(direction);
+            if (face != null) {
+                long due = runChannels(extractor,face,now,maxSlots,maxCalls,maxBackoff);
+                extractor.sideNextRun[side] = due;
+                next = Math.min(next,due);
+                if (outOfBudget && !cursorMoved) {
+                    extractor.sideCursor = side;
+                    cursorMoved = true;
+                }
                 continue;
             }
             RedstoneMode mode = data.redstoneMode(direction);
@@ -1427,6 +1497,110 @@ public final class NetworkManager {
             extractor.sideCursor = 0;
         }
         extractor.nextRun = next;
+    }
+
+    private long runChannels(Extractor e, ChannelFace face, long now, int maxSlots, int maxCalls, int maxBackoff) {
+        if (face.paused() || face.pulls() == 0) return Long.MAX_VALUE;
+        Direction direction = face.side;
+        int side = direction.get3DDataValue();
+        ChannelSchedule schedule = e.schedule(side);
+        int tier = e.speedTier(e.data,direction);
+        long next = Long.MAX_VALUE;
+        int start = schedule.firstResource;
+        for (int offset=0; offset<PipeKind.RESOURCE_COUNT; offset++) {
+            int r = (start + offset) % PipeKind.RESOURCE_COUNT;
+            if (!e.kind.carries(r)) continue;
+            int slot = r*6+side;
+            int interval = UpgradeSpeeds.sendInterval(r,tier,0);
+            long window = e.resourceLastRun[slot] + interval;
+            if (now < window) {
+                next = Math.min(next,window);
+                continue;
+            }
+            int left = UpgradeSpeeds.amount(PipeKind.ofResource(r),tier);
+            int first = schedule.cursor[r];
+            boolean empty = false;
+            int callsLeft = maxCalls;
+            int sent = 0;
+            boolean saw = false;
+            for (int n=0; n<ChannelFace.LIMIT && left>0; n++) {
+                int i = (first+n) % ChannelFace.LIMIT;
+                if (!face.allows(i,r,false)) continue;
+                var rule = face.rule(i);
+                int k = r*ChannelFace.LIMIT+i;
+                // Apply the current interval to the last success, including changes made during a cooldown.
+                int delay = resourceInterval(rule,direction,r,tier);
+                long due = Math.max(schedule.lastSent[k]+delay,schedule.retry[k]);
+                if (now < due) {
+                    next = Math.min(next,due);
+                    continue;
+                }
+                if (!schedule.permitted(e,rule.redstoneMode(direction),k,false)) {
+                    schedule.status[k] = rule.redstoneMode(direction) == RedstoneMode.PULSE
+                            ? (byte) SideStatus.WAITING_FOR_PULSE : (byte) SideStatus.REDSTONE_OFF;
+                    if (!e.poweredKnown) next = Math.min(next,now+20);
+                    continue;
+                }
+                if (callsLeft <= 0) {
+                    schedule.cursor[r] = i;
+                    next = Math.min(next,now+1);
+                    break;
+                }
+                if (outOfBudget || budgetSpent()) {
+                    outOfBudget = true;
+                    MoveBatch.flushGroup();
+                    schedule.cursor[r] = i;
+                    schedule.firstResource = r;
+                    return now+1;
+                }
+                schedule.pending[k] = false;
+                e.emptyItemScan = false;
+                e.sawItems = false;
+                e.calls = 0;
+                e.select(i);
+                e.remaining = left;
+                e.itemScans[side] = schedule.scans[i];
+                e.slotCursor[side] = schedule.slots[i];
+                int moved;
+                try {
+                    moved = empty ? 0 : transfer(e,direction,r,tier,rule,maxSlots,callsLeft);
+                    schedule.status[k] = e.destinations.isEmpty() ? (byte) SideStatus.NO_MATCHING_INSERT
+                            : (byte) status(moved,false,e.sawItems);
+                    empty |= r == PipeKind.ITEMS && e.emptyItemScan;
+                } finally {
+                    schedule.scans[i] = e.itemScans[side];
+                    schedule.slots[i] = e.slotCursor[side];
+                    e.itemScans[side] = null;
+                    e.remaining = Integer.MAX_VALUE;
+                    e.select(0);
+                }
+                callsLeft -= Math.max(1,e.calls);
+                tickCalls += Math.max(1,e.calls);
+                // P58: the hold belongs to the physical source. Stop all its channels and resources at once.
+                if (e.sideHeldUntil[side] > now) return e.sideHeldUntil[side];
+                saw |= e.sawItems;
+                if (moved > 0) {
+                    left -= moved;
+                    sent += moved;
+                    schedule.lastSent[k] = now;
+                    schedule.backoff[k] = 0;
+                    schedule.cursor[r] = (i+1)%ChannelFace.LIMIT;
+                    e.resourceLastRun[slot] = now;
+                    e.sideLastRun[side] = now;
+                    face.moved(now);
+                    noteMoved(e,slot,moved,now);
+                    next = Math.min(next,now+interval);
+                } else {
+                    int factor = Math.max(1,Math.min(maxBackoff,schedule.backoff[k]*2));
+                    schedule.backoff[k] = factor;
+                    schedule.retry[k] = now+(long)delay*factor;
+                    next = Math.min(next,schedule.retry[k]);
+                }
+                if (e.index < 0 || e.sortedFor == null || !e.sortedFor.valid) return now+1;
+            }
+            e.sideStatus[slot] = (byte) status(sent,false,saw);
+        }
+        return next;
     }
 
     /** Step 123: woken sides start at most this many ticks apart (see the offset in the side loop). */
@@ -1798,6 +1972,10 @@ public final class NetworkManager {
             return; // the next build reads the new settings
         }
         PipeDataBlockEntity pipeData = level.getBlockEntity(pos) instanceof PipeDataBlockEntity data ? data : null;
+        if (pipeData != null && pipeData.hasChannels()) {
+            onPipeChanged(pos);
+            return;
+        }
         boolean priorityChanged = false;
         boolean found = false;
         for (int i = 0; i < network.endpoints.size(); i++) {
@@ -1836,7 +2014,8 @@ public final class NetworkManager {
             if (pipeData == null) {
                 endpoint.setInsertSettings(resource, false, null, false, 0);
             } else if (pipeData.carries(resource)) {
-                endpoint.setInsertSettings(resource, !pipeData.acceptsResource(side, resource),
+                endpoint.setInsertSettings(resource, !pipeData.acceptsResource(side, resource)
+                        || (endpoint.face != null && !endpoint.face.allows(endpoint.channel,resource,true)),
                         pipeData.insertFilter(side, resource), pipeData.insertFilterDenies(side, resource),
                         pipeData.maxStock(side, resource));
             }
@@ -2021,28 +2200,39 @@ public final class NetworkManager {
                         queue.enqueue(neighbor);
                     }
                 } else {
-                    PipeNetwork.Endpoint endpoint =
-                            new PipeNetwork.Endpoint(BlockPos.of(pipe), pipeIndex, direction, side == SideState.EXTRACT);
-                    if (side == SideState.CONNECTED && state.getValue(BasePipeBlock.HAS_DATA)
-                            && level.getBlockEntity(cursor.set(pipe)) instanceof PipeDataBlockEntity pipeData) {
-                        readInsertSettings(endpoint, pipeData);
-                        RedstoneMode insertRedstone = pipeData.insertRedstoneMode(direction);
-                        if (insertRedstone != RedstoneMode.ALWAYS) {
-                            // Step 40: follows the pipe's signal; unknown (area not loaded) counts as no signal.
-                            BlockPos pipePos = endpoint.pipePos();
-                            if (signalReadable(pipePos)) {
-                                endpoint.setRedstone(insertRedstone, level.hasNeighborSignal(pipePos));
-                            } else {
-                                // Review R5: can't read the signal yet. Closed until it can be read, not guessed.
-                                endpoint.setRedstoneUnknown(insertRedstone);
-                                unknownSignal = true;
+                    PipeDataBlockEntity root = state.getValue(BasePipeBlock.HAS_DATA)
+                            && level.getBlockEntity(cursor.set(pipe)) instanceof PipeDataBlockEntity be ? be : null;
+                    ChannelFace face = root == null ? null : root.channels(direction);
+                    boolean pull = side == SideState.EXTRACT;
+                    int physical = network.endpoints.size();
+                    // One physical pull marker and a destination for each enabled insert number.
+                    for (int number = pull ? -1 : 0; number < (face == null ? (pull ? 0 : 1) : ChannelFace.LIMIT); number++) {
+                        if (number >= 0 && face != null && !face.runs(number,true)) continue;
+                        var endpoint = new PipeNetwork.Endpoint(BlockPos.of(pipe),pipeIndex,direction,number < 0);
+                        endpoint.channel = Math.max(0,number);
+                        endpoint.face = face;
+                        endpoint.physicalIndex = physical;
+                        if (number >= 0 && root != null) {
+                            var pipeData = face == null ? root : face.rule(number);
+                            readInsertSettings(endpoint,pipeData);
+                            RedstoneMode insertRedstone = pipeData.insertRedstoneMode(direction);
+                            if (insertRedstone != RedstoneMode.ALWAYS) {
+                                // Step 40: follows the pipe's signal; unknown (area not loaded) counts as no signal.
+                                BlockPos pipePos = endpoint.pipePos();
+                                if (signalReadable(pipePos)) {
+                                    endpoint.setRedstone(insertRedstone, level.hasNeighborSignal(pipePos));
+                                } else {
+                                    // Review R5: can't read the signal yet. Closed until it can be read, not guessed.
+                                    endpoint.setRedstoneUnknown(insertRedstone);
+                                    unknownSignal = true;
+                                }
+                                network.redstoneEndpoints.add(endpoint);
                             }
-                            network.redstoneEndpoints.add(endpoint);
                         }
+                        endpoint.index = network.endpoints.size();
+                        claimCaps(endpoint); // step 119: reuse the target's caches from before the rebuild
+                        network.endpoints.add(endpoint);
                     }
-                    endpoint.index = network.endpoints.size();
-                    claimCaps(endpoint); // step 119: reuse the target's caches from before the rebuild
-                    network.endpoints.add(endpoint);
                 }
             }
             pipeLinks.add((byte) links);

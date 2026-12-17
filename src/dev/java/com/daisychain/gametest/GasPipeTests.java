@@ -414,4 +414,34 @@ public final class GasPipeTests {
         }
         return total;
     }
+
+    @GameTest(template="empty",timeoutTicks=120)
+    public static void channelMixedChemical(GameTestHelper h) {
+        chemicalLine(h,true);
+    }
+
+    @GameTest(template="empty",timeoutTicks=120)
+    public static void channelChemical(GameTestHelper h) {
+        chemicalLine(h,false);
+    }
+
+    private static void chemicalLine(GameTestHelper h, boolean mixed) {
+        if (!com.daisychain.compat.Chemicals.mekanismLoaded()) { h.succeed(); return; }
+        GasPipeTests.gasLine(h,8000,null);
+        var from = (PipeDataBlockEntity) h.getLevel().getBlockEntity(h.absolutePos(TANK_A.east()));
+        var to = (PipeDataBlockEntity) h.getLevel().getBlockEntity(h.absolutePos(TANK_B.west()));
+        if (mixed) {
+            from.configureChannel(Direction.WEST,2,true,true,false);
+            to.configureChannel(Direction.EAST,1,false,true,false);
+        } else {
+            from.configureChannel(Direction.WEST,6,false,true,false);
+            to.configureChannel(Direction.EAST,6,true,true,false);
+            to.configureChannel(Direction.EAST,0,true,false,false);
+        }
+        h.runAfterDelay(80,()->{
+            long moved = GasPipeTests.gas(h,GasPipeTests.TANK_B);
+            h.assertTrue(moved>0 && moved+GasPipeTests.gas(h,GasPipeTests.TANK_A)==8000,"Chemical loss");
+            h.succeed();
+        });
+    }
 }

@@ -1,6 +1,8 @@
 package com.daisychain.network;
 
+import com.daisychain.block.ChannelFace;
 import com.daisychain.compat.Chemicals;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -379,6 +381,18 @@ public final class PipeNetwork {
         private final BlockPos pipePos;
         private final Direction side;
         private final boolean extract;
+        int channel;
+        int physicalIndex = -1;
+        @Nullable ChannelFace face;
+
+        void received(long now, TransactionContext transaction) {
+            if (face != null) face.moved(now, transaction);
+        }
+
+        void received(long now) {
+            if (face != null) face.moved(now);
+        }
+
         private final BlockPos targetPos;
         /** Review R4: the target is in another chunk than the pipe. */
         private final boolean crossChunk;
@@ -410,7 +424,8 @@ public final class PipeNetwork {
          * insert starts there. Only a hint: every slot is still asked (wrapping round) before the destination counts
          * as full. Shared by all pull sides sending here; starts at 0 when the network is built.
          */
-        int itemSlotHint;
+        int slotHint() { return caps.itemSlotHint; }
+        void rememberSlot(int slot) { caps.itemSlotHint = slot; }
         /** Step 184: game time until which chemical transfers skip this destination (its handler threw). */
         long chemicalFailedUntil;
         /**
@@ -769,6 +784,8 @@ public final class PipeNetwork {
      * block themselves (NeoForge invalidates them when it changes or its chunk unloads/loads), so reusing them is safe.
      */
     static final class TargetCaps {
+        // Every number on a physical destination sees the same slots.
+        int itemSlotHint;
         @Nullable
         BlockCapabilityCache<ResourceHandler<ItemResource>, Direction> item;
         /** Step P61 (review): the item cache is new or was invalidated, so its next read asks the block's mod again. */
