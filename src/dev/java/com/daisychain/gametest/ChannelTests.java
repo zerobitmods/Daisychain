@@ -6,6 +6,7 @@ import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.menu.PullSideMenu;
 import com.daisychain.network.NetworkManager;
+import com.daisychain.network.SideStatus;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -55,6 +56,31 @@ public final class ChannelTests {
         var menu = ctor.newInstance(1,player.getInventory(),pipe.getBlockPos(),side,insert,pipe.kind(),PipeKind.ITEMS,pipe,0);
         menu.setView(false);
         return menu;
+    }
+
+    @GameTest(template="empty")
+    public static void channelHeaderStatus(GameTestHelper h) throws ReflectiveOperationException {
+        var pipe = line(h);
+        var player = editor(h,pipe.getBlockPos());
+        for (boolean insert : new boolean[]{false,true}) {
+            var side = insert ? EAST : WEST;
+            var menu = firstMenu(player,pipe,side,insert);
+            int normal = insert ? -1 : menu.sideStatus();
+            h.assertTrue(menu.headerStatus(pipe,false) == normal,"Unexpected ordinary status");
+            h.assertTrue(menu.headerStatus(pipe,true) == SideStatus.SWITCHED_OFF,"Missing resource power status");
+            pipe.configureChannel(side,1,!insert,true,false);
+            h.assertTrue(menu.headerStatus(pipe,false) == normal,"Active channel changed the dot");
+            h.assertTrue(menu.clickMenuButton(player,PullSideMenu.TOGGLE),"Could not turn channel off");
+            h.assertTrue(menu.headerStatus(pipe,false) == SideStatus.CHANNEL_OFF,"Missing channel off dot");
+            h.assertTrue(menu.overviewStatus(pipe,0) == PullSideMenu.OverviewStatus.OFF,"Overview lost Off");
+            h.assertTrue(menu.clickMenuButton(player,PullSideMenu.TOGGLE),"Could not turn channel on");
+            pipe.channels(side).togglePause();
+            h.assertTrue(menu.headerStatus(pipe,false) == SideStatus.FACE_PAUSED,"Missing pause dot");
+            h.assertTrue(menu.overviewStatus(pipe,0) == PullSideMenu.OverviewStatus.PAUSED,"Overview lost Paused");
+            pipe.channels(side).togglePause();
+            h.assertTrue(menu.headerStatus(pipe,false) == normal,"Stale dot after resuming");
+        }
+        h.succeed();
     }
 
     @GameTest(template="empty",timeoutTicks=100)

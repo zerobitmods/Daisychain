@@ -427,6 +427,18 @@ public final class PullSideMenu extends AbstractContainerMenu {
         return (keepPaused.get() & 4) != 0;
     }
 
+    /** Status for both drawing and hovering the header dot. A negative value hides it. */
+    public int headerStatus(@Nullable PipeDataBlockEntity pipe, boolean resourceOff) {
+        var face = pipe == null ? null : pipe.channels(side);
+        if (face != null) {
+            if (face.paused()) return SideStatus.FACE_PAUSED;
+            if (!face.runs(channel, insert)) return SideStatus.CHANNEL_OFF;
+        }
+        if (resourceOff) return SideStatus.SWITCHED_OFF;
+        // Only Extract has a last transfer result. An active Insert has nothing to report.
+        return insert ? -1 : sideStatus();
+    }
+
     /** Client, step 108: the pull side's status for the shown resource (SideStatus); STARTING on insert sides. */
     public int sideStatus() {
         return insert ? SideStatus.STARTING : SideStatus.valid((keepPaused.get() >> STATUS_SHIFT) & 15);

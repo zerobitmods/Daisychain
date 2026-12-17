@@ -14,7 +14,11 @@ The tag at the top says whether you're looking at an **EXTRACT** side or an **IN
 
 ## Status
 
-Extract sides have a small dot at the top right that tells you how their last turn went. Hover over it for the details.
+Hover over the dot at the top right for details. Extract shows the result of its last turn.
+Insert shows a dot when the channel is off, the side is paused or the resource is switched off.
+
+- **Red, Channel off** means this channel is disabled. Turn it on in Advanced to reuse its settings.
+- **Red, Paused** means the whole side is paused. Resume it to run the enabled channels.
 
 - **Green, Moving:** things are on their way.
 - **Amber, Waiting:** there's something to move, but nothing took it. The destinations may be full, filtered or at a

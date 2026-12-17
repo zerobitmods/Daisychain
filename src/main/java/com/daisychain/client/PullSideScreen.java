@@ -669,7 +669,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (action >= PullSideMenu.ADD_PULL && action < PullSideMenu.TOGGLE) {
             key.setTooltip(Tooltip.create(Component.literal("New channels start off. Filters are optional.")));
         } else if (action == PullSideMenu.MODE || action == PullSideMenu.TOGGLE) {
-            key.setTooltip(Tooltip.create(Component.literal("Changing direction turns this rule off. Only matching channel numbers connect.")));
+            key.setTooltip(Tooltip.create(Component.literal("Changing direction turns this channel off. Only matching channel numbers connect.")));
         }
         return key;
     }
@@ -1621,19 +1621,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         return false;
     }
 
-    private int channelReason() {
-        var pipe = root();
-        var face = pipe == null ? null : pipe.channels(side);
-        if (face == null) return -1;
-        if (face.paused()) return SideStatus.FACE_PAUSED;
-        if (!face.runs(menu.channel(),insert)) return SideStatus.CHANNEL_OFF;
-        if (resourceOff(menu.resource())) return SideStatus.SWITCHED_OFF;
-        int status = menu.sideStatus();
-        return !insert && (status == SideStatus.NO_MATCHING_INSERT || status == SideStatus.REDSTONE_OFF
-                || status == SideStatus.WAITING_FOR_PULSE) ? status : -1;
+    private int headerStatus() {
+        return menu.headerStatus(root(), resourceOff(menu.resource()));
     }
 
-    /** Step 108: left edge of the pull side's status dot (5x5, right end of the header, caps line). */
+    /** Left edge of the 5x5 dot at the right end of the header. */
     private int statusDotX() {
         return panelX + panelWidth - 8 - 5;
     }
@@ -1641,13 +1633,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     /** Step 108: the mouse is on the status dot (a little bigger than the dot, so it's easy to hit). */
     private boolean overStatusDot(int mouseX, int mouseY) {
         int dotX = statusDotX();
-        return !insert && mouseX >= dotX - 2 && mouseX < dotX + 7 && mouseY >= panelY + 6 && mouseY < panelY + 17;
+        return mouseX >= dotX - 2 && mouseX < dotX + 7 && mouseY >= panelY + 6 && mouseY < panelY + 17;
     }
 
     /** Step 108: "Status: Waiting" in the status color, then what it means. */
-    private List<Component> statusTooltip() {
-        int reason = channelReason();
-        int status = reason < 0 ? menu.sideStatus() : reason;
+    private List<Component> statusTooltip(int status) {
         String key = "screen.daisychain.status." + SideStatus.name(status);
         int color = SideStatus.color(status);
         return List.of(Component.translatable("screen.daisychain.status",
@@ -1681,8 +1671,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             }
         }
         if (overStatusDot(mouseX, mouseY) && menu.getCarried().isEmpty()) {
-            graphics.renderComponentTooltip(font, statusTooltip(), mouseX, mouseY);
-            return;
+            int status = headerStatus();
+            if (status >= 0) {
+                graphics.renderComponentTooltip(font, statusTooltip(status), mouseX, mouseY);
+                return;
+            }
         }
         // The empty upgrade slot explains itself (a filled one shows the upgrade's own tooltip plus its rate).
         if (!menu.upgradeParked() && hoveredSlot != null && hoveredSlot.index == 0 && !hoveredSlot.hasItem()
@@ -1865,22 +1858,15 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             graphics.renderFakeItem(neighborIcon, 0, 0);
             graphics.pose().popPose();
         }
-        // Step 74: long block names are cut short with "..." so they stay inside the panel. Step 108: pull sides keep
-        // room at the right for the status dot.
-        int nameRight = insert ? panelX + panelWidth - 8 : statusDotX() - 4;
-        int reason = channelReason();
-        if (reason >= 0) {
-            Component text = fitted(Component.translatable("screen.daisychain.status." + SideStatus.name(reason)),92);
-            int start = nameRight - DaisyGui.inkWidth(font,text);
-            DaisyGui.text(graphics,font,text,start,panelY+8,0xFF000000 | SideStatus.color(reason));
-            nameRight = start - 6;
-        }
+        // Reserve space only for a visible dot. The status text lives in its tooltip.
+        int status = headerStatus();
+        int nameRight = status >= 0 ? statusDotX() - 4 : panelX + panelWidth - 8;
         DaisyGui.text(graphics, font, fitted(neighborName, nameRight - (iconX + 15)), iconX + 15,
                 panelY + 8, DaisyGui.DIM);
-        if (!insert) {
+        if (status >= 0) {
             int dotX = statusDotX();
             DaisyGui.round(graphics, dotX, panelY + 9, dotX + 5, panelY + 14,
-                    0xFF000000 | SideStatus.color(reason >= 0 ? reason : menu.sideStatus()), 1);
+                    0xFF000000 | SideStatus.color(status), 1);
         }
 
         // Filter slots, tinted by the side's kind.
