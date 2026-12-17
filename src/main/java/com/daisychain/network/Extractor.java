@@ -200,7 +200,45 @@ final class Extractor {
      * the next run (within the re-sort budget, like after a rebuild).
      */
     boolean needsResort;
-    final ArrayList<PipeNetwork.Endpoint> destinations = new ArrayList<>();
+    private final ArrayList<PipeNetwork.Endpoint> ordinary = new ArrayList<>();
+    ArrayList<PipeNetwork.Endpoint> destinations = ordinary;
+    private ArrayList<PipeNetwork.Endpoint>[] numbered;
+    ChannelSchedule[] schedules;
+    int remaining = Integer.MAX_VALUE;
+    boolean emptyItemScan;
+
+    ChannelSchedule schedule(int side) {
+        if (schedules == null) schedules = new ChannelSchedule[6];
+        if (schedules[side] == null) schedules[side] = new ChannelSchedule();
+        return schedules[side];
+    }
+
+    void select(int channel) {
+        destinations = channel == 0 ? ordinary : numbered == null || numbered[channel] == null
+                ? EMPTY : numbered[channel];
+        if (destinationsFarthest != null) destinationsFarthest.clear();
+    }
+
+    private static final ArrayList<PipeNetwork.Endpoint> EMPTY = new ArrayList<>();
+
+    @SuppressWarnings("unchecked")
+    private void splitChannels() {
+        numbered = null;
+        int keep = 0;
+        for (int i=0; i<ordinary.size(); i++) {
+            var endpoint = ordinary.get(i);
+            int channel = endpoint.channel;
+            if (channel == 0) {
+                if (keep != i) ordinary.set(keep,endpoint);
+                keep++;
+            } else {
+                if (numbered == null) numbered = new ArrayList[com.daisychain.block.ChannelFace.LIMIT];
+                if (numbered[channel] == null) numbered[channel] = new ArrayList<>();
+                numbered[channel].add(endpoint);
+            }
+        }
+        while (ordinary.size() > keep) ordinary.remove(ordinary.size()-1);
+    }
     /** The same destinations for "farthest first": highest priority first, then farthest first within a priority. */
     private ArrayList<PipeNetwork.Endpoint> destinationsFarthest;
     /**
@@ -468,6 +506,7 @@ final class Extractor {
         Arrays.fill(overflowTurns, null);
         destinations.clear();
         network.orderDestinations(pos, destinations); // step 39: no per-pipe sort or garbage
+        splitChannels();
         if (destinationsFarthest != null) {
             destinationsFarthest.clear();
         }
@@ -526,7 +565,7 @@ final class Extractor {
         int index = destination.index;
         int tier = index >= 0 && index < routeTier.length ? routeTier[index] : -1;
         int[] sent = routeSent == null ? null : routeSent[side];
-        return tier < 0 ? 0 : Math.max(0, tierCap[tier] - (sent == null ? 0 : sent[index]));
+        return tier < 0 ? 0 : Math.max(0, tierCap[tier] - (sent == null ? 0 : sent[destination.physicalIndex < 0 ? index : destination.physicalIndex]));
     }
 
     void addRouteSent(int side, PipeNetwork.Endpoint destination, int amount) {
@@ -539,7 +578,7 @@ final class Extractor {
         if (routeSent[side] == null) {
             routeSent[side] = new int[routeTier.length];
         }
-        routeSent[side][destination.index] += amount;
+        routeSent[side][destination.physicalIndex < 0 ? destination.index : destination.physicalIndex] += amount;
     }
 
     /**
@@ -592,6 +631,9 @@ final class Extractor {
                     Chemicals.forgetEmpty(chemicalSourceCaches[i]);
                 }
             }
+        }
+        if (schedules != null) for (ChannelSchedule schedule : schedules) {
+            if (schedule != null) schedule.wake();
         }
         idleMask = 0;
         nextRun = 0;

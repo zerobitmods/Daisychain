@@ -25,19 +25,25 @@ public final class SideStatus {
     /** Pulling this resource is switched off on this side (Universal pipe power key). Worked out when asked. */
     public static final int SWITCHED_OFF = 8;
 
+    public static final int FACE_PAUSED = 9;
+    public static final int CHANNEL_OFF = 10;
+    // 11 is retired. Keep the remaining status numbers stable.
+    public static final int NO_MATCHING_INSERT = 12;
+
     /** Names for lang keys: screen.daisychain.status.<name> and .<name>.help. Indexed by the numbers above. */
     private static final String[] NAMES = {"starting", "moving", "waiting", "nothing_to_pull", "no_source",
-            "no_destination", "redstone_off", "waiting_for_pulse", "switched_off"};
+            "no_destination", "redstone_off", "waiting_for_pulse", "switched_off",
+            "face_paused", "channel_off", null, "no_matching_insert"};
 
     /**
      * Which status wins when a Universal pipe side shows one line for all its resources (Jade): the most useful news
      * first. Higher = shown first.
      */
-    private static final int[] RANK = {0, 8, 7, 4, 3, 6, 5, 5, 1};
+    private static final int[] RANK = {0, 8, 7, 4, 3, 6, 5, 5, 1, 1, 1, 3, 6};
 
     /** Dot / text color per status (RGB): green moving, amber waiting, grey idle, red off, violet pulse. */
     private static final int[] COLORS = {0x5F646E, 0x6CC07E, 0xE0B25A, 0x8D929C, 0x8D929C, 0xE0B25A, 0xD46A62,
-            0xA48DF2, 0xD46A62};
+            0xA48DF2, 0xD46A62, 0xD46A62, 0xD46A62, 0xE0B25A, 0xE0B25A};
 
     private SideStatus() {
     }
@@ -53,7 +59,7 @@ public final class SideStatus {
 
     /** Clamps numbers from the network or old data to a known status. */
     public static int valid(int status) {
-        return status >= 0 && status < NAMES.length ? status : STARTING;
+        return status >= 0 && status < NAMES.length && NAMES[status] != null ? status : STARTING;
     }
 
     /** The more useful of two statuses (see RANK). */

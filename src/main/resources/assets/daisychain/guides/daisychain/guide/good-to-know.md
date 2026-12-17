@@ -12,10 +12,10 @@ A few quirks that are nice to know about before they surprise you.
 **Your pipes, your colors.** Open Mods > Daisychain > Config to pick the body and line color of item, fluid and universal
 pipes. Only on your screen: friends keep their own colors, and the server never hears about it. Energy pipes keep their tier colors.
 
-**The face you touch matters.** Blocks decide what each of their faces offers. A pull side on the side of a <ItemLink id="minecraft:furnace" /> takes its fuel, while one underneath takes the smelted goodies, following the same face rules
+**The face you touch matters.** Blocks decide what each of their faces offers. An Extract side on the side of a <ItemLink id="minecraft:furnace" /> takes its fuel, while one underneath takes the smelted goodies, following the same face rules
 hoppers do.
 
-**When everything's full,** a pull side starts checking less and less often (up to four times its normal wait) instead of knocking
+**When everything's full,** an Extract side starts checking less and less often (up to four times its normal wait) instead of knocking
 on full doors all day. An empty source still gets checked at least once a second, and the moment anything moves, it's back to full
 speed.
 

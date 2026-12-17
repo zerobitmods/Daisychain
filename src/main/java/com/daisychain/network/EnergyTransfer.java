@@ -297,6 +297,7 @@ final class EnergyTransfer {
                         sourceEmpty = true;
                         break;
                     }
+                    if (result > 0) destination.received(level.getGameTime());
                     extractor.addRouteSent(sideIndex, destination, result);
                     // A refused extra is still available to the next peer at this priority.
                     if (result > base) {

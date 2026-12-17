@@ -9,7 +9,7 @@ navigation:
 
 Running a server? Daisychain was built with you in mind, and it tries hard to be a good guest.
 
-**Pipes don't tick.** Each connected network does its work in one place, and only pull sides ever run. Idle sides take a nap until
+**Pipes don't tick.** Each connected network does its work in one place, and only Extract sides ever run. Idle sides take a nap until
 something changes.
 
 **There's a budget.** Each dimension gets a set amount of pipe work per tick: 20,000 inventory calls and 10 ms by default. If
@@ -31,7 +31,7 @@ Datapacks and KubeJS can tune which blocks pipes work with:
 
 - `daisychain:never_connect`: pipes don't connect to these blocks at all. Handy for a storage block that's slow to ask, or
   anything you'd rather keep off the network. Empty by default.
-- `daisychain:energy_auto_pull`: a new energy pipe side next to one of these starts out pulling, even when it's full (Flux
+- `daisychain:energy_auto_pull`: a new energy pipe side next to one of these starts out extracting, even when it's full (Flux
   Networks' flux point and Mekanism's generators are in it already).
 - `daisychain:not_facades`: blocks that can't be made into facades.
 
@@ -43,9 +43,9 @@ These all need operator permission.
   the budget is being hit.
 - `/daisychain lag [seconds]` finds where the pipe work goes. It measures for 10 seconds (or as many as you give it, up to 60), then
   lists the five networks that cost the most: how much of each tick they take, where they are (click to teleport), their busiest
-  pull side, and a plain reason when there is one, like a slow storage block or full destinations. Their busiest pull sides glow
+  Extract side, and a plain reason when there is one, like a slow storage block or full destinations. Their busiest Extract sides glow
   red through walls for 30 seconds, just for you. It only measures while it runs, so it costs nothing the rest of the time.
-- `/daisychain stuck [minutes]` lists pull sides that have had something to send for 5 minutes (or as many as you give it)
+- `/daisychain stuck [minutes]` lists Extract sides that have had something to send for 5 minutes (or as many as you give it)
   without it going anywhere: the destinations are full or filter it out, or there are none. Longest first, click to teleport.
   A side that waits costs nothing, so these never show up in `/daisychain lag`.
 - `/daisychain network <x y z>` shows the network a pipe belongs to.

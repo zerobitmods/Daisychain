@@ -118,7 +118,7 @@ public final class DaisychainCommands {
             return 0;
         }
         String message = String.format(Locale.ROOT,
-                "Network #%d: %d pipes, %d connections (%d pulling), %s %.3f ms%s",
+                "Network #%d: %d pipes, %d connections (%d extracting), %s %.3f ms%s",
                 network.id(),
                 network.pipeCount(),
                 network.endpointCount(),
@@ -143,12 +143,12 @@ public final class DaisychainCommands {
         List<NetworkManager.StuckSide> stuck = NetworkManager.get(level).stuckSides(minutes * 1200L);
         if (stuck.isEmpty()) {
             source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
-                    "No pull side here has been stuck for %d minute%s or more.", minutes, minutes == 1 ? "" : "s"))
+                    "No Extract side here has been stuck for %d minute%s or more.", minutes, minutes == 1 ? "" : "s"))
                     .withStyle(ChatFormatting.GREEN), false);
             return 0;
         }
         source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
-                "%d pull side%s stuck for %d minute%s or more (longest first%s):", stuck.size(),
+                "%d Extract side%s stuck for %d minute%s or more (longest first%s):", stuck.size(),
                 stuck.size() == 1 ? "" : "s", minutes, minutes == 1 ? "" : "s",
                 stuck.size() > MAX_STUCK_LINES ? ", first " + MAX_STUCK_LINES : "")), false);
         long now = level.getGameTime();
@@ -171,7 +171,7 @@ public final class DaisychainCommands {
     private static int showStats(CommandSourceStack source) {
         NetworkManager manager = NetworkManager.get(source.getLevel());
         String message = String.format(Locale.ROOT,
-                "%d networks cached, %d pipes and %d chunks tracked, %d pulling pipes in this dimension",
+                "%d networks cached, %d pipes and %d chunks tracked, %d extracting pipes in this dimension",
                 manager.networkCount(), manager.trackedPipeCount(), manager.trackedChunkCount(),
                 manager.extractorCount());
         source.sendSuccess(() -> Component.literal(message), false);
@@ -184,12 +184,12 @@ public final class DaisychainCommands {
                 DaisychainConfig.MAX_MILLISECONDS_PER_TICK.get(),
                 manager.lastSecondBudgetHits(),
                 manager.lastSecondBudgetHits() > 0
-                        ? " (up to " + manager.lastSecondMaxWaiting() + " pulling pipes waited a tick)" : "");
+                        ? " (up to " + manager.lastSecondMaxWaiting() + " extracting pipes waited a tick)" : "");
         source.sendSuccess(() -> Component.literal(budget), false);
         // Step 37: one-off costs since the previous /daisychain stats (e.g. a big network rebuilt after a pipe change).
         String peaks = String.format(Locale.ROOT,
                 "Since the last /daisychain stats: slowest tick %.3f ms; %d networks built, slowest %.3f ms; "
-                        + "%d pulling pipes re-sorted their destinations, %.3f ms in total",
+                        + "%d extracting pipes re-sorted their destinations, %.3f ms in total",
                 manager.peakTickNanos() / 1_000_000.0, manager.peakBuilds(), manager.peakBuildNanos() / 1_000_000.0,
                 manager.peakBinds(), manager.peakBindNanos() / 1_000_000.0);
         source.sendSuccess(() -> Component.literal(peaks), false);

@@ -147,6 +147,10 @@ legacyForge {
         // Step F25: runs every game test (src/dev/java/com/daisychain/gametest since F49) on a headless server, then exits.
         gameTestServer {
             type = "gameTestServer"
+            // Give each test configuration its own world without sharing the dev client's run directory.
+            if (project.hasProperty('game_test_dir')) {
+                gameDirectory = file(project.property('game_test_dir'))
+            }
             systemProperty 'forge.enabledGameTestNamespaces', project.mod_id
         }
         configureEach {
@@ -180,14 +184,20 @@ dependencies {
     // JEI (optional): compile against its API only; the full JEI is only in the dev game.
     modCompileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
     modCompileOnly "mezz.jei:jei-${minecraft_version}-forge-api:${jei_version}"
-    modRuntimeOnly "mezz.jei:jei-${minecraft_version}-forge:${jei_version}"
+    if (!project.hasProperty('without_jei')) {
+        modRuntimeOnly "mezz.jei:jei-${minecraft_version}-forge:${jei_version}"
+    }
 
     // Jade (optional): pipe side info when you look at a pipe. Compile against it; in the dev game for testing.
     modCompileOnly "maven.modrinth:jade:${jade_version}"
-    modRuntimeOnly "maven.modrinth:jade:${jade_version}"
+    if (!project.hasProperty('without_jade')) {
+        modRuntimeOnly "maven.modrinth:jade:${jade_version}"
+    }
 
     // spark profiler, only in the dev game, to measure stress tests. Never a dependency of Daisychain.
-    modRuntimeOnly "maven.modrinth:spark:${spark_version}"
+    if (!project.hasProperty('without_spark')) {
+        modRuntimeOnly "maven.modrinth:spark:${spark_version}"
+    }
 
     // Mekanism + Generators, only so energy pipes can be tested in the dev game. Never a dependency of Daisychain.
     // Step F95: gas pipes compile against Mekanism's published API only (its api jar, never the rest of Mekanism).
@@ -202,15 +212,17 @@ dependencies {
     // Never required: Daisychain only touches Ultimine when it's installed (Daisychain.java).
     modCompileOnly("dev.ftb.mods:ftb-ultimine-forge:${ultimine_version}") { transitive = false }
     modCompileOnly("dev.architectury:architectury-forge:${architectury_version}") { transitive = false }
-    modRuntimeOnly("dev.ftb.mods:ftb-ultimine-forge:${ultimine_version}") { transitive = false }
-    // Step F60: ./gradlew runClient -Pwith_ftbchunks also puts FTB Chunks and FTB Teams in the dev game, to check that
-    // claims stop a mass facade click and a network paste. They need a newer FTB Library, which Ultimine accepts too.
-    def withFtbChunks = project.hasProperty('with_ftbchunks')
-    modRuntimeOnly("dev.ftb.mods:ftb-library-forge:${withFtbChunks ? ftbchunks_library_version : ftb_library_version}") { transitive = false }
-    modRuntimeOnly("dev.architectury:architectury-forge:${architectury_version}") { transitive = false }
-    if (withFtbChunks) {
-        modRuntimeOnly("dev.ftb.mods:ftb-chunks-forge:${ftbchunks_version}") { transitive = false }
-        modRuntimeOnly("dev.ftb.mods:ftb-teams-forge:${ftbteams_version}") { transitive = false }
+    if (!project.hasProperty('without_ftb')) {
+        modRuntimeOnly("dev.ftb.mods:ftb-ultimine-forge:${ultimine_version}") { transitive = false }
+        // Step F60: ./gradlew runClient -Pwith_ftbchunks also puts FTB Chunks and FTB Teams in the dev game, to check that
+        // claims stop a mass facade click and a network paste. They need a newer FTB Library, which Ultimine accepts too.
+        def withFtbChunks = project.hasProperty('with_ftbchunks')
+        modRuntimeOnly("dev.ftb.mods:ftb-library-forge:${withFtbChunks ? ftbchunks_library_version : ftb_library_version}") { transitive = false }
+        modRuntimeOnly("dev.architectury:architectury-forge:${architectury_version}") { transitive = false }
+        if (withFtbChunks) {
+            modRuntimeOnly("dev.ftb.mods:ftb-chunks-forge:${ftbchunks_version}") { transitive = false }
+            modRuntimeOnly("dev.ftb.mods:ftb-teams-forge:${ftbteams_version}") { transitive = false }
+        }
     }
     // Step F66: Xenon in the dev game, only with -Pxenon_jar (see the repositories above).
     if (xenonJar) {

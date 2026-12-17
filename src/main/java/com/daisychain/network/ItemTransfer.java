@@ -33,7 +33,7 @@ final class ItemTransfer {
     private static final int NO_LIMIT = Integer.MAX_VALUE;
     /**
      * Step 113: destinations with more slots than this (a double chest) start each insert at the slot where the last
-     * stack fitted (PipeNetwork.Endpoint.itemSlotHint) instead of at slot 0, so a big storage isn't walked past
+     * stack fitted (PipeNetwork.TargetCaps.itemSlotHint) instead of at slot 0, so a big storage isn't walked past
      * hundreds of full slots for every stack. Smaller inventories keep filling from the first slot, like a hopper
      * (within one transfer, slots already known full or holding another item are skipped: step F65).
      */
@@ -204,6 +204,9 @@ final class ItemTransfer {
                 scanned++;
             }
         }
+        // Only a complete, unfiltered simulation proves all subsequent rules have nothing to take.
+        extractor.emptyItemScan = scanned == slots && filter == null && !extractor.sawItems
+                && sideBatch == 0 && moved == 0;
         // Continue where we stopped next time, so big storages are worked through over time.
         extractor.slotCursor[sideIndex] = (int) (((long) start + scanned) % slots);
         // Remembered so the Pull side screen can say why a destination gets nothing.
@@ -576,7 +579,7 @@ final class ItemTransfer {
         }
         int targetSlots = target.getSlots();
         boolean hinted = targetSlots > HINT_MIN_SLOTS;
-        int start = hinted ? Math.floorMod(destination.itemSlotHint, targetSlots) : 0;
+        int start = hinted ? Math.floorMod(destination.slotHint(), targetSlots) : 0;
         if (!hinted && destination.slotMemoryId != extractor.itemTransferId) {
             // Step F65 (port of 139): first stack sent here in this transfer: nothing is known about the slots yet.
             destination.slotMemoryId = extractor.itemTransferId;
@@ -605,7 +608,7 @@ final class ItemTransfer {
                 if (extractor.calls >= maxCalls) {
                     // Step F131: the storage's own hint moves on too. A wake or a re-sort drops the pull side's saved
                     // place, and without this every later transfer would start at the same full slots again.
-                    destination.itemSlotHint = s;
+                    destination.rememberSlot(s);
                     extractor.itemScans[sideIndex] = new Scan(offer.copyWithCount(1), index,
                             new java.lang.ref.WeakReference<>(target), targetSlots, s, rounds - asked);
                     outOfCalls = true;
@@ -680,7 +683,7 @@ final class ItemTransfer {
             int in = Math.max(0, Math.min(got, got - notTaken.getCount()));
             if (in > 0) {
                 if (hinted) {
-                    destination.itemSlotHint = s; // the next stack starts here
+                    destination.rememberSlot(s); // the next stack starts here
                 } else {
                     destination.slotTookMask |= bit; // step F65: this slot now holds this item
                     destination.slotTookItems[s] = extracted; // what really went in
@@ -705,6 +708,7 @@ final class ItemTransfer {
                     return moved + (got - back);
                 }
             }
+            destination.received(level.getGameTime());
             moved += got;
             if (got != took) {
                 return moved; // the source gave something else than it offered: stop here, nothing is in doubt

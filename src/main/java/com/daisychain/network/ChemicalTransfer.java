@@ -338,6 +338,7 @@ final class ChemicalTransfer {
             if (result < 0) {
                 break; // the source no longer has it
             }
+            if (result > 0) destination.received(now);
             if (result > 0 && room != NO_LIMIT) {
                 addedToTarget(extractor, target, chemical, result);
             }
@@ -426,6 +427,7 @@ final class ChemicalTransfer {
                         sourceEmpty = true;
                         break;
                     }
+                    if (result > 0) destination.received(now);
                     if (result > 0 && room != NO_LIMIT) {
                         addedToTarget(extractor, target, chemical, result);
                     }

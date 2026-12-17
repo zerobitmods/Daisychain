@@ -34,7 +34,7 @@ Sneak while holding facades and look at a pipe: an outline shows every linked pi
 
 - A covered pipe is a full block: walk on it, build walls around it. Glass covers let light through. (Transparent
   ones play by their own rules, see below.)
-- Every side still connects, pulls and inserts. With an empty hand, click the face of the side you mean. With a Settings
+- Every side still connects, extracts and inserts. With an empty hand, click the face of the side you mean. With a Settings
   Copier or an upgrade you aim at the pipe inside, so click the arm itself.
 - **Hold the Bloom Wrench** and every covered pipe nearby turns see-through, so you can see (and fix) what's inside.
 - Breaking the pipe drops the pipe and its cover. Swapping a pipe's tier keeps the cover.

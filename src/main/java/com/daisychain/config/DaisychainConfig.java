@@ -74,10 +74,10 @@ public final class DaisychainConfig {
 
         builder.comment("Item pipe speed with no upgrade").push("items");
         ITEM_TRANSFER_INTERVAL = builder
-                .comment("Ticks between transfers for each pulling side. 20 ticks = 1 second.")
+                .comment("Ticks between transfers for each extracting side. 20 ticks = 1 second.")
                 .defineInRange("transfer_interval_ticks", 20, 1, MAX_INTERVAL);
         ITEMS_PER_TRANSFER = builder
-                .comment("Maximum items moved per pulling side per transfer.")
+                .comment("Maximum items moved per extracting side per transfer.")
                 .defineInRange("items_per_transfer", 8, 1, MAX_ITEMS);
         builder.pop();
 
@@ -106,10 +106,10 @@ public final class DaisychainConfig {
 
         builder.comment("Fluid pipe speed with no upgrade. 1000 mB = 1 bucket.").push("fluids");
         FLUID_TRANSFER_INTERVAL = builder
-                .comment("Ticks between transfers for each pulling side. 20 ticks = 1 second.")
+                .comment("Ticks between transfers for each extracting side. 20 ticks = 1 second.")
                 .defineInRange("transfer_interval_ticks", DEFAULT_FLUID_INTERVAL[0], 1, MAX_INTERVAL);
         FLUID_MB_PER_TRANSFER = builder
-                .comment("Maximum fluid moved per pulling side per transfer, in mB.")
+                .comment("Maximum fluid moved per extracting side per transfer, in mB.")
                 .defineInRange("mb_per_transfer", DEFAULT_FLUID_MB[0], 1, MAX_MB);
         builder.pop();
 
@@ -130,10 +130,10 @@ public final class DaisychainConfig {
                 .comment("Set to false to stop gas pipes moving chemicals (the pipes stay, and connect, but carry nothing).")
                 .define("enabled", true);
         CHEMICAL_TRANSFER_INTERVAL = builder
-                .comment("Ticks between transfers for each pulling side with no upgrade. 20 ticks = 1 second.")
+                .comment("Ticks between transfers for each extracting side with no upgrade. 20 ticks = 1 second.")
                 .defineInRange("transfer_interval_ticks", DEFAULT_FLUID_INTERVAL[0], 1, MAX_INTERVAL);
         CHEMICAL_MB_PER_TRANSFER = builder
-                .comment("Maximum chemical moved per pulling side per transfer with no upgrade, in mB.")
+                .comment("Maximum chemical moved per extracting side per transfer with no upgrade, in mB.")
                 .defineInRange("mb_per_transfer", DEFAULT_FLUID_MB[0], 1, MAX_MB);
         builder.pop();
 
@@ -151,10 +151,10 @@ public final class DaisychainConfig {
         builder.comment("Speed of the basic energy pipe (and of a universal pipe's energy with no upgrade), in FE (Forge Energy).",
                 "Energy moves every tick by default, because many machines only accept a limited amount per call.").push("energy");
         ENERGY_TRANSFER_INTERVAL = builder
-                .comment("Ticks between transfers for each pulling side. 1 = every tick.")
+                .comment("Ticks between transfers for each extracting side. 1 = every tick.")
                 .defineInRange("transfer_interval_ticks", DEFAULT_ENERGY_INTERVAL[0], 1, MAX_INTERVAL);
         ENERGY_FE_PER_TRANSFER = builder
-                .comment("Maximum energy moved per pulling side per transfer, in FE.")
+                .comment("Maximum energy moved per extracting side per transfer, in FE.")
                 .defineInRange("fe_per_transfer", DEFAULT_ENERGY_FE[0], 1, MAX_FE);
         builder.pop();
 
@@ -182,7 +182,7 @@ public final class DaisychainConfig {
         MAX_SLOTS_COUNTED = builder
                 .comment("\"Keep in source\" and \"Fill destination to\" have to count how many of an item an inventory",
                         "holds. Inventories with more slots than this aren't counted: a source's items are left alone",
-                        "(never over-pulled) and a destination gets nothing (never overfilled).")
+                        "(never over-extracted) and a destination gets nothing (never overfilled).")
                 .defineInRange("max_slots_counted", 512, 9, 100000);
         MAX_HANDLER_CALLS_PER_TICK = builder
                 .comment("Most calls into other blocks' inventories per tick, for all pipes in one dimension together.",
@@ -197,18 +197,18 @@ public final class DaisychainConfig {
 
         builder.comment("Idle behaviour").push("idle");
         MAX_IDLE_BACKOFF = builder
-                .comment("When a pulling side has items but no destination accepts them (everything full), it waits",
+                .comment("When an extracting side has items but no destination accepts them (everything full), it waits",
                         "longer each time, up to this many times the normal interval.",
                         "Any change to its pipes wakes it immediately.")
                 .defineInRange("max_backoff_multiplier", 4, 1, 64);
         MAX_EMPTY_WAIT_TICKS = builder
-                .comment("When a pulling side finds nothing to pull (empty source, or nothing its filter wants), it",
+                .comment("When an extracting side finds nothing to extract (empty source, or nothing its filter wants), it",
                         "checks less often, but never waits longer than this many ticks (or its normal interval, if",
                         "that is longer). Items that show up are picked up within this time. Lower = quicker to react,",
                         "higher = cheaper on servers with many idle pipes. 20 ticks = 1 second.")
                 .defineInRange("max_empty_wait_ticks", 10, 1, 1200);
         BLOCKED_WAIT_TICKS = builder
-                .comment("Item pipes only. When a pulling side has items but every destination is full, it slows down",
+                .comment("Item pipes only. When an extracting side has items but every destination is full, it slows down",
                         "until it waits at least this many ticks between tries (or max_backoff_multiplier times its",
                         "interval, if that is longer). Without it the fastest upgrades check a full storage again every",
                         "4 ticks, and every check looks at every slot of every destination. Lower = quicker to notice a",
@@ -216,10 +216,10 @@ public final class DaisychainConfig {
                 .defineInRange("blocked_wait_ticks", 20, 0, 1200);
         builder.pop();
 
-        builder.comment("Send every (a pull side setting): players can make a side send less often than its upgrade allows")
+        builder.comment("Send every (an Extract side setting): players can make a side send less often than its upgrade allows")
                 .push("send_interval");
         MAX_SEND_INTERVAL = builder
-                .comment("The slowest a player can set a pull side's Send every, in ticks. Sides set slower than this",
+                .comment("The slowest a player can set an Extract side's Send every, in ticks. Sides set slower than this",
                         "send at this interval. 20 ticks = 1 second; the default 2400 is 2 minutes.")
                 .defineInRange("max_ticks", 2400, 20, 72000);
         builder.pop();

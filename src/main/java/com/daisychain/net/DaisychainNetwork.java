@@ -30,7 +30,7 @@ public final class DaisychainNetwork {
     }
 
     /** Bumped whenever a packet changes: a client and server with different packet sets refuse to connect. */
-    private static final String PROTOCOL = "f2"; // "f2" since step F45c (LagHighlightPayload)
+    private static final String PROTOCOL = "f3"; // F137: channel menus, names and copy
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(Daisychain.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -38,6 +38,18 @@ public final class DaisychainNetwork {
         int id = 0;
         toServer(id++, UpdatePullSettingPayload.class, UpdatePullSettingPayload::encode, UpdatePullSettingPayload::decode,
                 DaisychainNetwork::handleUpdatePullSetting);
+        toServer(id++, CopyChannelPayload.class, CopyChannelPayload::encode, CopyChannelPayload::decode,
+                (payload, player) -> {
+                    if (player.containerMenu instanceof PullSideMenu menu && menu.containerId == payload.containerId()) {
+                        menu.copyChannel(player, payload.source(), payload.target(), payload.replace());
+                    }
+                });
+        toServer(id++, RenameChannelPayload.class, RenameChannelPayload::encode, RenameChannelPayload::decode,
+                (payload, player) -> {
+                    if (player.containerMenu instanceof PullSideMenu menu && menu.containerId == payload.containerId()) {
+                        menu.renameChannel(player, payload.channel(), payload.name());
+                    }
+                });
         toServer(id++, SetSideModePayload.class, SetSideModePayload::encode, SetSideModePayload::decode,
                 DaisychainNetwork::handleSetSideMode);
         toServer(id++, OpenPullSidePayload.class, OpenPullSidePayload::encode, OpenPullSidePayload::decode,
@@ -221,18 +233,8 @@ public final class DaisychainNetwork {
                 || !menu.mayEdit(player)) {
             return;
         }
-        BlockState state = level.getBlockState(pos);
-        // Pull settings only on pull sides, insert settings only on insert sides.
-        boolean allowed = PipeDataBlockEntity.isInsertSetting(payload.setting())
-                ? BasePipeBlock.isInsertSide(level, pos, state, side)
-                : BasePipeBlock.isPullSide(level, pos, state, side);
-        if (!allowed) {
-            return;
-        }
-        // Step F68: through getData, since energy and universal pipes have a block entity even without settings.
-        PipeDataBlockEntity data = BasePipeBlock.getData(level, pos, state);
-        if (data != null) {
-            data.applySetting(side, payload.setting(), payload.value(), payload.resource());
-        }
+        if (menu.containerId != payload.containerId() || menu.settingTarget() != payload.target()
+                || menu.isInsert() != PipeDataBlockEntity.isInsertSetting(payload.setting())) return;
+        menu.rule().applySetting(side, payload.setting(), payload.value(), menu.resource());
     }
 }

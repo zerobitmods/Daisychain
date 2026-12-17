@@ -429,6 +429,7 @@ final class FluidTransfer {
         }
         // The destination took less than it promised: put the rest back where it came from (or somewhere else).
         putBack(extractor, source, Compat.withAmount(drained, drained.getAmount() - Math.max(0, filled)), target, others);
+        if (filled > 0) destination.received(level.getGameTime());
         return Math.max(0, filled);
     }
 

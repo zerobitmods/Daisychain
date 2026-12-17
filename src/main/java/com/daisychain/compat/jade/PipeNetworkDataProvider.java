@@ -45,6 +45,12 @@ public enum PipeNetworkDataProvider implements IServerDataProvider<BlockAccessor
         BlockPos pos = accessor.getPosition();
         // Jade 11 (1.20.1) asks every provider while you look at a pipe with settings: only pull sides need this.
         Direction looked = BasePipeBlock.targetedSide(state, pos, accessor.getHitResult());
+        var pipe = BasePipeBlock.getData(level,pos,state);
+        if (pipe != null && pipe.channels(looked) != null) {
+            data.putBoolean("ChannelActive",pipe.channels(looked).active(level.getGameTime()));
+            data.putInt("ChannelSide",looked.get3DDataValue());
+            return;
+        }
         if (!BasePipeBlock.isPullSide(level, pos, state, looked)) {
             return;
         }

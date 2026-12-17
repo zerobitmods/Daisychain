@@ -377,6 +377,14 @@ public final class PipeNetwork {
         private final BlockPos pipePos;
         private final Direction side;
         private final boolean extract;
+        int channel;
+        int physicalIndex = -1;
+        com.daisychain.block.ChannelFace face;
+
+        void received(long now) {
+            if (face != null) face.moved(now);
+        }
+
         private final BlockPos targetPos;
         /** Review R4: the target is in another chunk than the pipe. */
         private final boolean crossChunk;
@@ -409,8 +417,9 @@ public final class PipeNetwork {
          * insert starts there. Only a hint: every slot is still asked (wrapping round) before the destination counts
          * as full. Shared by all pull sides sending here; starts at 0 when the network is built.
          */
-        int itemSlotHint;
-        /** Step F108 (port of 184): game time until which chemical transfers skip this destination (its handler threw). */
+        int slotHint() { return caps.itemSlotHint; }
+        void rememberSlot(int slot) { caps.itemSlotHint = slot; }
+        /** Step 184: game time until which chemical transfers skip this destination (its handler threw). */
         long chemicalFailedUntil;
         /** Step F109 (port of 185): the same for items, fluids and energy (HandlerFailures): the handler getters answer
          *  null till then. */
@@ -712,6 +721,8 @@ public final class PipeNetwork {
      * (the rebuild that follows a change picks them up again); then released (listeners taken off the block, R8).
      */
     static final class TargetCaps {
+        // Every number on a physical destination sees the same slots.
+        int itemSlotHint;
         @Nullable
         CapCache<IItemHandler> item;
         @Nullable
