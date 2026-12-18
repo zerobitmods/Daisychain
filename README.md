@@ -2,17 +2,18 @@
 
 Fast, lag-friendly pipes for items, fluids, energy, redstone signals and Mekanism chemicals, built for big modpacks and busy servers.
 
-Minecraft 1.20.1 · Forge 47.2.0+ (this branch; 1.21.1 NeoForge is on main) · MIT license · version 1.7.0
+Minecraft 1.20.1 · Forge 47.2.0+ (this branch) · NeoForge 1.21.1 on main · MIT license · version 1.8.0
 
 ## What it adds
 
 - **Item, Fluid, Energy, Universal, Redstone and Gas pipes.** The Universal pipe carries items, fluids and energy at once (and Mekanism chemicals), each at its own speed. The Redstone pipe carries an on/off signal with no loss. The Gas pipe (with Mekanism) carries gases, infusion types, pigments and slurries.
-- **Pull and insert sides.** Sneak and right-click a side with the Bloom Wrench (or any other wrench) to make it pull. Everything else on the network is a destination.
+- **Extract / Insert.** Sneak and right-click an ordinary face with the Bloom Wrench to change its direction. Extract sends resources to Insert faces with the same channel number. Ordinary faces use channel 1.
+- **8 numbered channels per face.** A Mixed face can extract on one channel and insert on another. In Advanced, give channels optional names, open **All** for an overview or use **Copy** to duplicate settings on the same face. Copies start disabled.
 - **Send to** Near, Far or Robin (an even split), with a priority on every destination. Energy always splits evenly.
-- **Send every:** a pull side can send less often than its upgrade allows, down to once every 2 minutes.
-- **Filters:** 54 slots per side, matching by item, item + data, tag or mod, as a whitelist or blacklist; fluid and chemical filters too. JEI drag-and-drop is supported.
-- **Stock control:** Batch size, Keep in source, Fill destination to and Max stock, per side or per filter entry.
-- **Redstone control** on pull and insert sides.
+- **Send every** lets an Extract channel send less often than its upgrade allows, down to once every 2 minutes.
+- **Filters** let you allow or deny items, fluids and chemicals in 54 slots per filter. Match items by type, data, tag or mod, or drag entries in from JEI.
+- **Stock control** includes Batch size, Keep in source, Fill destination to and Max stock, per channel or per filter entry.
+- **Redstone control** works on both Extract and Insert channels.
 - **Five upgrades** (iron to nether star) and a **Settings Copier** that pastes onto one side or a whole network, with undo.
 - **Facades:** one block + one item pipe makes 8. A covered pipe looks like its block and works as before; hold the wrench to see the pipes inside. Glass pane + item pipe makes transparent facades.
 - **In-game guide** (with [GuideME](https://modrinth.com/mod/guideme) installed): hold G over any Daisychain item to open its page.
@@ -49,7 +50,7 @@ You need Java 21.
 
 ## Commands
 
-Operators (permission level 2) can use `/daisychain stats` to see how much work pipes are doing, `/daisychain lag [seconds]` to find the networks that cost the most, `/daisychain stuck [minutes]` to list pull sides that have had something to send with nowhere to put it, `/daisychain network <x y z>` to inspect a network and `/daisychain version` to check the version. Every player can use `/daisychain undo` and `/daisychain redo` for the Settings Copier.
+Operators (permission level 2) can use `/daisychain stats` to see how much work pipes are doing, `/daisychain lag [seconds]` to find the networks that cost the most, `/daisychain stuck [minutes]` to list Extract faces that have had something to send with nowhere to put it, `/daisychain network <x y z>` to inspect a network and `/daisychain version` to check the version. Every player can use `/daisychain undo` and `/daisychain redo` for the Settings Copier.
 
 ## License and credits
 
