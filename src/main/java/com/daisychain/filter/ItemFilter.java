@@ -526,7 +526,9 @@ public final class ItemFilter {
         ItemStack ghost = stack.copyWithCount(1);
         ModDataComponents.FILTER_MATCH.remove(ghost);
         ModDataComponents.FILTER_NUMBERS.remove(ghost);
-        if (hasData(ghost) && Compat.save(ghost).sizeInBytes() > MAX_DATA_BYTES) {
+        // Without a tag there is nothing to match on but the item. It can still carry a lot (a mod's item may keep its
+        // contents in a capability, which copies and saves with it), so only the item is kept then too.
+        if (!hasData(ghost) || Compat.save(ghost).sizeInBytes() > MAX_DATA_BYTES) {
             return new ItemStack(stack.getItem());
         }
         return ghost;
@@ -739,6 +741,9 @@ public final class ItemFilter {
             ResourceLocation tag = null;
             if (mode == MatchMode.TAG) {
                 tag = ResourceLocation.tryParse(entry.getString("Tag"));
+                if (tag != null && tag.toString().length() > 256) {
+                    tag = null; // longer than a slot packet may carry: the screen could never be opened
+                }
             }
             if (mode == null || (mode == MatchMode.TAG && tag == null) || (mode == MatchMode.DATA && !hasData(ghost))) {
                 mode = MatchMode.ITEM; // anything unreadable falls back to plain item matching
