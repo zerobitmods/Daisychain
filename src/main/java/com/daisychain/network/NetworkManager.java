@@ -597,29 +597,43 @@ public final class NetworkManager {
     }
 
     /** True if this pull side's Keep in source is paused because its source is too big to count (for the screen). */
-    public boolean isKeepPaused(BlockPos pos, Direction side, int resource) {
-        Extractor extractor = extractorsByPos.get(pos.asLong());
-        return extractor != null && (extractor.keepPausedMask & Extractor.statusBit(resource, side.get3DDataValue())) != 0;
+    public boolean isKeepPaused(BlockPos pos, Direction side, int resource, int channel) {
+        return isPaused(pos, side, resource, channel, true);
     }
 
     /** True if this pull side's Fill destination to skipped a destination too big to count (for the screen). */
-    public boolean isFillPaused(BlockPos pos, Direction side, int resource) {
+    public boolean isFillPaused(BlockPos pos, Direction side, int resource, int channel) {
+        return isPaused(pos, side, resource, channel, false);
+    }
+
+    /** Numbered channels each have their own answer; an ordinary side has one per resource. */
+    private boolean isPaused(BlockPos pos, Direction side, int resource, int channel, boolean keep) {
         Extractor extractor = extractorsByPos.get(pos.asLong());
-        return extractor != null && (extractor.fillPausedMask & Extractor.statusBit(resource, side.get3DDataValue())) != 0;
+        if (extractor == null) {
+            return false;
+        }
+        int s = side.get3DDataValue();
+        if (extractor.data != null && extractor.data.channels(side) != null) {
+            ChannelSchedule schedule = extractor.schedules == null ? null : extractor.schedules[s];
+            return schedule != null && ((keep ? schedule.keepPaused : schedule.fillPaused)
+                    & 1 << (resource * ChannelFace.LIMIT + channel)) != 0;
+        }
+        return ((keep ? extractor.keepPausedMask : extractor.fillPausedMask) & Extractor.statusBit(resource, s)) != 0;
     }
 
     /**
      * True if this insert side's Max stock had to skip its inventory last time because it has too many slots to
-     * count (for the Insert side screen). Only looks at an already built network; never builds one.
+     * count (for the Insert side screen). Only looks at an already built network; never builds one. Asked every tick
+     * while that screen is open, so only this pipe's destinations are looked at.
      */
-    public boolean isStockPaused(BlockPos pos, Direction side, int resource) {
+    public boolean isStockPaused(BlockPos pos, Direction side, int resource, int channel) {
         PipeNetwork network = networkByPipe.get(pos.asLong());
         if (network == null || !network.valid) {
             return false;
         }
-        for (int i = 0; i < network.endpoints.size(); i++) {
-            PipeNetwork.Endpoint endpoint = network.endpoints.get(i);
-            if (endpoint.side() == side && endpoint.pipePos().equals(pos)) {
+        for (int k = network.insertFrom(pos.asLong()), end = network.insertTo(pos.asLong()); k < end; k++) {
+            PipeNetwork.Endpoint endpoint = network.insertAt(k);
+            if (endpoint.side() == side && endpoint.channel == channel) {
                 return endpoint.stockSkipped(resource);
             }
         }
@@ -1380,6 +1394,7 @@ public final class NetworkManager {
                 e.remaining = left;
                 e.itemScans[side] = schedule.scans[i];
                 e.slotCursor[side] = schedule.slots[i];
+                schedule.loadNotices(e, k, Extractor.statusBit(r, side));
                 int moved;
                 try {
                     moved = empty ? 0 : transfer(e,direction,r,tier,rule,maxSlots,callsLeft);
@@ -1389,6 +1404,7 @@ public final class NetworkManager {
                 } finally {
                     schedule.scans[i] = e.itemScans[side];
                     schedule.slots[i] = e.slotCursor[side];
+                    schedule.saveNotices(e, k, Extractor.statusBit(r, side));
                     e.itemScans[side] = null;
                     e.remaining = Integer.MAX_VALUE;
                     e.select(0);
