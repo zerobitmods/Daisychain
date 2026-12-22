@@ -1,12 +1,18 @@
 package com.daisychain.gametest;
 
+import com.daisychain.block.PipeDataBlockEntity;
+import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
 import com.daisychain.filter.MatchMode;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 
+import static com.daisychain.gametest.SideTestKit.PIPE;
+import static com.daisychain.gametest.SideTestKit.WEST;
 
 /** What a filter accepts from saved data and from the block next to it. */
 public final class FilterLoadTests {
@@ -34,6 +40,40 @@ public final class FilterLoadTests {
             h.assertTrue(tag == (length == 256) && loaded.isActive(), "Mode after loading " + length + " letters: tag "
                     + tag);
         }
+        h.succeed();
+    }
+
+    /** "Add from block" with a full filter doesn't read the block, and lists each item once, first come first served. */
+    @GameTest(template = EMPTY)
+    public static void addFromBlockSkipsFullFilter(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        int[] reads = {0};
+        ItemStacksResourceHandler many = new ItemStacksResourceHandler(100) {
+            @Override
+            public ItemResource getResource(int slot) {
+                reads[0]++;
+                return super.getResource(slot);
+            }
+        };
+        for (int i = 0; i < 100; i++) {
+            many.set(i, ItemResource.of(SideTestKit.named(i % 2 == 0 ? Items.STONE : Items.COAL, "number " + i)), 1);
+        }
+        SwitchableInventory.setHandler(h.absolutePos(PIPE.west()), many);
+        h.setBlock(PIPE.west(), net.minecraft.world.level.block.Blocks.ENCHANTING_TABLE.defaultBlockState());
+        int added = pipe.addFromNeighbor(h.getLevel(), pipe.getBlockPos(), WEST, false, PipeKind.ITEMS, 512);
+        h.assertTrue(added == 2, added + " entries added (should be 2)");
+        h.assertTrue(pipe.filterEntry(WEST, 0, false, PipeKind.ITEMS).getHoverName().getString().equals("number 0")
+                && pipe.filterEntry(WEST, 1, false, PipeKind.ITEMS).getHoverName().getString().equals("number 1"),
+                "Not the first stack of each item");
+        var items = net.minecraft.core.registries.BuiltInRegistries.ITEM.stream()
+                .filter(item -> item != Items.AIR && item != Items.STONE && item != Items.COAL).iterator();
+        for (int i = 2; i < ItemFilter.SIZE; i++) {
+            pipe.setFilterEntry(WEST, i, new ItemStack(items.next()), false, PipeKind.ITEMS);
+        }
+        reads[0] = 0;
+        added = pipe.addFromNeighbor(h.getLevel(), pipe.getBlockPos(), WEST, false, PipeKind.ITEMS, 512);
+        SwitchableInventory.set(h.absolutePos(PIPE.west()), false);
+        h.assertTrue(added == 0 && reads[0] == 0, "A full filter: " + added + " added, " + reads[0] + " slots read");
         h.succeed();
     }
 
