@@ -205,13 +205,16 @@ public final class PullSideMenu extends AbstractContainerMenu {
                     }
                     if (PullSideMenu.this.insert) {
                         // Bit 4: this destination's Max stock skipped it (too many slots to count).
-                        return manager.isStockPaused(pos, side, PullSideMenu.this.resource) ? 4 : 0;
+                        return manager.isStockPaused(pos, side, PullSideMenu.this.resource,
+                                PullSideMenu.this.channel) ? 4 : 0;
                     }
                     // Bit 1: Keep in source paused. Bit 2: Fill destination to skipped a destination. Bits 8-128
                     // (step 108): the side's status (SideStatus) for the shown resource.
                     int r = PullSideMenu.this.resource;
-                    return (manager.isKeepPaused(pos, side, r) ? 1 : 0) | (manager.isFillPaused(pos, side, r) ? 2 : 0)
-                            | manager.sideStatus(pos, side, r, PullSideMenu.this.channel) << STATUS_SHIFT;
+                    int channel = PullSideMenu.this.channel;
+                    return (manager.isKeepPaused(pos, side, r, channel) ? 1 : 0)
+                            | (manager.isFillPaused(pos, side, r, channel) ? 2 : 0)
+                            | manager.sideStatus(pos, side, r, channel) << STATUS_SHIFT;
                 }
                 return 0;
             }

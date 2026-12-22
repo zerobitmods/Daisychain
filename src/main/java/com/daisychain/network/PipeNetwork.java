@@ -109,6 +109,21 @@ public final class PipeNetwork {
         insertEndpoints = list;
     }
 
+    /** The insert endpoints of the pipe at pos are insertAt(k) for k from insertFrom(pos) to insertTo(pos) - 1. */
+    int insertFrom(long pos) {
+        int i = indexByPipe.get(pos);
+        return i < 0 ? 0 : insertFirst[i];
+    }
+
+    int insertTo(long pos) {
+        int i = indexByPipe.get(pos);
+        return i < 0 ? 0 : insertFirst[i + 1];
+    }
+
+    Endpoint insertAt(int k) {
+        return endpoints.get(insertEndpoints[k]);
+    }
+
     /** Exclusive end of a priority group in a sorted list. Usually the whole list is one group. */
     static int priorityEnd(List<Endpoint> sorted, int start) {
         int count = sorted.size();

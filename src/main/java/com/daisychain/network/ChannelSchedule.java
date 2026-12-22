@@ -43,6 +43,24 @@ final class ChannelSchedule {
         }
     };
 
+    /**
+     * What Extractor.keepPausedMask / fillPausedMask say for the side, one bit per channel and resource (as status). The
+     * transfer only knows the side's own bits, so a channel's are put there for its turn and taken back after it.
+     */
+    int keepPaused, fillPaused;
+
+    void loadNotices(Extractor e, int slot, int sideBit) {
+        int bit = 1 << slot;
+        e.keepPausedMask = (keepPaused & bit) != 0 ? e.keepPausedMask | sideBit : e.keepPausedMask & ~sideBit;
+        e.fillPausedMask = (fillPaused & bit) != 0 ? e.fillPausedMask | sideBit : e.fillPausedMask & ~sideBit;
+    }
+
+    void saveNotices(Extractor e, int slot, int sideBit) {
+        int bit = 1 << slot;
+        keepPaused = (e.keepPausedMask & sideBit) != 0 ? keepPaused | bit : keepPaused & ~bit;
+        fillPaused = (e.fillPausedMask & sideBit) != 0 ? fillPaused | bit : fillPaused & ~bit;
+    }
+
     ChannelSchedule() {
         Arrays.fill(lastSent, Long.MIN_VALUE / 2);
     }
