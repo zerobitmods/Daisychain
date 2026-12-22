@@ -111,8 +111,9 @@ public final class EnergyPipeBlock extends BasePipeBlock {
 
     /**
      * Step 98 (FTB Ultimine): swaps every loaded energy pipe in positions that the stack can swap, one pipe each, and
-     * stops when the stack runs out (survival). Skips anything else (other blocks, equal or higher tiers). Returns how
-     * many were swapped. Server only.
+     * stops when the stack runs out (survival). Skips anything else (other blocks, equal or higher tiers) and pipes in a
+     * claim this player can't build in: the selection can reach across its border. Returns how many were swapped. Server
+     * only.
      */
     public static int swapMany(ServerLevel level, Player player, ItemStack stack, Iterable<BlockPos> positions) {
         int swapped = 0;
@@ -123,7 +124,11 @@ public final class EnergyPipeBlock extends BasePipeBlock {
             if (!level.isLoaded(pos)) {
                 continue;
             }
-            if (swapInPlace(level, pos, level.getBlockState(pos), player, stack)) {
+            BlockState state = level.getBlockState(pos);
+            if (!canSwap(state, stack) || !ClaimCheck.mayChange(level, pos, player)) {
+                continue;
+            }
+            if (swapInPlace(level, pos, state, player, stack)) {
                 swapped++;
             }
         }
