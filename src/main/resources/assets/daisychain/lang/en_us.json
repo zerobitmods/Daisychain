@@ -186,6 +186,7 @@
   "message.daisychain.copier.network_none_pull": "This network has no Extract sides to paste onto",
   "message.daisychain.copier.network_none_insert": "This network has no insert sides to paste onto",
   "message.daisychain.copier.network_too_many": "That's %s sides, and this server allows %s per paste. Paste onto them in smaller groups",
+  "message.daisychain.copier.too_big": "This side's filters hold too much data to copy",
   "message.daisychain.copier.pasted_network": "Paste #%s: %s sides changed",
   "message.daisychain.copier.pasted_network_missing": "(%s without a %s: none left in your inventory)",
   "message.daisychain.copier.undo_key": " · %s to undo",

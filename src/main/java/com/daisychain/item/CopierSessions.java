@@ -78,6 +78,25 @@ public final class CopierSessions {
             this.dimension = dimension;
             this.pipe = pipe;
         }
+
+        /**
+         * Adds a changed side. One paste leaves the same settings on every side, so a copy equal to the last side's is
+         * shared with it (the tags are only ever read). Otherwise a big copy pasted on a thousand sides would be
+         * remembered a thousand times.
+         */
+        public void add(SideChange change) {
+            if (!changes.isEmpty()) {
+                SideChange last = changes.get(changes.size() - 1);
+                change = new SideChange(change.pos(), change.side(), change.insert(), shared(last.before(), change.before()),
+                        change.beforeUpgrade(), shared(last.after(), change.after()), shared(last.parked(), change.parked()));
+            }
+            changes.add(change);
+        }
+
+        @Nullable
+        private static CompoundTag shared(@Nullable CompoundTag last, @Nullable CompoundTag tag) {
+            return tag != null && tag.equals(last) ? last : tag;
+        }
     }
 
     public static final class Session {
@@ -150,7 +169,7 @@ public final class CopierSessions {
                 open = new Batch(nextBatchId++, dimension, pipe);
                 history.addFirst(open);
             }
-            open.changes.add(change);
+            open.add(change);
             redo.clear(); // a new paste: what was undone before can't be redone any more
             trim(maxSides);
             return fresh;
