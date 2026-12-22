@@ -18,7 +18,7 @@ import org.jetbrains.annotations.Nullable;
  *
  * <ul>
  *   <li>A found handler is reused until its LazyOptional is invalidated or its block entity is removed, so the hot
- *       path is a few field reads and a loaded check, with no allocation.</li>
+ *       path is a few field reads, with no allocation.</li>
  *   <li>F41: once per {@link #REVALIDATE_TICKS} it asks the block entity again, because some blocks switch to a
  *       different handler without invalidating the old one (Functional Storage's Controller Access Point offers its
  *       own upgrade slot until it is linked, then the controller's inventory). A different handler replaces the
@@ -90,11 +90,9 @@ public final class CapCache<T> {
     /** The handler on that face, or null if there is none or the chunk isn't loaded. */
     @Nullable
     public T getCapability() {
-        if (!level.isLoaded(pos)) {
-            return null;
-        }
         T current = value;
         BlockEntity be = owner;
+        // No loaded check for a live block entity: unloading its chunk marks it removed.
         if (current != null && be != null && !be.isRemoved()) {
             long now = level.getGameTime();
             if (now - checkedAt < REVALIDATE_TICKS) {
@@ -115,6 +113,9 @@ public final class CapCache<T> {
                 onInvalidate.run();
             }
             return lookUp();
+        }
+        if (!level.isLoaded(pos)) {
+            return null;
         }
         if (current != null && cauldron != null) {
             if (cauldron.stillThere()) {
