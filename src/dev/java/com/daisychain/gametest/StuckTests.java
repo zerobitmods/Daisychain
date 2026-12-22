@@ -147,8 +147,8 @@ public final class StuckTests {
     }
 
     /**
-     * A pull side facing air, on a pipe with nowhere to send, has nothing to be stuck with. It sleeps from its first run
-     * on, so a waiting time noted in that run would list it for good.
+     * A pull side facing air, on a pipe with nowhere to send, has nothing to be stuck with. It sleeps from its first
+     * run on, so a waiting time noted in that run would list it for good.
      */
     @GameTest(template = EMPTY, timeoutTicks = 80)
     public static void pullSideFacingAirIsNotStuck(GameTestHelper helper) {

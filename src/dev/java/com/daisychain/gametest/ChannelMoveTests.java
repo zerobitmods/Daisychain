@@ -130,12 +130,14 @@ public final class ChannelMoveTests {
         PipeDataBlockEntity rule = energyChannel(helper).channels(WEST).rule(1);
         rule.applySetting(WEST, PipeDataBlockEntity.SETTING_INTERVAL, 40, PipeKind.ENERGY_RES);
         helper.runAfterDelay(10, () -> {
-            helper.assertTrue(push(helper, 100) == 100 && push(helper, 100) == 0, "Send every 40 let two pushes through");
+            helper.assertTrue(push(helper, 100) == 100 && push(helper, 100) == 0,
+                    "Send every 40 let two pushes through");
             rule.applySetting(WEST, PipeDataBlockEntity.SETTING_INTERVAL, 0, PipeKind.ENERGY_RES);
             rule.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 50, PipeKind.ENERGY_RES);
         });
         helper.runAfterDelay(15, () -> {
-            helper.assertTrue(push(helper, 100) == 50 && push(helper, 100) == 0, "A Batch of 50 was passed in one tick");
+            helper.assertTrue(push(helper, 100) == 50 && push(helper, 100) == 0,
+                    "A Batch of 50 was passed in one tick");
             helper.succeed();
         });
     }
@@ -194,8 +196,8 @@ public final class ChannelMoveTests {
     // ---------------------------------------------------------------- "can't count this" notices
 
     /**
-     * Keep on one channel, Fill on the next, nothing on the third, with inventories too big to count on both sides: each
-     * channel's screen shows its own notice. Before, all of them shared one, so whichever ran last decided.
+     * Keep on one channel, Fill on the next, nothing on the third, with inventories too big to count on both sides:
+     * each channel's screen shows its own notice. Before, all of them shared one, so whichever ran last decided.
      */
     @GameTest(template = EMPTY, timeoutTicks = 80)
     public static void keepAndFillNoticesBelongToTheirChannel(GameTestHelper helper) {
@@ -225,7 +227,9 @@ public final class ChannelMoveTests {
         });
     }
 
-    /** Max stock on the second insert channel of a face that also pulls: only that channel's screen shows the notice. */
+    /**
+     * Max stock on the second insert channel of a face that also pulls: only that channel's screen shows the notice.
+     */
     @GameTest(template = EMPTY, timeoutTicks = 80)
     public static void maxStockNoticeBelongsToItsChannel(GameTestHelper helper) {
         barrel(helper, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 64));
@@ -240,7 +244,8 @@ public final class ChannelMoveTests {
             boolean first = manager(helper).isStockPaused(at, EAST, PipeKind.ITEMS, 0);
             boolean second = manager(helper).isStockPaused(at, EAST, PipeKind.ITEMS, 1);
             SwitchableInventory.set(helper.absolutePos(PIPE.east()), false);
-            helper.assertTrue(!first && second, "Max stock notice: " + first + " without a limit, " + second + " with one");
+            helper.assertTrue(!first && second,
+                    "Max stock notice: " + first + " without a limit, " + second + " with one");
             helper.succeed();
         });
     }
@@ -298,7 +303,8 @@ public final class ChannelMoveTests {
         table(helper, PIPE.west(), west);
         table(helper, PIPE.east(), east);
         PipeDataBlockEntity pipe = pipe(helper, ModBlocks.ITEM_PIPE.get());
-        BasePipeBlock.setPullSidesForTest(helper.getLevel(), at, 1 << WEST.get3DDataValue() | 1 << EAST.get3DDataValue());
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), at,
+                1 << WEST.get3DDataValue() | 1 << EAST.get3DDataValue());
         pipe.configureChannel(WEST, 1, false, true, false); // west runs before east
         helper.runAfterDelay(20, () -> {
             int left = east.getStackInSlot(0).getCount();
@@ -315,8 +321,8 @@ public final class ChannelMoveTests {
     // ---------------------------------------------------------------- spread over the interval
 
     /**
-     * Nine channel faces woken together (one network, just built) don't stay on the same tick for good: they spread over
-     * the interval, as ordinary sides do. Before, all nine ran on one tick in 20.
+     * Nine channel faces woken together (one network, just built) don't stay on the same tick for good: they spread
+     * over the interval, as ordinary sides do. Before, all nine ran on one tick in 20.
      */
     @GameTest(template = EMPTY, timeoutTicks = 120)
     public static void channelFacesSpreadOverTheInterval(GameTestHelper helper) {
@@ -354,7 +360,8 @@ public final class ChannelMoveTests {
             for (int x = 0; x < 9; x++) {
                 SwitchableInventory.set(helper.absolutePos(new BlockPos(x, 1, 1)), false);
             }
-            helper.assertTrue(ticks.size() >= 3, "Nine faces with a 20 tick interval ran on these ticks of 20: " + ticks);
+            helper.assertTrue(ticks.size() >= 3,
+                    "Nine faces with a 20 tick interval ran on these ticks of 20: " + ticks);
             helper.succeed();
         });
     }

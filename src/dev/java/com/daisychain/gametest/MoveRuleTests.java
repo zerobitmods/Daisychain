@@ -257,11 +257,12 @@ public final class MoveRuleTests {
         PipeDataBlockEntity data = pipes(helper, ModBlocks.energyPipes()[0], 4, 0);
         data.applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, 1_000_000, PipeKind.ENERGY_RES);
         helper.runAfterDelay(10, () -> {
-            int taken = NetworkManager.get(helper.getLevel()).receivePushedEnergy(helper.absolutePos(FIRST), WEST, 1_000,
-                    simulate);
+            int taken = NetworkManager.get(helper.getLevel()).receivePushedEnergy(helper.absolutePos(FIRST), WEST,
+                    1_000, simulate);
             FluidTestHandlers.remove(helper.absolutePos(battery));
             long got = StressTestEnergy.received(helper.getLevel().getBlockEntity(helper.absolutePos(sink)));
-            helper.assertTrue(taken == 1_000, "The pushing block was told " + taken + " FE were taken (should be 1000)");
+            helper.assertTrue(taken == 1_000,
+                    "The pushing block was told " + taken + " FE were taken (should be 1000)");
             helper.assertTrue(got == (simulate ? 0 : taken), "The sink got " + got + " FE, the pusher gave " + taken);
             helper.succeed();
         });
@@ -295,8 +296,8 @@ public final class MoveRuleTests {
     }
 
     /**
-     * The destination throws on the real insert, then the source throws when it should take the items back: they drop at
-     * the pipe. Before, the second exception deleted them.
+     * The destination throws on the real insert, then the source throws when it should take the items back: they drop
+     * at the pipe. Before, the second exception deleted them.
      */
     @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void itemsSurviveASourceThatThrowsOnPutBack(GameTestHelper helper) {
@@ -326,8 +327,8 @@ public final class MoveRuleTests {
     }
 
     /**
-     * A destination that takes less than it promised, then throws in the middle of taking the rest: what its first slots
-     * took is not given back to the source as well. Before, those items were doubled.
+     * A destination that takes less than it promised, then throws in the middle of taking the rest: what its first
+     * slots took is not given back to the source as well. Before, those items were doubled.
      */
     @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void partlyTakenItemsAreNotDoubled(GameTestHelper helper) {
@@ -406,7 +407,9 @@ public final class MoveRuleTests {
         });
     }
 
-    /** Nearest out of a cauldron, with less than a bucket of room in the first tank: the bucket goes to the next one. */
+    /**
+     * Nearest out of a cauldron, with less than a bucket of room in the first tank: the bucket goes to the next one.
+     */
     @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void cauldronSkipsATankWithoutRoomForABucket(GameTestHelper helper) {
         cauldronPastSmallRoom(helper, false);
@@ -443,8 +446,8 @@ public final class MoveRuleTests {
     // ---------------------------------------------------------------- Keep in source
 
     /**
-     * Keep 64 on cobblestone, next to an entry for one named cobblestone with its own Keep 0. What the second entry sends
-     * counts too, so 64 stay behind. Before, the count missed it and the chest was emptied.
+     * Keep 64 on cobblestone, next to an entry for one named cobblestone with its own Keep 0. What the second entry
+     * sends counts too, so 64 stay behind. Before, the count missed it and the chest was emptied.
      */
     @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void keepCountsItemsAnotherEntrySent(GameTestHelper helper) {
@@ -497,7 +500,8 @@ public final class MoveRuleTests {
         source.setItem(1, new ItemStack(Items.COBBLESTONE, 64));
         helper.runAfterDelay(40, () -> {
             helper.assertTrue(helper.getBlockState(NEAR).getValue(ChestBlock.TYPE) == ChestType.RIGHT
-                    && helper.getBlockState(other).getValue(ChestBlock.TYPE) == ChestType.LEFT, "Setup: no double chest");
+                    && helper.getBlockState(other).getValue(ChestBlock.TYPE) == ChestType.LEFT,
+                    "Setup: no double chest");
             int held = cobble(helper, NEAR) + cobble(helper, other);
             helper.assertTrue(held == 64, "The double chest holds " + held + " (should be 64)");
             helper.succeed();
@@ -596,8 +600,8 @@ public final class MoveRuleTests {
     }
 
     /**
-     * 27 stacks of cobblestone and twelve full destinations: once every one has refused cobblestone, the other 26 stacks
-     * don't go round them all again in the same transfer. The last destination's 27 slots are asked once each.
+     * 27 stacks of cobblestone and twelve full destinations: once every one has refused cobblestone, the other 26
+     * stacks don't go round them all again in the same transfer. The last destination's 27 slots are asked once each.
      */
     @GameTest(template = EMPTY, timeoutTicks = 80)
     public static void fullDestinationsAreAskedOncePerItem(GameTestHelper helper) {
@@ -643,7 +647,10 @@ public final class MoveRuleTests {
                 .map(stack -> stack.copyWithCount(64)).toList();
     }
 
-    /** Keep in source with 54 kinds of items at their Keep amount: the source is counted once per transfer, not per kind. */
+    /**
+     * Keep in source with 54 kinds of items at their Keep amount: the source is counted once per transfer, not per
+     * kind.
+     */
     @GameTest(template = EMPTY, timeoutTicks = 60)
     public static void keepCountsTheSourceOnce(GameTestHelper helper) {
         TestInventories.Counting source = new TestInventories.Counting(54);
@@ -660,7 +667,8 @@ public final class MoveRuleTests {
             SwitchableInventory.set(helper.absolutePos(SOURCE), false);
             helper.assertTrue(source.total() == 54 * 64, "Items left although all are at Keep");
             // One look per slot to count it, one per slot to see what it offers.
-            helper.assertTrue(most[0] > 0 && most[0] <= 2 * 54 + 4, "One transfer asked the 54 slots " + most[0] + " times");
+            helper.assertTrue(most[0] > 0 && most[0] <= 2 * 54 + 4,
+                    "One transfer asked the 54 slots " + most[0] + " times");
             helper.succeed();
         });
     }
@@ -681,7 +689,8 @@ public final class MoveRuleTests {
         helper.runAfterDelay(60, () -> {
             SwitchableInventory.set(helper.absolutePos(SOURCE), false);
             int arrived = far.countItem(kinds.get(299).getItem());
-            helper.assertTrue(arrived == 10 && total(source) == 300 * 64, arrived + " of the 10 items above Keep arrived, "
+            helper.assertTrue(arrived == 10 && total(source) == 300 * 64,
+                    arrived + " of the 10 items above Keep arrived, "
                     + total(source) + " are left in the source");
             helper.succeed();
         });
