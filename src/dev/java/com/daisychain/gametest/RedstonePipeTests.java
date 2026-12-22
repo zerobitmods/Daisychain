@@ -8,6 +8,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import com.daisychain.block.SideState;
 import com.daisychain.network.NetworkManager;
+import com.daisychain.network.NetworkTestAccess;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -79,7 +80,8 @@ public final class RedstonePipeTests {
         helper.assertTrue(state.getValue(BasePipeBlock.propertyFor(Direction.NORTH)) == SideState.EXTRACT,
                 "Setup: the input side wasn't set");
         NetworkManager manager = NetworkManager.get(level);
-        helper.assertFalse(manager.hasExtractor(at), "A redstone pipe's input side registered an extractor");
+        helper.assertFalse(NetworkTestAccess.hasExtractor(manager, at),
+                "A redstone pipe's input side registered an extractor");
         helper.assertTrue(manager.getOrBuild(at) == null, "A network was built for a redstone pipe");
         helper.succeed();
     }
@@ -106,7 +108,7 @@ public final class RedstonePipeTests {
             helper.assertTrue(state.is(ModBlocks.REDSTONE_PIPE.get()), "The redstone pipe is gone");
             helper.assertTrue(state.getValue(BasePipeBlock.propertyFor(Direction.NORTH)) == SideState.EXTRACT,
                     "The input side on the hopper was lost");
-            helper.assertFalse(NetworkManager.get(level).hasExtractor(at), "An extractor appeared");
+            helper.assertFalse(NetworkTestAccess.hasExtractor(NetworkManager.get(level), at), "An extractor appeared");
             helper.succeed();
         });
     }

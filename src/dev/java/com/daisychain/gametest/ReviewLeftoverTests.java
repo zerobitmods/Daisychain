@@ -6,6 +6,7 @@ import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.block.SideState;
 import com.daisychain.network.NetworkManager;
+import com.daisychain.network.NetworkTestAccess;
 import com.daisychain.network.PipeNetwork;
 import com.daisychain.menu.PullSideMenu;
 import com.daisychain.net.PipeAccess;
@@ -414,14 +415,16 @@ public final class ReviewLeftoverTests {
             for (int i = 0; i < network.endpoints().size(); i++) {
                 network.endpoints().get(i).itemHandler(helper.getLevel());
             }
-            helper.assertTrue(manager.holdsTargetCaps(barrel, Direction.SOUTH), "No cache held while in use");
+            helper.assertTrue(NetworkTestAccess.holdsTargetCaps(manager, barrel, Direction.SOUTH),
+                    "No cache held while in use");
             for (int x = 1; x <= 7; x++) {
                 helper.setBlock(new BlockPos(x, 1, 2), Blocks.AIR.defaultBlockState());
             }
         });
-        helper.runAfterDelay(6, () -> helper.assertTrue(manager.holdsTargetCaps(barrel, Direction.SOUTH),
+        helper.runAfterDelay(6, () -> helper.assertTrue(
+                NetworkTestAccess.holdsTargetCaps(manager, barrel, Direction.SOUTH),
                 "Cache dropped at once (a rebuild right after a change couldn't reuse it)"));
-        helper.succeedWhen(() -> helper.assertTrue(!manager.holdsTargetCaps(barrel, Direction.SOUTH),
+        helper.succeedWhen(() -> helper.assertTrue(!NetworkTestAccess.holdsTargetCaps(manager, barrel, Direction.SOUTH),
                 "Cache still held after the pipes were removed"));
     }
 
