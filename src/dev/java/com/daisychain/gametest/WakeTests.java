@@ -73,4 +73,44 @@ public final class WakeTests {
             SwitchableInventory.set(table, false);
         });
     }
+
+    /**
+     * An empty tank is looked at every 10 ticks (max_empty_wait_ticks). Once it has fluid and only the destination is
+     * full, the tries come every 4 ticks (max_backoff_multiplier) again. Before, the side kept the longer wait.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 160)
+    public static void blockedTankDoesNotKeepTheEmptyWait(GameTestHelper helper) {
+        java.util.List<Long> tries = new java.util.ArrayList<>();
+        var source = new net.minecraftforge.fluids.capability.templates.FluidTank(4_000) {
+            @Override
+            public net.minecraftforge.fluids.FluidStack getFluidInTank(int tank) {
+                tries.add(helper.getLevel().getGameTime());
+                return super.getFluidInTank(tank);
+            }
+        };
+        var full = new net.minecraftforge.fluids.capability.templates.FluidTank(1_000);
+        var water = new net.minecraftforge.fluids.FluidStack(net.minecraft.world.level.material.Fluids.WATER, 1_000);
+        full.setFluid(water.copy());
+        FluidTestHandlers.put(helper.absolutePos(TABLE), source);
+        FluidTestHandlers.put(helper.absolutePos(CHEST), full);
+        helper.setBlock(TABLE, Blocks.OAK_SIGN.defaultBlockState());
+        helper.setBlock(CHEST, Blocks.OAK_SIGN.defaultBlockState());
+        helper.setBlock(PIPE, ModBlocks.FLUID_PIPE.get().defaultBlockState());
+        BlockPos pipe = helper.absolutePos(PIPE);
+        BasePipeBlock.refreshArms(helper.getLevel(), pipe);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pipe, 1 << Direction.WEST.get3DDataValue());
+        ((com.daisychain.block.PipeDataBlockEntity) helper.getLevel().getBlockEntity(pipe))
+                .setUpgradeLevel(Direction.WEST, 5); // a try every tick, but for the waits
+        helper.runAfterDelay(60, () -> source.setFluid(water.copy()));
+        helper.runAfterDelay(120, () -> {
+            FluidTestHandlers.remove(helper.absolutePos(TABLE));
+            FluidTestHandlers.remove(helper.absolutePos(CHEST));
+            int n = tries.size();
+            int wait = com.daisychain.config.DaisychainConfig.MAX_IDLE_BACKOFF.get();
+            helper.assertTrue(n > 3 && tries.get(n - 1) - tries.get(n - 2) == wait
+                    && tries.get(n - 2) - tries.get(n - 3) == wait, "Expected " + wait
+                    + " ticks between tries with a full destination, got " + tries);
+            helper.succeed();
+        });
+    }
 }

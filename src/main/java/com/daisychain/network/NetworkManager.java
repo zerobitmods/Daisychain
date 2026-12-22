@@ -1324,10 +1324,9 @@ public final class NetworkManager {
     // respect the maximum wait. Full item stores round up to the minimum blocked wait. Other
     // resources keep the multiplier cap so small tanks and batteries stay responsive.
     private int retryFactor(int previous, int interval, boolean saw, boolean itemsBlocked, int maxBackoff) {
-        int doubled = Math.max(1, previous) * 2;
-        if (!saw) return Math.min(Math.max(1, maxEmptyWait / interval), doubled);
-        int cap = itemsBlocked ? Math.max(maxBackoff, (blockedWait + interval - 1) / interval) : maxBackoff;
-        return previous >= cap ? previous : Math.min(cap, doubled);
+        int cap = !saw ? Math.max(1, maxEmptyWait / interval)
+                : itemsBlocked ? Math.max(maxBackoff, (blockedWait + interval - 1) / interval) : maxBackoff;
+        return Math.min(cap, Math.max(1, previous) * 2);
     }
 
     private long runChannels(Extractor e, ChannelFace face, long now, int maxSlots, int maxCalls, int maxBackoff) {
