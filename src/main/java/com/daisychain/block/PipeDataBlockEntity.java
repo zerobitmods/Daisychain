@@ -302,6 +302,22 @@ public final class PipeDataBlockEntity extends BlockEntity {
         }
     }
 
+    /**
+     * A setting or filter of one of the channels 2 to 8 changed. The network keeps a copy of insert settings only, so just
+     * those need it rebuilt; pull settings are read whenever the channel runs, like channel 1's.
+     */
+    private void ruleEdited(boolean insert) {
+        if (insert) {
+            channelsEdited();
+            return;
+        }
+        setChanged();
+        if (level instanceof ServerLevel server) {
+            server.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+            NetworkManager.get(server).wakeExtractor(worldPosition);
+        }
+    }
+
     int expectedFilters(Direction side) {
         int mask = 0;
         for (int r=0; r<PipeKind.RESOURCE_COUNT; r++) {
@@ -678,7 +694,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
             }
         }
         if (owner != null) {
-            owner.channelsEdited();
+            owner.ruleEdited(isInsertSetting(setting));
             return;
         }
         setChanged();
@@ -868,10 +884,9 @@ public final class PipeDataBlockEntity extends BlockEntity {
     private void onFilterChanged(boolean insert) {
         if (owner != null) {
             filterMask = computeFilterMask();
-            owner.channelsEdited();
+            owner.ruleEdited(insert);
             return;
         }
-        if (faces != null) channelsEdited();
         if (insert) {
             setChanged();
             if (level instanceof ServerLevel serverLevel) {
