@@ -72,4 +72,74 @@ public final class ChannelSideTests {
             h.succeed();
         });
     }
+
+    /**
+     * The Pipe sides screen greys its keys out on a side its channels decide (they used to look usable and do nothing),
+     * and a wrench click pauses and resumes the channels even while the machine is gone.
+     */
+    @GameTest(template = EMPTY)
+    public static void channelSideKeysAndWrench(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        pipe.configureChannel(WEST, 1, true, true, false);
+        int allowed = SideTestKit.block(h, PIPE).allowedModes(h.getLevel(), pipe.getBlockPos(), WEST);
+        h.assertTrue(allowed == 0, "Mode keys that do nothing are offered: " + allowed);
+        h.setBlock(PIPE.west(), Blocks.AIR.defaultBlockState());
+        var player = SideTestKit.clicker(h, true);
+        SideTestKit.click(h, player, SideTestKit.wrench(), PIPE, WEST);
+        h.assertTrue(pipe.channels(WEST).paused(), "The wrench did nothing with the machine gone");
+        h.assertTrue(player.wasTold("message.daisychain.channels_paused"), "Told: " + player.told);
+        SideTestKit.click(h, player, SideTestKit.wrench(), PIPE, WEST);
+        h.assertTrue(!pipe.channels(WEST).paused() && player.wasTold("message.daisychain.channels_resumed"),
+                "The second click didn't resume; told: " + player.told);
+        h.succeed();
+    }
+
+    /** A link switched Off, then the pipe is swapped for a barrel: the wrench turns the channel side back on. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void offChannelLinkComesBackByWrench(GameTestHelper h) {
+        offLinkComesBack(h, true);
+    }
+
+    /** The same from the Pipe sides screen, with Insert channels only (no settings screen opened there either). */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void offChannelLinkComesBackByScreen(GameTestHelper h) {
+        offLinkComesBack(h, false);
+    }
+
+    private static void offLinkComesBack(GameTestHelper h, boolean wrench) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        var level = h.getLevel();
+        var at = pipe.getBlockPos();
+        pipe.configureChannel(WEST, 1, true, true, false);
+        if (!wrench) {
+            pipe.configureChannel(WEST, 0, true, true, false);
+        }
+        h.setBlock(PIPE.west(), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        var player = SideTestKit.clicker(h, true);
+        SideTestKit.block(h, PIPE).setSideModeFromScreen(level, at, WEST, player, BasePipeBlock.MODE_DISCONNECTED);
+        h.assertTrue(pipe.isDisconnected(WEST), "Setup: the link wasn't switched off");
+        h.assertTrue(!BasePipeBlock.isPullSide(level, at, level.getBlockState(at), WEST),
+                "A link switched off counts as a pull side");
+        h.setBlock(PIPE.west(), Blocks.BARREL.defaultBlockState());
+        SideTestKit.inventory(h, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 64));
+        int allowed = SideTestKit.block(h, PIPE).allowedModes(level, at, WEST);
+        if (wrench) {
+            SideTestKit.click(h, player, SideTestKit.wrench(), PIPE, WEST);
+        } else {
+            SideTestKit.block(h, PIPE).setSideModeFromScreen(level, at, WEST, player, BasePipeBlock.MODE_NORMAL);
+        }
+        h.assertTrue(!pipe.isDisconnected(WEST), "The channel side can't be switched on again");
+        h.assertTrue(allowed == 1 << BasePipeBlock.MODE_NORMAL, "Offered modes while off: " + allowed);
+        h.assertTrue(!pipe.channels(WEST).paused(), "Switching the side on paused its channels");
+        SideState wanted = wrench ? SideState.EXTRACT : SideState.CONNECTED;
+        h.assertTrue(SideTestKit.side(h, PIPE, WEST) == wanted, "Drawn as " + SideTestKit.side(h, PIPE, WEST));
+        if (!wrench) {
+            h.succeed();
+            return;
+        }
+        h.runAfterDelay(60, () -> {
+            h.assertTrue(SideTestKit.inventory(h, PIPE.east()).countItem(Items.STONE) > 0, "Nothing moved after it");
+            h.succeed();
+        });
+    }
 }
