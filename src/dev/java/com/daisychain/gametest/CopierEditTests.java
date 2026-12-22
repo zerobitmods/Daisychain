@@ -203,4 +203,57 @@ public final class CopierEditTests {
             h.succeed();
         });
     }
+
+    /** A few clicks per tick count (a lag spike delivers several at once), not hundreds from a modified client. */
+    @GameTest(template = EMPTY)
+    public static void copierClicksPerTickAreLimited(GameTestHelper h) {
+        SideTestKit.line(h);
+        var network = SideTestKit.clicker(h, true);
+        var side = SideTestKit.clicker(h, false);
+        ItemStack copier = SideTestKit.copier(new CopiedSettings(false, "daisychain:item_pipe", new CompoundTag()));
+        for (int i = 0; i < 20; i++) {
+            SideTestKit.useCopier(h, network, copier, PIPE, null);
+            SideTestKit.useCopier(h, side, copier, PIPE, WEST);
+        }
+        int networkClicks = network.told.size(), sideClicks = side.told.size();
+        h.runAfterDelay(2, () -> {
+            SideTestKit.useCopier(h, network, copier, PIPE, null);
+            SideTestKit.useCopier(h, side, copier, PIPE, WEST);
+            CopierSessions.remove(network.getUUID());
+            CopierSessions.remove(side.getUUID());
+            h.assertTrue(networkClicks == 3 && sideClicks == 6, networkClicks + " network and " + sideClicks
+                    + " side clicks ran in one tick");
+            h.assertTrue(network.told.size() == 4 && side.told.size() == 7, "Clicks don't work again two ticks later");
+            h.succeed();
+        });
+    }
+
+    /** Big settings pasted back and forth on one side: what undo remembers has a limit in bytes too. */
+    @GameTest(template = EMPTY)
+    public static void undoHistoryHasASizeLimit(GameTestHelper h) {
+        CompoundTag[] copies = new CompoundTag[3];
+        for (int i = 0; i < 3; i++) {
+            copies[i] = new CompoundTag();
+            copies[i].putByteArray("Settings", new byte[300 * 1024 + i]);
+        }
+        var session = new CopierSessions.Session();
+        for (int i = 0; i < 400; i++) {
+            session.record(new CopierSessions.SideChange(BlockPos.ZERO, WEST, false, copies[i % 3].copy(), 0,
+                    copies[(i + 1) % 3].copy(), null), h.getLevel().dimension(), "daisychain:item_pipe", 1024);
+        }
+        java.util.Set<CompoundTag> held = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (int id = 1; id <= 400; id++) {
+            var batch = session.find(id);
+            if (batch != null) {
+                for (var change : batch.changes) {
+                    held.add(change.before());
+                    held.add(change.after());
+                }
+            }
+        }
+        long bytes = held.size() * 300L * 1024;
+        h.assertTrue(bytes <= 80L * 1024 * 1024, "One player's undo history holds " + (bytes >> 20) + " MB");
+        h.assertTrue(session.find(0) != null && !session.find(0).changes.isEmpty(), "The newest paste can't be undone");
+        h.succeed();
+    }
 }

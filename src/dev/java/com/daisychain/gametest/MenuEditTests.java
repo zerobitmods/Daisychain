@@ -155,4 +155,24 @@ public final class MenuEditTests {
         SideTestKit.send(player, new SetFilterMatchPayload(container, (byte) 0, (byte) MatchMode.MOD.id(), ""));
         SideTestKit.send(player, new SetFilterNumberPayload(container, (byte) 0, (byte) ItemFilter.BATCH, 3));
     }
+
+    /** "Add from block" reads the neighbor and asks its claim, so it runs once per tick at most. */
+    @GameTest(template = EMPTY)
+    public static void addFromBlockOncePerTick(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        SideTestKit.inventory(h, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 1));
+        var player = SideTestKit.clicker(h, false);
+        var menu = SideTestKit.menu(player, pipe, WEST, false, PipeKind.ITEMS, 0);
+        for (int i = 0; i < 10; i++) {
+            menu.clickMenuButton(player, PullSideMenu.BUTTON_ADD_FROM_BLOCK);
+        }
+        int first = player.told.size();
+        h.runAfterDelay(1, () -> {
+            menu.clickMenuButton(player, PullSideMenu.BUTTON_ADD_FROM_BLOCK);
+            h.assertTrue(first == 1 && player.told.size() == 2, first + " ran in one tick, "
+                    + (player.told.size() - first) + " in the next");
+            h.assertTrue(!pipe.filterEntry(WEST, 0, false, PipeKind.ITEMS).isEmpty(), "The stone wasn't added");
+            h.succeed();
+        });
+    }
 }

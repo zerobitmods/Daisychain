@@ -35,6 +35,8 @@ public final class CopierSessions {
     public static final long STREAK_TICKS = 100;
     /** How many recent pastes can still be undone. */
     public static final int HISTORY = 5;
+    /** Most settings one player's undo history holds, and as much again for redo. The newest paste is always kept. */
+    private static final long MAX_BYTES = 64L * 1024 * 1024;
 
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
 
@@ -72,6 +74,8 @@ public final class CopierSessions {
         public final ResourceKey<Level> dimension;
         public final String pipe;
         public final List<SideChange> changes = new ArrayList<>();
+        /** Size of the settings held here, without the shared ones. */
+        private long bytes;
 
         public Batch(int id, ResourceKey<Level> dimension, String pipe) {
             this.id = id;
@@ -80,22 +84,31 @@ public final class CopierSessions {
         }
 
         /**
-         * Adds a changed side. One paste leaves the same settings on every side, so a copy equal to the last side's is
-         * shared with it (the tags are only ever read). Otherwise a big copy pasted on a thousand sides would be
-         * remembered a thousand times.
+         * Adds a changed side. One paste leaves the same settings on every side, and pasting on one side again finds
+         * what the last paste left there, so a copy equal to one of the last change's is shared with it (the tags are
+         * only ever read). Otherwise a big copy pasted on a thousand sides would be remembered a thousand times.
          */
         public void add(SideChange change) {
-            if (!changes.isEmpty()) {
-                SideChange last = changes.get(changes.size() - 1);
-                change = new SideChange(change.pos(), change.side(), change.insert(), shared(last.before(), change.before()),
-                        change.beforeUpgrade(), shared(last.after(), change.after()), shared(last.parked(), change.parked()));
-            }
-            changes.add(change);
+            SideChange last = changes.isEmpty() ? null : changes.get(changes.size() - 1);
+            changes.add(new SideChange(change.pos(), change.side(), change.insert(), shared(last, change.before()),
+                    change.beforeUpgrade(), shared(last, change.after()), shared(last, change.parked())));
         }
 
+        /** The last change's copy of the same settings, or else this one, which then counts towards the size. */
         @Nullable
-        private static CompoundTag shared(@Nullable CompoundTag last, @Nullable CompoundTag tag) {
-            return tag != null && tag.equals(last) ? last : tag;
+        private CompoundTag shared(@Nullable SideChange last, @Nullable CompoundTag tag) {
+            if (tag == null) {
+                return null;
+            }
+            if (last != null) {
+                for (CompoundTag held : new CompoundTag[]{last.before(), last.after(), last.parked()}) {
+                    if (tag.equals(held)) {
+                        return held;
+                    }
+                }
+            }
+            bytes += tag.sizeInBytes();
+            return tag;
         }
     }
 
@@ -155,37 +168,44 @@ public final class CopierSessions {
         /** A new paste action begins: its first change starts a new batch (older batches stay undoable). */
         public void newAction() {
             open = null;
+            wholeNetwork = false;
         }
 
+        /** The same for a paste on a whole network: one batch whatever its size, so one undo takes it all back. */
+        public void newNetworkAction() {
+            newAction();
+            wholeNetwork = true;
+        }
+
+        private boolean wholeNetwork;
+
         /**
-         * Adds a changed side to the open batch, or starts a new one. Keeps at most {@link #HISTORY} batches and about
-         * maxSides remembered sides in total (oldest batches go first; the newest is always kept), so memory stays
-         * bounded.
+         * Adds a changed side to the open batch, or starts a new one. Keeps at most {@link #HISTORY} batches, about
+         * maxSides remembered sides and {@link #MAX_BYTES} of settings in total (oldest batches go first; the newest is
+         * always kept), so memory stays bounded.
          */
         public void record(SideChange change, ResourceKey<Level> dimension, String pipe, int maxSides) {
             if (open == null || open.dimension != dimension || !open.pipe.equals(pipe)
-                    || open.changes.size() >= maxSides) {
+                    || open.changes.size() >= maxSides || !wholeNetwork && open.bytes >= MAX_BYTES / 8) {
                 open = new Batch(nextBatchId++, dimension, pipe);
                 history.addFirst(open);
             }
             open.add(change);
             redo.clear(); // a new paste: what was undone before can't be redone any more
-            trim(maxSides);
+            trim(history, maxSides);
         }
 
         /** Puts a redone batch back in the undo history as the newest paste. */
         public void pushHistory(Batch batch, int maxSides) {
             history.addFirst(batch);
             open = null;
-            trim(maxSides);
+            trim(history, maxSides);
         }
 
         /** Remembers an undone batch for redo (newest first, at most HISTORY). */
         public void pushRedo(Batch batch) {
             redo.addFirst(batch);
-            while (redo.size() > HISTORY) {
-                redo.removeLast();
-            }
+            trim(redo, Integer.MAX_VALUE);
         }
 
         /** The newest undone batch, or null. */
@@ -198,17 +218,45 @@ public final class CopierSessions {
             redo.remove(batch);
         }
 
-        private void trim(int maxSides) {
-            int total = 0;
+        private static void trim(ArrayDeque<Batch> batches, int maxSides) {
+            long total = 0;
+            long bytes = 0;
             int kept = 0;
-            for (Iterator<Batch> it = history.iterator(); it.hasNext(); ) {
+            for (Iterator<Batch> it = batches.iterator(); it.hasNext(); ) {
                 Batch batch = it.next();
                 total += batch.changes.size();
+                bytes += batch.bytes;
                 kept++;
-                if (kept > 1 && (kept > HISTORY || total > maxSides)) {
+                if (kept > 1 && (kept > HISTORY || total > maxSides || bytes > MAX_BYTES)) {
                     it.remove();
                 }
             }
+        }
+
+        /** The copier's clicks: game time from which they count again, the last tick with one, and how many it had. */
+        private long nextClick = Long.MIN_VALUE, clickTick = Long.MIN_VALUE;
+        private int clicks;
+
+        /**
+         * True if a click with the copier may run now: six per tick, where one on a whole network counts twice (a lag
+         * spike delivers several at once). Each asks claims and copies settings, and a modified client could send
+         * hundreds.
+         */
+        public boolean useClick(boolean network, long now) {
+            if (now < nextClick) {
+                return false;
+            }
+            if (now != clickTick) {
+                clickTick = now;
+                clicks = 0;
+            }
+            clicks += network ? 2 : 1;
+            return clicks <= 6;
+        }
+
+        /** After work on many pipes: the copier's next click counts this many ticks from now. */
+        public void rest(long now, long ticks) {
+            nextClick = now + ticks;
         }
 
         /** Game time from which the undo and redo keys work again. */

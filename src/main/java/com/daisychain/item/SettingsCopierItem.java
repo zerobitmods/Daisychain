@@ -83,7 +83,12 @@ public final class SettingsCopierItem extends Item {
         }
         if (level instanceof ServerLevel serverLevel) {
             ItemStack stack = context.getItemInHand();
-            if (player.isSecondaryUseActive() && BasePipeBlock.isCoreHit(state, pos, context.getClickLocation())) {
+            boolean network = player.isSecondaryUseActive()
+                    && BasePipeBlock.isCoreHit(state, pos, context.getClickLocation());
+            if (!CopierSessions.of(player.getUUID()).useClick(network, serverLevel.getGameTime())) {
+                return InteractionResult.SUCCESS;
+            }
+            if (network) {
                 pasteNetwork(serverLevel, pos, state, player, stack);
             } else {
                 Direction side = BasePipeBlock.targetedSide(state, pos, context.getClickLocation(),
@@ -261,6 +266,9 @@ public final class SettingsCopierItem extends Item {
                 }
             }
         }
+        CopierSessions.Session session = CopierSessions.of(player.getUUID());
+        // Every pipe was looked at and its claim asked. 4 ticks at most: a held button clicks again after that.
+        session.rest(level.getGameTime(), Math.min(network.pipeCount() / 64, 4));
         int count = targetSides.size();
         String kind = copied.insert() ? "insert" : "pull";
         if (count == 0 && protectedSides > 0) {
@@ -277,7 +285,6 @@ public final class SettingsCopierItem extends Item {
                     ChatFormatting.YELLOW);
             return;
         }
-        CopierSessions.Session session = CopierSessions.of(player.getUUID());
         if (!session.confirm(level.dimension(), pos, null, level.getGameTime())) {
             highlight(player, PasteHighlightPayload.PREVIEW, targetPipes, targetSides);
             MutableComponent confirm = Component.translatable("message.daisychain.copier.confirm_network_" + kind, count);
@@ -288,8 +295,9 @@ public final class SettingsCopierItem extends Item {
             tell(player, confirm, ChatFormatting.GOLD);
             return;
         }
+        session.rest(level.getGameTime(), Math.min(count / 64, CopierSessions.STREAK_TICKS));
         session.reset();
-        session.newAction();
+        session.newNetworkAction();
         CopierSessions.Batch previous = session.find(0);
         int withoutUpgrade = 0;
         Item missingItem = null;

@@ -1,6 +1,7 @@
 package com.daisychain.network;
 
 import com.daisychain.Daisychain;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 
@@ -10,9 +11,9 @@ import net.minecraft.server.level.ServerLevel;
  * rolled back (or, if its commit threw, already applied and counted). The first few are logged with the position, then logging stops. Chemicals have
  * their own version of this (Chemicals.handlerFailed, step 184). Server thread only.
  */
-final class HandlerFailures {
+public final class HandlerFailures {
     /** How long a destination whose handler threw is skipped (10 s). */
-    static final int QUARANTINE_TICKS = 200;
+    public static final int QUARANTINE_TICKS = 200;
     /**
      * Step P58: how long a block that left a transaction of its own open is skipped (1 hour of game time). Such a block
      * can make a rollback restore the wrong state (if it also wrote to our transaction after leaking, nothing anyone
@@ -120,6 +121,11 @@ final class HandlerFailures {
     static void leftOverAfterTick() {
         warn("moving things through pipes: a transaction was still open afterwards, so it was closed",
                 new IllegalStateException("transaction left open"));
+    }
+
+    /** A block next to a pipe threw when the pipe asked whether it takes items, fluids or energy (its arm). */
+    public static void asking(BlockPos block, RuntimeException e) {
+        warn("asking the block at " + block.toShortString() + " what it offers", e);
     }
 
     private static void warn(String what, RuntimeException e) {
