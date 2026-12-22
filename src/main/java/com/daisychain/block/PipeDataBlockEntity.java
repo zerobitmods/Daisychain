@@ -1665,8 +1665,10 @@ public final class PipeDataBlockEntity extends BlockEntity {
         // sides were registered empty and the arms were drawn without them (a pull side shown as a plain connection).
         // Register them again now, and redraw the arms from the settings next tick (BasePipeBlock.tick). A chunk loading
         // from disk calls load before the block entity has a level, so this does nothing there (onLoad registers them).
+        // The network is rebuilt too: its destinations still had the old insert filters and priorities.
         if (level instanceof ServerLevel serverLevel && !isRemoved()) {
             syncExtractor();
+            NetworkManager.get(serverLevel).onPipeChanged(worldPosition);
             serverLevel.scheduleTick(worldPosition, getBlockState().getBlock(), 1);
         }
     }
