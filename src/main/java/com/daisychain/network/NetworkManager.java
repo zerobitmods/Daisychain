@@ -307,7 +307,8 @@ public final class NetworkManager {
             int i = direction.get3DDataValue();
             if ((extractor.extractMask & (1 << i)) != 0) {
                 if (data != null && data.channels(direction) != null) {
-                    if (rising) extractor.schedule(i).pulse(data.channels(direction));
+                    extractor.schedule(i).signalChanged(data.channels(direction), rising,
+                            extractor.speedTier(data, direction));
                     extractor.sideNextRun[i] = 0;
                     next = 0;
                     continue;
@@ -1642,7 +1643,7 @@ public final class NetworkManager {
      * Step 123: ticks between sends of one resource on a pull side: the upgrade's interval, or the side's Send every
      * when slower. Pulse mode sends once per pulse, so there only the upgrade counts.
      */
-    private static int resourceInterval(PipeDataBlockEntity data, Direction direction, int resource, int tier) {
+    static int resourceInterval(PipeDataBlockEntity data, Direction direction, int resource, int tier) {
         int setting = data.redstoneMode(direction) == RedstoneMode.PULSE ? 0 : data.sendInterval(direction, resource);
         return UpgradeSpeeds.sendInterval(resource, tier, setting);
     }
