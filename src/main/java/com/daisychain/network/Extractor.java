@@ -461,14 +461,18 @@ final class Extractor {
      * Only asked when a side moved nothing, to decide whether it may sleep. Each check is a cached lookup.
      */
     boolean hasAnySource(ServerLevel level, Direction side) {
-        return switch (kind) {
-            case FLUID -> fluidSource(level, side) != null;
-            case GAS -> hasChemicalSource(level, side);
-            case ENERGY -> energySource(level, side) != null;
-            case UNIVERSAL -> source(level, side) != null || fluidSource(level, side) != null
-                    || hasChemicalSource(level, side) || energySource(level, side) != null;
-            default -> source(level, side) != null;
-        };
+        try {
+            return switch (kind) {
+                case FLUID -> fluidSource(level, side) != null;
+                case GAS -> hasChemicalSource(level, side);
+                case ENERGY -> energySource(level, side) != null;
+                case UNIVERSAL -> source(level, side) != null || fluidSource(level, side) != null
+                        || hasChemicalSource(level, side) || energySource(level, side) != null;
+                default -> source(level, side) != null;
+            };
+        } catch (RuntimeException e) {
+            return true; // its lookup threw (the transfer reported it): something is there, so try again later
+        }
     }
 
     /**

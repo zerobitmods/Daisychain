@@ -1336,6 +1336,7 @@ public final class NetworkManager {
         long next = Long.MAX_VALUE;
         int start = schedule.firstResource;
         boolean movedAny = false;
+        int callsBefore = tickCalls;
         resources:
         for (int offset=0; offset<PipeKind.RESOURCE_COUNT; offset++) {
             int r = (start + offset) % PipeKind.RESOURCE_COUNT;
@@ -1433,7 +1434,8 @@ public final class NetworkManager {
                 if (e.index < 0 || e.sortedFor == null || !e.sortedFor.valid) return now+1;
             }
         }
-        if (!movedAny && sleepWithoutSource(e, face, schedule)) {
+        e.idleMask &= ~(1 << side);
+        if (tickCalls != callsBefore && !movedAny && sleepWithoutSource(e, face, schedule)) {
             return Long.MAX_VALUE;
         }
         // The command lists physical faces. A successful resource wins over a blocked sibling.
@@ -1449,14 +1451,13 @@ public final class NetworkManager {
     }
 
     /**
-     * True (and the face sleeps) if a channel face that moved nothing has no inventory, tank or battery next to it: like an
+     * True (and the face sleeps) if a channel face that tried and moved nothing has no inventory, tank or battery next to it: like an
      * ordinary side it costs nothing until a neighbor or its capability changes (Extractor.wakeIdleSides).
      */
     private boolean sleepWithoutSource(Extractor e, ChannelFace face, ChannelSchedule schedule) {
         Direction direction = face.side;
         int side = direction.get3DDataValue();
         if (outOfBudget || !Loaded.isLoaded(level, e.pos.relative(direction)) || e.hasAnySource(level, direction)) {
-            e.idleMask &= ~(1 << side);
             return false;
         }
         schedule.wake(); // no channel's retry may hold up the restart; a send's cooldown (lastSent) still counts
