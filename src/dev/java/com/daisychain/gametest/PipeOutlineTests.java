@@ -95,6 +95,58 @@ public final class PipeOutlineTests {
         helper.succeed();
     }
 
+    /**
+     * The game asks every pipe state whether skylight passes when it starts and after a tag reload. That must not work out
+     * outlines (it filled 12 MB of them), and the answers stay the ones the outline gave.
+     */
+    @GameTest(template = EMPTY)
+    public static void skylightCheckMakesNoOutlines(GameTestHelper helper) throws ReflectiveOperationException {
+        java.lang.reflect.Field field = BasePipeBlock.class.getDeclaredField("OUTLINE_CACHE");
+        field.setAccessible(true);
+        VoxelShape[][] outlines = (VoxelShape[][]) field.get(null);
+        java.util.Arrays.fill(outlines, null); // only a cache
+        var states = ModBlocks.ITEM_PIPE.get().getStateDefinition().getPossibleStates();
+        for (BlockState state : states) {
+            state.initCache();
+        }
+        int made = 0;
+        for (VoxelShape[] row : outlines) {
+            made += row == null ? 0 : 1;
+        }
+        helper.assertTrue(made == 0, "The skylight check made " + made + " rows of outlines");
+        var nowhere = net.minecraft.world.level.EmptyBlockGetter.INSTANCE;
+        for (BlockState state : states) {
+            boolean expected = switch (state.getValue(BasePipeBlock.COVER)) {
+                case SOLID -> false;
+                case CLEAR, GHOST -> true;
+                case NONE -> !net.minecraft.world.level.block.Block.isShapeFullBlock(
+                        state.getShape(nowhere, BlockPos.ZERO)) && state.getFluidState().isEmpty();
+            };
+            helper.assertTrue(state.propagatesSkylightDown(nowhere, BlockPos.ZERO) == expected, "Skylight through " + state
+                    + " should be " + expected);
+        }
+        helper.succeed();
+    }
+
+    /** Sneaking with a wrench at a Mixed side: the clickable outline is made once, not again on every look. */
+    @GameTest(template = EMPTY)
+    public static void wrenchOutlineOfMixedSideIsKept(GameTestHelper helper) {
+        var pipe = SideTestKit.line(helper);
+        pipe.configureChannel(Direction.WEST, 1, true, true, false);
+        var player = SideTestKit.clicker(helper, true);
+        player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, SideTestKit.wrench());
+        BlockState state = helper.getLevel().getBlockState(pipe.getBlockPos());
+        VoxelShape first = state.getShape(helper.getLevel(), pipe.getBlockPos(), CollisionContext.of(player));
+        VoxelShape again = state.getShape(helper.getLevel(), pipe.getBlockPos(), CollisionContext.of(player));
+        expect(helper, first, 2.25, 11.5, 8, true, "the Mixed side's second collar");
+        expect(helper, first, 8, 15, 8, true, "a clickable arm on the empty top side");
+        expect(helper, first, 15, 8, 8, true, "the real arm on the east side");
+        expect(helper, first, 15, 5.5, 5.5, true, "the east arm's solid insert cap");
+        expect(helper, first, 13.75, 5.25, 5.25, false, "the east arm's insert ring set in");
+        helper.assertTrue(first == again, "The outline was made twice");
+        helper.succeed();
+    }
+
     private static void expect(GameTestHelper helper, VoxelShape shape, double x, double y, double z, boolean inside,
                                String what) {
         boolean found = false;
