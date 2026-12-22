@@ -378,6 +378,7 @@
   "screen.daisychain.sides.mode_help.link": "Link: connects to the next pipe",
   "screen.daisychain.sides.mode_help.off": "Off: this side does nothing and doesn't connect",
   "screen.daisychain.sides.mode_unavailable": "Not possible on this side",
+  "screen.daisychain.sides.mode_channels": "This side has channels. Change them in its settings.",
   "screen.daisychain.sides.settings": "This side's settings",
   "screen.daisychain.sides.no_settings": "Only Extract and Insert sides have settings",
   "screen.daisychain.sides.where": "%s (%s)",
