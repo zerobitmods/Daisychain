@@ -157,9 +157,13 @@ public final class WrenchCoverOverlay {
         event.registerPipeline(DEPTH_PIPELINE);
         event.registerPipeline(NEIGHBOR_PIPELINE);
         if (net.neoforged.fml.ModList.get().isLoaded("iris")) { // step P51: shader packs draw them too
-            com.daisychain.compat.iris.IrisCompat.translucentBlocks(FADED_PIPELINE);
-            com.daisychain.compat.iris.IrisCompat.cutoutBlocks(DEPTH_PIPELINE);
-            com.daisychain.compat.iris.IrisCompat.cutoutBlocks(NEIGHBOR_PIPELINE);
+            try {
+                com.daisychain.compat.iris.IrisCompat.translucentBlocks(FADED_PIPELINE);
+                com.daisychain.compat.iris.IrisCompat.cutoutBlocks(DEPTH_PIPELINE);
+                com.daisychain.compat.iris.IrisCompat.cutoutBlocks(NEIGHBOR_PIPELINE);
+            } catch (LinkageError | RuntimeException e) { // an Iris without these calls must not stop the game from starting
+                LOGGER.warn("Daisychain: this Iris doesn't take the wrench view; covers may look wrong with shaders", e);
+            }
         }
     }
 

@@ -35,7 +35,11 @@ public final class ThroughWallLines {
     static void registerPipelines(RegisterRenderPipelinesEvent event) {
         event.registerPipeline(PIPELINE);
         if (net.neoforged.fml.ModList.get().isLoaded("iris")) { // step P51
-            com.daisychain.compat.iris.IrisCompat.lines(PIPELINE);
+            try {
+                com.daisychain.compat.iris.IrisCompat.lines(PIPELINE);
+            } catch (LinkageError | RuntimeException e) { // an Iris without this call must not stop the game from starting
+                Daisychain.LOGGER.warn("Daisychain: this Iris doesn't take our outlines; they may look wrong with shaders", e);
+            }
         }
     }
 }

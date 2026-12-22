@@ -5,8 +5,6 @@ import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.item.FacadeItem;
 import com.daisychain.registry.ModBlocks;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.particle.TerrainParticle;
@@ -51,9 +49,7 @@ public final class PipeParticles implements IClientBlockExtensions {
         PipeDataBlockEntity data = BasePipeBlock.getData(level, pos, state);
         BlockState cover = data == null ? null : data.cover();
         if (cover != null && !FacadeItem.isTransparent(cover)) {
-            // 26.1: block colors are per-layer tint sources (no more getColor).
-            BlockTintSource source = Minecraft.getInstance().getBlockColors().getTintSource(cover, 0);
-            return source == null ? 0xFFFFFF : source.colorInWorld(cover, level, pos) & 0xFFFFFF;
+            return PipeColors.coverColor(cover, level, pos, 0);
         }
         return PipeColors.color(state, level, pos, PipeColors.BODY_TINT);
     }

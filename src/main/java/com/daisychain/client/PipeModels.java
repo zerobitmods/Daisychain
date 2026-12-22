@@ -9,6 +9,7 @@ import net.minecraft.resources.Identifier;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterBlockStateModels;
 
 import java.util.function.Consumer;
@@ -69,6 +70,12 @@ public final class PipeModels {
     @SubscribeEvent
     public static void registerModelType(RegisterBlockStateModels event) {
         event.registerModel(Identifier.fromNamespaceAndPath(Daisychain.MOD_ID, "pipe"), PipeBlockModel.Unbaked.MAP_CODEC);
+    }
+
+    /** Models and textures were loaded again (a resource pack): the wrench view still holds places in the old texture map. */
+    @SubscribeEvent
+    public static void onModelsLoaded(ModelEvent.BakingCompleted event) {
+        WrenchCoverOverlay.start();
     }
 
     /** Step 90: the energy glow setting as last drawn, so a change redraws the world's pipes once. */

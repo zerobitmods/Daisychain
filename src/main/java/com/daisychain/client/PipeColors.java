@@ -198,13 +198,32 @@ public final class PipeColors {
         }
     }
 
+    /** A cover whose colour source failed was logged already. Chunk building threads set it too. */
+    private static volatile boolean warnedAboutCover;
+
+    /**
+     * A cover block's own colour (0xRRGGBB) for a tint index, white = untinted. A modded colour source may read its block's
+     * properties from the world, but a pipe stands there: then the cover is drawn untinted. Without the catch the game
+     * crashes each time it draws that chunk.
+     */
+    static int coverColor(BlockState cover, BlockAndTintGetter level, BlockPos pos, int tintIndex) {
+        try {
+            BlockTintSource source = Minecraft.getInstance().getBlockColors().getTintSource(cover, tintIndex);
+            return source == null ? 0xFFFFFF : source.colorInWorld(cover, level, pos) & 0xFFFFFF;
+        } catch (RuntimeException e) {
+            if (!warnedAboutCover) {
+                warnedAboutCover = true;
+                Daisychain.LOGGER.warn("Daisychain: the colours of facade cover {} failed; it is drawn untinted", cover, e);
+            }
+            return 0xFFFFFF;
+        }
+    }
+
     private static int ringColor(BlockState state, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, int tintIndex) {
         if (tintIndex >= PipeBlockModel.COVER_TINT_OFFSET) {
             // Step 126/129: a cover quad's tint (grass, leaves, water...) is the cover block's own colour.
             BlockState cover = level == null || pos == null ? null : PipeBlockModel.coverOf(level, pos, state);
-            BlockTintSource source = cover == null ? null : Minecraft.getInstance().getBlockColors()
-                    .getTintSource(cover, tintIndex - PipeBlockModel.COVER_TINT_OFFSET);
-            return source == null ? 0xFFFFFF : source.colorInWorld(cover, level, pos) & 0xFFFFFF;
+            return cover == null ? 0xFFFFFF : coverColor(cover, level, pos, tintIndex - PipeBlockModel.COVER_TINT_OFFSET);
         }
         if (BasePipeBlock.kindOf(state).isRedstone()) {
             // Step 161: body, line and rings (0-11, the line colour like the other pipes).
