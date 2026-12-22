@@ -423,4 +423,40 @@ public final class MoveRuleTests {
             FluidTestHandlers.remove(helper.absolutePos(FAR));
         });
     }
+
+    // ---------------------------------------------------------------- Keep in source
+
+    /**
+     * Keep 64 on cobblestone, next to an entry for one named cobblestone with its own Keep 0. What the second entry sends
+     * counts too, so 64 stay behind. Before, the count missed it and the chest was emptied.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void keepCountsItemsAnotherEntrySent(GameTestHelper helper) {
+        ItemStack named = named(new ItemStack(Items.COBBLESTONE, 64));
+        ItemStackHandler source = stacks(5, new ItemStack(Items.COBBLESTONE, 64), named,
+                new ItemStack(Items.COBBLESTONE, 64), new ItemStack(Items.COBBLESTONE, 64),
+                new ItemStack(Items.COBBLESTONE, 44));
+        table(helper, SOURCE, source);
+        barrel(helper, FAR);
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 0);
+        data.setFilterEntry(WEST, 0, named, false, PipeKind.ITEMS);
+        data.setFilterMatch(WEST, 0, MatchMode.DATA, null, false, PipeKind.ITEMS);
+        data.setFilterNumber(WEST, 0, ItemFilter.KEEP, 0, false, PipeKind.ITEMS);
+        data.setFilterEntry(WEST, 1, new ItemStack(Items.COBBLESTONE), false, PipeKind.ITEMS);
+        data.setFilterNumber(WEST, 1, ItemFilter.KEEP, 64, false, PipeKind.ITEMS);
+        data.setUpgradeLevel(WEST, 5);
+        helper.runAfterDelay(60, () -> {
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            helper.assertTrue(cobble(helper, FAR) + total(source) == 300, "Lost items: " + cobble(helper, FAR)
+                    + " arrived, " + total(source) + " left");
+            helper.assertTrue(total(source) == 64, "The source keeps " + total(source) + " (should be 64)");
+            helper.succeed();
+        });
+    }
+
+    private static ItemStack named(ItemStack stack) {
+        stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("Named"));
+        return stack;
+    }
 }

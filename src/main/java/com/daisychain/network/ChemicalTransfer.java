@@ -170,7 +170,7 @@ final class ChemicalTransfer {
                     : sendInOrder(level, extractor, ops, source, offer,
                             distribution == Distribution.FARTHEST ? extractor.farthestFirst() : destinations,
                             sourcePos, allowSelfFeed, chemicalFill, maxCounted, maxCalls);
-            if (sent > 0 && chemicalKeep > 0) {
+            if (sent > 0 && anyKeep) { // also for an entry with Keep 0: the count isn't per entry
                 takenFromSource(extractor, chemical, sent);
             }
             tierLeft -= sent;

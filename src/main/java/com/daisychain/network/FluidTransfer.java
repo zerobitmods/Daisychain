@@ -140,7 +140,7 @@ final class FluidTransfer {
                     : sendInOrder(level, extractor, source, offer,
                             distribution == Distribution.FARTHEST ? extractor.farthestFirst() : destinations,
                             sourcePos, allowSelfFeed, fluidFill, maxCounted, maxCalls);
-            if (sent > 0 && fluidKeep > 0) {
+            if (sent > 0 && anyKeep) { // also for an entry with Keep 0: the count is per fluid, not per entry
                 takenFromSource(extractor, inTank.getFluid(), sent);
             }
             moved += sent;
