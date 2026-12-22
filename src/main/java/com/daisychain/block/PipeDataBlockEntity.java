@@ -1718,29 +1718,17 @@ public final class PipeDataBlockEntity extends BlockEntity {
     }
 
     /**
-     * Client: settings arrived from the server. If an upgrade changed, redraw this block so the
-     * ring behind the pull cap shows the new tier color; the same when the cover changed (step 125).
-     * Mixed can change without changing the physical Extract block state.
+     * Client: settings arrived from the server. Redraw this block if its cover changed (step 125), or which sides are
+     * Mixed: that can change without changing the physical Extract block state.
      */
     @Override
     public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket packet) {
-        int before = packedUpgrades();
         int mixedBefore = mixedMask();
         BlockState coverBefore = cover;
         super.onDataPacket(net, packet);
-        if (level != null && level.isClientSide() && (packedUpgrades() != before || cover != coverBefore
-                || mixedBefore != mixedMask())) {
+        if (level != null && level.isClientSide() && (cover != coverBefore || mixedBefore != mixedMask())) {
             BlockState state = getBlockState();
             level.sendBlockUpdated(worldPosition, state, state, Block.UPDATE_IMMEDIATE);
         }
-    }
-
-    /** All six upgrade levels in one int (3 bits each), to spot changes without allocating. */
-    private int packedUpgrades() {
-        int packed = 0;
-        for (int i = 0; i < upgrades.length; i++) {
-            packed |= (upgrades[i] & 0b111) << (i * 3);
-        }
-        return packed;
     }
 }
