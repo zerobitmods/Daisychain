@@ -1516,6 +1516,15 @@ public final class PipeDataBlockEntity extends BlockEntity {
             requestModelDataUpdate();
             if (cover != coverBefore) clientCoverChanges++;
         }
+        // Settings written into a pipe that is already in the world (/setblock or /data with data, a building tool): the
+        // pull sides were registered and the arms drawn without them, and the network still sends by the old filters.
+        // Register the pull sides again, rebuild the network and redraw the arms next tick (BasePipeBlock.tick). A chunk
+        // loading from disk gets here before the block entity has a level, so this does nothing then (see onLoad).
+        if (level instanceof ServerLevel serverLevel && !isRemoved()) {
+            syncExtractor();
+            NetworkManager.get(serverLevel).onPipeChanged(worldPosition);
+            serverLevel.scheduleTick(worldPosition, getBlockState().getBlock(), 1);
+        }
     }
 
     /** A saved cover, or null if its block no longer exists (its mod was removed: reads as air). */
