@@ -658,7 +658,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
                 exists = BuiltInRegistries.FLUID.getTag(TagKey.create(Registries.FLUID, tag)).isPresent();
             } else if (isChemical()) {
                 // 1.20.1: each chemical type has its own tags; the entry's type decides which.
-                ChemicalId chemical = ChemicalGhost.idOf(data.filterEntry(side, filterSlot, insert, resource));
+                ChemicalId chemical = ChemicalGhost.idOf(rule.filterEntry(side, filterSlot, insert, resource));
                 exists = chemical != null && Chemicals.tagExists(chemical.type(), tag);
             } else {
                 exists = BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM, tag)).isPresent();

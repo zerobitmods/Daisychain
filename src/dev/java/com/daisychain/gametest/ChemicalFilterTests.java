@@ -156,6 +156,35 @@ public final class ChemicalFilterTests {
     }
 
     /**
+     * The settings screen on channel 2: a chemical listed there can be set to match a tag of its own type, also when
+     * channel 1 lists nothing in that slot, or a chemical of another type.
+     */
+    @GameTest(template = EMPTY)
+    public static void chemicalTagOnSecondChannel(GameTestHelper helper) {
+        if (!Chemicals.mekanismLoaded()) {
+            helper.succeed();
+            return;
+        }
+        PipeDataBlockEntity pipe = SideTestKit.pipe(helper, PULL, ModBlocks.GAS_PIPE.get(), 1 << Direction.WEST.get3DDataValue());
+        pipe.configureChannel(Direction.WEST, 1, false, true, false);
+        PipeDataBlockEntity second = pipe.channels(Direction.WEST).rule(1);
+        second.setFilterEntry(Direction.WEST, 0, ChemicalGhost.of(REDSTONE), false, PipeKind.CHEMICALS);
+        var player = SideTestKit.clicker(helper, false);
+        var menu = SideTestKit.menu(player, pipe, Direction.WEST, false, PipeKind.CHEMICALS, 1);
+        for (boolean otherType : new boolean[]{false, true}) {
+            if (otherType) {
+                pipe.setFilterEntry(Direction.WEST, 0, ChemicalGhost.of(HYDROGEN), false, PipeKind.CHEMICALS);
+                second.setFilterMatch(Direction.WEST, 0, MatchMode.ITEM, null, false, PipeKind.CHEMICALS);
+            }
+            menu.setMatch(0, MatchMode.TAG.id(), "mekanism:redstone"); // an infuse type tag, not a gas tag
+            helper.assertTrue(SideTestKit.matchMode(second.filterEntry(Direction.WEST, 0, false, PipeKind.CHEMICALS))
+                    == MatchMode.TAG, "The tag was refused on channel 2 (channel 1 lists "
+                    + (otherType ? "a gas" : "nothing") + " there)");
+        }
+        helper.succeed();
+    }
+
+    /**
      * A Mod entry during a transfer: an oxygen entry stops hydrogen while it matches only oxygen; switched to Mod
      * ("anything from mekanism") it lets hydrogen through.
      */
