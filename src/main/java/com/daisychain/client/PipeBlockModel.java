@@ -22,7 +22,6 @@ import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -101,13 +100,13 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
     private final ConcurrentHashMap<Long, Part> cache = new ConcurrentHashMap<>();
 
     private PipeBlockModel(BlockStateModelPart node, BlockStateModelPart[][] cores, BlockStateModelPart[][] pieces,
-                           BlockStateModelPart[][] plugs, BlockStateModelPart coreAll, Material.Baked particle) {
+                           BlockStateModelPart[][] plugs, BlockStateModelPart coreAll) {
         this.node = node;
         this.cores = cores;
         this.pieces = pieces;
         this.plugs = plugs;
         this.coreAll = coreAll;
-        this.particle = particle;
+        this.particle = node.particleMaterial();
         int flags = node.materialFlags() | coreAll.materialFlags();
         for (BlockStateModelPart[] row : cores) {
             for (BlockStateModelPart part : row) {
@@ -706,10 +705,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
                     pieces[p][side] = part(baker, PipeModels.PIECES[p] + "_" + PipeModels.sideName(side));
                 }
             }
-            Identifier body = Identifier.fromNamespaceAndPath(com.daisychain.Daisychain.MOD_ID,
-                    "block/" + pipe + "_pipe_straight");
-            Material.Baked particle = baker.materials().get(new Material(body), () -> "daisychain pipe particle " + pipe);
-            return new PipeBlockModel(node, cores, pieces, plugs, coreAll, particle);
+            return new PipeBlockModel(node, cores, pieces, plugs, coreAll);
         }
 
         private BlockStateModelPart part(ModelBaker baker, String name) {
