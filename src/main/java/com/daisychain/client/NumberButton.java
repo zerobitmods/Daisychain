@@ -9,6 +9,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -27,7 +28,7 @@ final class NumberButton extends AbstractButton {
     }
 
     private final Change change;
-    private final Runnable onEdit;
+    private final Consumer<NumberButton> onEdit;
     /** Step 46: the flat field look, set by {@link #flat}. */
     private Supplier<Component> fieldValue;
     private IntSupplier fieldColor;
@@ -35,7 +36,7 @@ final class NumberButton extends AbstractButton {
     /** While the type-a-number box sits on top: draw only the frame. */
     private boolean editing;
 
-    NumberButton(int x, int y, int width, int height, Change change, Runnable onEdit) {
+    NumberButton(int x, int y, int width, int height, Change change, Consumer<NumberButton> onEdit) {
         super(x, y, width, height, Component.empty());
         this.change = change;
         this.onEdit = onEdit;
@@ -81,7 +82,7 @@ final class NumberButton extends AbstractButton {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0 && Screen.hasControlDown() && active && visible && isMouseOver(mouseX, mouseY)) {
             playDownSound(Minecraft.getInstance().getSoundManager());
-            onEdit.run();
+            onEdit.accept(this);
             return true;
         }
         if (button == 1 && active && visible && isMouseOver(mouseX, mouseY)) {

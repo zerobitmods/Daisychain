@@ -61,6 +61,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * Settings for one pull side or insert side, in the Daisychain GUI from the design spec (step 44, v8 "GUI v3").
@@ -428,30 +431,18 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                         Component.translatable("screen.daisychain.redstone." + RedstoneMode.byId(i).getSerializedName())),
                 insertRows);
         int fieldX = dx + DRAWER_RIGHT - FIELD_WIDTH;
-        batchButton = addRenderableWidget(new NumberButton(fieldX, y + BATCH_ROW, FIELD_WIDTH, ROW_HEIGHT,
-                (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_BATCH, direction, big, jump),
-                () -> requestEditing(PipeDataBlockEntity.SETTING_BATCH, batchButton))
-                .flat(() -> batchText, () -> DaisyGui.TEXT, () -> false));
-        keepButton = addRenderableWidget(new NumberButton(fieldX, y + KEEP_ROW, FIELD_WIDTH, ROW_HEIGHT,
-                (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_KEEP, direction, big, jump),
-                () -> requestEditing(PipeDataBlockEntity.SETTING_KEEP, keepButton))
-                .flat(() -> keepText, () -> offColor(PipeDataBlockEntity.SETTING_KEEP), () -> keepWarn));
-        fillButton = addRenderableWidget(new NumberButton(fieldX, y + FILL_ROW, FIELD_WIDTH, ROW_HEIGHT,
-                (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_FILL, direction, big, jump),
-                () -> requestEditing(PipeDataBlockEntity.SETTING_FILL, fillButton))
-                .flat(() -> fillText, () -> offColor(PipeDataBlockEntity.SETTING_FILL), () -> fillWarn));
-        intervalButton = addRenderableWidget(new NumberButton(fieldX, y + INTERVAL_ROW, FIELD_WIDTH, ROW_HEIGHT,
-                (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_INTERVAL, direction, big, jump),
-                () -> requestEditing(PipeDataBlockEntity.SETTING_INTERVAL, intervalButton))
-                .flat(() -> intervalText, this::intervalColor, () -> intervalWarn));
-        priorityButton = addRenderableWidget(new NumberButton(fieldX, y + BACK_ROW + 2, FIELD_WIDTH, ROW_HEIGHT,
-                (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_PRIORITY, direction, big, jump),
-                () -> requestEditing(PipeDataBlockEntity.SETTING_PRIORITY, priorityButton))
-                .flat(() -> priorityText, () -> DaisyGui.TEXT, () -> false));
-        maxStockButton = addRenderableWidget(new NumberButton(fieldX, y + BATCH_ROW, FIELD_WIDTH, ROW_HEIGHT,
-                (direction, big, jump) -> adjustNumber(PipeDataBlockEntity.SETTING_MAX_STOCK, direction, big, jump),
-                () -> requestEditing(PipeDataBlockEntity.SETTING_MAX_STOCK, maxStockButton))
-                .flat(() -> stockText, () -> offColor(PipeDataBlockEntity.SETTING_MAX_STOCK), () -> stockWarn));
+        batchButton = field(y + BATCH_ROW, PipeDataBlockEntity.SETTING_BATCH, () -> batchText, () -> DaisyGui.TEXT,
+                () -> false);
+        keepButton = field(y + KEEP_ROW, PipeDataBlockEntity.SETTING_KEEP, () -> keepText,
+                () -> offColor(PipeDataBlockEntity.SETTING_KEEP), () -> keepWarn);
+        fillButton = field(y + FILL_ROW, PipeDataBlockEntity.SETTING_FILL, () -> fillText,
+                () -> offColor(PipeDataBlockEntity.SETTING_FILL), () -> fillWarn);
+        intervalButton = field(y + INTERVAL_ROW, PipeDataBlockEntity.SETTING_INTERVAL, () -> intervalText,
+                this::intervalColor, () -> intervalWarn);
+        priorityButton = field(y + BACK_ROW + 2, PipeDataBlockEntity.SETTING_PRIORITY, () -> priorityText,
+                () -> DaisyGui.TEXT, () -> false);
+        maxStockButton = field(y + BATCH_ROW, PipeDataBlockEntity.SETTING_MAX_STOCK, () -> stockText,
+                () -> offColor(PipeDataBlockEntity.SETTING_MAX_STOCK), () -> stockWarn);
         // The two actions share the hotbar row. Confirmation keeps the same click target.
         int footer = panelY + drawerHeight - 20;
         Component clearLabel = DaisyGui.styled(Component.translatable("screen.daisychain.channel.clear"));
@@ -770,6 +761,13 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             keys[i].visible = visible;
             x += width + 1;
         }
+    }
+
+    /** One number field of the drawer, for a side setting. layoutFields gives it its final width. */
+    private NumberButton field(int y, int setting, Supplier<Component> text, IntSupplier color, BooleanSupplier warn) {
+        return addRenderableWidget(new NumberButton(drawerX() + DRAWER_RIGHT - FIELD_WIDTH, y, FIELD_WIDTH, ROW_HEIGHT,
+                (direction, big, jump) -> adjustNumber(setting, direction, big, jump),
+                button -> requestEditing(setting, button)).flat(text, color, warn));
     }
 
     private int currentSetting(int setting) {
@@ -1115,8 +1113,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             return;
         }
         int current = numberValue(data, setting);
-        PipeKind kind = menu.resourceKind();
-        int step = big ? kind.bigStep() : kind.smallStep();
         int next;
         if (setting == PipeDataBlockEntity.SETTING_PRIORITY) {
             // Priority: Shift = 10 at a time; Alt jumps to the highest / lowest.
@@ -1140,26 +1136,29 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 wanted = (long) effective + (long) Integer.signum(direction) * ticks;
             }
             next = wanted <= fastest ? 0 : (int) Math.min(slowest, wanted);
-        } else if (setting == PipeDataBlockEntity.SETTING_BATCH) {
-            int max = tierAmount(data);
-            int effective = current == 0 ? max : Math.min(current, max);
-            if (jump) {
-                next = direction > 0 ? 0 : 1;
-            } else {
-                long wanted = (long) effective + (long) direction * step;
-                next = wanted >= max ? 0 : (int) Math.max(Math.min(kind.smallStep(), max), wanted);
-            }
         } else {
-            if (jump) {
-                next = direction > 0 ? kind.maxStock() : 0;
-            } else {
-                next = (int) Math.max(0L, Math.min(kind.maxStock(), (long) current + (long) direction * step));
-            }
+            next = stepped(setting == PipeDataBlockEntity.SETTING_BATCH, current, tierAmount(data), direction, big, jump);
         }
         if (next == current) {
             return;
         }
         sendNumber(setting, next);
+    }
+
+    /** One click or wheel notch on an amount, of the side or of a filter entry. max: the upgrade's amount (for Batch). */
+    private int stepped(boolean batch, int current, int max, int direction, boolean big, boolean jump) {
+        PipeKind kind = menu.resourceKind();
+        int step = big ? kind.bigStep() : kind.smallStep();
+        if (!batch) {
+            return jump ? direction > 0 ? kind.maxStock() : 0
+                    : (int) Math.max(0L, Math.min(kind.maxStock(), (long) current + (long) direction * step));
+        }
+        if (jump) {
+            return direction > 0 ? 0 : 1;
+        }
+        int effective = current == 0 ? max : Math.min(current, max);
+        long wanted = (long) effective + (long) direction * step;
+        return wanted >= max ? 0 : (int) Math.max(Math.min(kind.smallStep(), max), wanted);
     }
 
     private void sendNumber(int setting, int value) {
@@ -1353,9 +1352,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** Universal pipes: asks the server to show another resource; the screen rebuilds when the answer arrives. */
     private void showResource(int resource) {
-        if (finishEditingFirst() && minecraft != null && minecraft.gameMode != null) {
-            minecraft.gameMode.handleInventoryButtonClick(menu.containerId, PullSideMenu.BUTTON_SHOW_RESOURCE + resource);
-        }
+        finishEditingFirst();
+        sendMenuButton(PullSideMenu.BUTTON_SHOW_RESOURCE + resource);
         // Until the answer is here the screen still shows the old resource, but the server already works on the new one:
         // a Clear armed for the old filter, or a number scrolled on its open entry, would land in the new one.
         disarmKeys();
@@ -1365,15 +1363,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
     }
 
-    /** Closes the number box (applying a valid number) before switching tabs. Always true. */
-    private boolean finishEditingFirst() {
+    /** Closes the number box (applying a valid number) before switching tabs. */
+    private void finishEditingFirst() {
         if (editingSetting >= 0) {
             finishEditing(true);
             if (editingSetting >= 0) {
                 finishEditing(false);
             }
         }
-        return true;
     }
 
     /** True if this resource is switched off on this side (following a just-clicked value for the shown one). */
@@ -1593,7 +1590,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         maxStockButton.setTooltip(fieldTooltip(stockWarn ? Component.translatable(
                 helpKey("screen.daisychain.max_stock_paused"), countLimit) : null, "screen.daisychain.max_stock_help", false,
                 isShortened(stock) ? amount(stock) : null));
-        clearFilterKey.active = hasFilterEntries();
+        clearFilterKey.active = !filterIsEmpty();
         if (!clearFilterKey.active) {
             clearConfirm.disarm();
         }
@@ -1612,9 +1609,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** Step 201: asks the server to list what's in the block on this side (it checks claims and reports back). */
     private void addFromBlock() {
-        if (finishEditingFirst() && minecraft != null && minecraft.gameMode != null) {
-            minecraft.gameMode.handleInventoryButtonClick(menu.containerId, PullSideMenu.BUTTON_ADD_FROM_BLOCK);
-        }
+        finishEditingFirst();
+        sendMenuButton(PullSideMenu.BUTTON_ADD_FROM_BLOCK);
     }
 
     /** The upgrade's amount inside "Max (…)": the short form with its unit ("64", "4,096", "64k mB", "2.1G FE"). */
@@ -1649,16 +1645,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         return sendToSet || data.allowsSelfFeed(side)
                 || data.batch(side, resource) != 0 || data.keepInSource(side, resource) != 0
                 || data.fillDestinationTo(side, resource) != 0 || data.sendInterval(side, resource) != 0;
-    }
-
-    /** Reads the synced filter slots (the client never has the filter itself). */
-    private boolean hasFilterEntries() {
-        for (int i = 0; i < menu.slots.size(); i++) {
-            if (PullSideMenu.isFilterSlot(i) && menu.slots.get(i).hasItem()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private int headerStatus() {
@@ -2247,7 +2233,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 entryFields[which] = addRenderableWidget(new NumberButton(dx + ENTRY_FIELD_RIGHT - FIELD_WIDTH, rowY,
                         FIELD_WIDTH, ROW_HEIGHT,
                         (direction, big, jump) -> adjustEntryNumber(which, direction, big, jump),
-                        () -> requestEditing(ENTRY_EDIT + which, entryFields[which]))
+                        button -> requestEditing(ENTRY_EDIT + which, button))
                         .flat(() -> entryText[which], () -> entryColor(which), () -> false));
                 entryResetKeys[which] = addRenderableWidget(DaisyKey.small(dx + ENTRY_FIELD_RIGHT + 1, rowY, 13, 13,
                         () -> DaisyGui.CROSS, () -> DaisyGui.WARN_TEXT, () -> sendEntryNumber(which, ItemFilter.UNSET)));
@@ -2494,23 +2480,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private void adjustEntryNumber(int which, int direction, boolean big, boolean jump) {
         int current = entryNumber(which);
         int base = current == ItemFilter.UNSET ? entrySideValue(which) : current;
-        PipeKind kind = menu.resourceKind();
-        int step = big ? kind.bigStep() : kind.smallStep();
-        int next;
-        if (which == ItemFilter.BATCH && !insert) {
-            int max = sideTierAmount();
-            int effective = base == 0 ? max : Math.min(base, max);
-            if (jump) {
-                next = direction > 0 ? 0 : 1;
-            } else {
-                long wanted = (long) effective + (long) direction * step;
-                next = wanted >= max ? 0 : (int) Math.max(Math.min(kind.smallStep(), max), wanted);
-            }
-        } else if (jump) {
-            next = direction > 0 ? kind.maxStock() : 0;
-        } else {
-            next = (int) Math.max(0L, Math.min(kind.maxStock(), (long) base + (long) direction * step));
-        }
+        int next = stepped(which == ItemFilter.BATCH && !insert, base, sideTierAmount(), direction, big, jump);
         if (next != current) {
             sendEntryNumber(which, next);
         }
@@ -2598,11 +2568,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (font.width(styled) <= maxWidth) {
             return styled;
         }
-        String plainText = text.getString();
-        while (!plainText.isEmpty() && font.width(DaisyGui.styled(plainText + "...")) > maxWidth) {
-            plainText = plainText.substring(0, plainText.length() - 1);
-        }
-        return DaisyGui.styled(plainText + "...");
+        String dots = "...";
+        return DaisyGui.styled(font.plainSubstrByWidth(text.getString(), Math.max(0, maxWidth - font.width(dots))) + dots);
     }
 
     /** The parts of the entry drawer that aren't widgets (drawn under them). */
