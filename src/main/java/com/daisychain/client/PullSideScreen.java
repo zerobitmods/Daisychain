@@ -906,15 +906,19 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         return insert ? PipeDataBlockEntity.SETTING_INSERT_DENY : PipeDataBlockEntity.SETTING_FILTER_DENY;
     }
 
+    /** Whitelist (false) or Blacklist, following a just-clicked value. An entry's own amounts only apply in Whitelist. */
     private boolean filterDenies() {
         PipeDataBlockEntity data = data();
-        return data != null && data.getSetting(side, filterSetting(), menu.resource()) == 1;
+        return data != null && numberValue(data, filterSetting()) == 1;
+    }
+
+    private RedstoneMode redstoneMode(PipeDataBlockEntity data) {
+        return RedstoneMode.byId(numberValue(data, PipeDataBlockEntity.SETTING_REDSTONE));
     }
 
     private String[] redstoneIcon() {
         PipeDataBlockEntity data = data();
-        RedstoneMode mode = data == null ? RedstoneMode.ALWAYS : data.redstoneMode(side);
-        return switch (mode) {
+        return switch (data == null ? RedstoneMode.ALWAYS : redstoneMode(data)) {
             case ON_WITH_SIGNAL -> DaisyGui.RS_ON;
             case OFF_WITH_SIGNAL -> DaisyGui.RS_OFF;
             case PULSE -> DaisyGui.RS_PULSE;
@@ -982,12 +986,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     private void cycle(int setting, int valueCount, int step) {
         PipeDataBlockEntity data = data();
-        if (data == null) {
-            return;
+        if (data != null) {
+            sendNumber(setting, Math.floorMod(numberValue(data, setting) + step, valueCount));
         }
-        int next = Math.floorMod(data.getSetting(side, setting, menu.resource()) + step, valueCount);
-        PacketDistributor.sendToServer(new UpdatePullSettingPayload(pos,
-                (byte) side.get3DDataValue(), (byte) setting, next, menu.settingTarget(),menu.containerId));
     }
 
     /** The value to show and build on: a just-clicked local value for a second, else the server's. */
@@ -1005,12 +1006,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     int sideTierAmount() {
         PipeDataBlockEntity data = data();
         return data == null ? menu.resourceKind().maxBatch() : tierAmount(data);
-    }
-
-    /** For the filter entry page: per-entry numbers only apply in Allow mode. */
-    boolean sideDenies() {
-        PipeDataBlockEntity data = data();
-        return data != null && (insert ? data.insertFilterDenies(side, menu.resource()) : data.filterDenies(side, menu.resource()));
     }
 
     /** The upgrade's amount per transfer for this side (items, or mB on fluid pipes): the most a batch can be. */
@@ -1038,7 +1033,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     /** Step 123: Send every is grey while it follows the upgrade or while Pulse mode decides when the side sends. */
     private int intervalColor() {
         PipeDataBlockEntity data = data();
-        boolean pulse = data != null && data.redstoneMode(side) == RedstoneMode.PULSE;
+        boolean pulse = data != null && redstoneMode(data) == RedstoneMode.PULSE;
         return pulse || currentSetting(PipeDataBlockEntity.SETTING_INTERVAL) == 0 ? DaisyGui.DIM : DaisyGui.TEXT;
     }
 
@@ -1411,7 +1406,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             rebuildWidgets();
             return;
         }
-        if (advanced && openEntry < 0 && shownChannels != channelState()) {
+        // Not while a name or number is being typed: the rebuild would drop the text and send the next keys to the screen
+        // (E closes it). The states still differ after Enter or Esc, so it happens then.
+        if (advanced && openEntry < 0 && !naming() && editingSetting < 0 && shownChannels != channelState()) {
             cancelCopy();
             channelWait = 0;
             preview = -1;
@@ -1499,7 +1496,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                     : neighbor.getBlock().getName();
         }
         // Control row tooltips.
-        boolean denies = insert ? data.insertFilterDenies(side, r) : data.filterDenies(side, r);
+        boolean denies = filterDenies();
         MutableComponent filterState = Component.translatable("screen.daisychain.filter_mode",
                 Component.translatable(denies ? "screen.daisychain.filter_mode.deny" : "screen.daisychain.filter_mode.allow"));
         if (filterIsEmpty()) {
@@ -1514,7 +1511,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                     Component.translatable("screen.daisychain.priority_key_hint")));
         } else {
             sideKey.setTooltip(keyTooltip(Component.translatable("screen.daisychain.redstone",
-                            Component.translatable("screen.daisychain.redstone." + data.redstoneMode(side).getSerializedName())),
+                            Component.translatable("screen.daisychain.redstone." + redstoneMode(data).getSerializedName())),
                     Component.translatable("screen.daisychain.key_hint_cycle")));
         }
         // Simple view: a dot on the Advanced key when something only Advanced shows is in use (spec).
@@ -1546,7 +1543,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         int fastest = upgradeInterval(data);
         int sendEvery = UpgradeSpeeds.available() ? UpgradeSpeeds.sendInterval(menu.resource(), speedLevel(data),
                 interval) : Math.max(fastest, interval);
-        boolean pulse = data.redstoneMode(side) == RedstoneMode.PULSE;
+        boolean pulse = redstoneMode(data) == RedstoneMode.PULSE;
         intervalWarn = !pulse && interval != 0 && interval < fastest;
         intervalText = interval == 0
                 ? DaisyGui.styled(Component.translatable("screen.daisychain.field.fastest", ticksText(fastest)))
@@ -2488,7 +2485,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** Faint = follows the side (or the side is in Blacklist mode, where entry amounts don't apply). */
     private int entryColor(int which) {
-        return sideDenies() || entryNumber(which) == ItemFilter.UNSET ? DaisyGui.FAINT : DaisyGui.TEXT;
+        return filterDenies() || entryNumber(which) == ItemFilter.UNSET ? DaisyGui.FAINT : DaisyGui.TEXT;
     }
 
     /** Same controls as the side's fields. Starting from the side's value when the entry has none of its own. */
@@ -2565,7 +2562,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (openEntry < 0 || !entryAmounts()) {
             return;
         }
-        boolean deny = sideDenies();
+        boolean deny = filterDenies();
         int max = sideTierAmount();
         for (int which = 0; which < 3; which++) {
             NumberButton field = entryFields[which];
@@ -2665,7 +2662,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         // Bottom left, beside Done: a short message after a refused change, or why the amounts are faint.
         if (entryStatusTicks > 0) {
             DaisyGui.text(graphics, font, entryStatus, dx + DRAWER_PAD, y + drawerHeight - 17, DaisyGui.WARN_TEXT);
-        } else if (entryAmounts() && sideDenies()) {
+        } else if (entryAmounts() && filterDenies()) {
             DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.entry.whitelist_only")),
                     dx + DRAWER_PAD, y + drawerHeight - 17, DaisyGui.DIM);
         }
