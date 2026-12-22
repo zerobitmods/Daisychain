@@ -36,6 +36,8 @@ final class FluidTransfer {
     private static final long NO_LIMIT = Long.MAX_VALUE;
     /** roomFor result: the destination has more tanks than may be counted, so it is skipped. */
     private static final long CANT_COUNT = Long.MIN_VALUE;
+    /** The least a cauldron gives or takes, in mB. */
+    private static final int BUCKET = 1000;
 
     private static boolean warnedAboutLeftover;
 
@@ -281,7 +283,7 @@ final class FluidTransfer {
                 }
                 want = (int) Math.min(want, room);
             }
-            int result = tryMove(level, extractor, source, offer.copyWithAmount(want), target, destination, ordered);
+            int result = tryMove(level, extractor, source, offer, want, target, destination, ordered);
             if (result < 0) {
                 break; // the source no longer has it
             }
@@ -324,6 +326,7 @@ final class FluidTransfer {
             }
             int remembered = extractor.turn(RESOURCE, sideIndex, groupStart);
             int position = remembered >= groupStart && remembered < groupEnd ? remembered : groupStart;
+            int groupMoved = 0;
             while (eligible > 0 && remaining > 0 && extractor.calls < maxCalls) {
                 int base = remaining / eligible;
                 int extra = remaining % eligible;
@@ -351,8 +354,7 @@ final class FluidTransfer {
                         }
                         share = (int) Math.min(share, room);
                     }
-                    int result = tryMove(level, extractor, source, offer.copyWithAmount(share), target, destination,
-                            destinations);
+                    int result = tryMove(level, extractor, source, offer, share, target, destination, destinations);
                     if (result < 0) {
                         sourceEmpty = true;
                         break;
@@ -369,9 +371,44 @@ final class FluidTransfer {
                 }
                 position = nextPosition;
                 moved += movedThisPass;
+                groupMoved += movedThisPass;
                 remaining -= movedThisPass;
                 if (sourceEmpty || movedThisPass == 0) {
                     break; // nothing more to give, or nobody here takes more
+                }
+            }
+            if (groupMoved == 0 && eligible > 1 && remaining / eligible < BUCKET) {
+                // Nobody took a share of less than a bucket, or the source gives no less: cauldrons only move whole
+                // buckets. Offer everything to each in turn instead; the turn moves on, so they still alternate.
+                int from = position;
+                for (int k = 0; k < size && remaining > 0 && extractor.calls < maxCalls; k++) {
+                    int index = groupStart + (from - groupStart + k) % size;
+                    PipeNetwork.Endpoint destination = destinations.get(index);
+                    IFluidHandler target = usableTarget(level, destination, sourcePos, allowSelfFeed, offer);
+                    if (target == null) {
+                        continue;
+                    }
+                    int want = remaining;
+                    long room = roomFor(level, extractor, destination, target, offer, fill, maxCounted);
+                    if (room != NO_LIMIT) {
+                        if (room <= 0) {
+                            continue;
+                        }
+                        want = (int) Math.min(want, room);
+                    }
+                    int result = tryMove(level, extractor, source, offer, want, target, destination, destinations);
+                    if (result < 0) {
+                        break;
+                    }
+                    if (result == 0) {
+                        continue;
+                    }
+                    if (room != NO_LIMIT) {
+                        addedToTarget(extractor, target, offer.getFluid(), result);
+                    }
+                    moved += result;
+                    remaining -= result;
+                    position = groupStart + (index - groupStart + 1) % size;
                 }
             }
             extractor.rememberTurn(RESOURCE, sideIndex, groupStart, position);
@@ -390,13 +427,14 @@ final class FluidTransfer {
     }
 
     /**
-     * One safe move of up to want.getAmount() mB into target. Returns mB that ended up in the target, 0 if it takes
-     * none, or -1 if the source no longer has the fluid. Step 185: if the target's handler throws, any fluid already
+     * One safe move of up to most mB of offer's fluid into target. Returns mB that ended up in the target, 0 if it takes
+     * none (or the source won't give this little), or -1 if the source no longer has the fluid. Step 185: if the target's handler throws, any fluid already
      * drained is put back, the destination is left alone for a while (HandlerFailures) and this answers 0.
      */
-    private static int tryMove(ServerLevel level, Extractor extractor, IFluidHandler source, FluidStack want,
-                               IFluidHandler target, PipeNetwork.Endpoint destination,
+    private static int tryMove(ServerLevel level, Extractor extractor, IFluidHandler source, FluidStack offer,
+                               int most, IFluidHandler target, PipeNetwork.Endpoint destination,
                                List<PipeNetwork.Endpoint> others) {
+        FluidStack want = offer.copyWithAmount(most);
         int accepted;
         try {
             accepted = target.fill(want, FluidAction.SIMULATE);
@@ -411,7 +449,10 @@ final class FluidTransfer {
         FluidStack drained = source.drain(want.copyWithAmount(Math.min(accepted, want.getAmount())), FluidAction.EXECUTE);
         extractor.calls++;
         if (drained.isEmpty()) {
-            return -1;
+            // A cauldron only gives a whole bucket. If it still would, this destination just can't take that much: the
+            // ones behind it get their turn.
+            extractor.calls++;
+            return source.drain(offer, FluidAction.SIMULATE).isEmpty() ? -1 : 0;
         }
         if (!FluidStack.isSameFluidSameComponents(drained, want)) {
             // Step 195: the source gave another fluid than it offered: it goes back, the filters never checked it.
