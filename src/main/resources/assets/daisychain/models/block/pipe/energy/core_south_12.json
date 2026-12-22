@@ -1,4 +1,1 @@
-{
-  "parent": "daisychain:shared/block/pipe/energy/core_south_12",
-  "render_type": "minecraft:cutout"
-}
+{"parent":"daisychain:shared/pipe/energy_core_south_12","textures":{"particle":"daisychain:block/energy_pipe","tube":"daisychain:block/energy_pipe_straight","corec":"daisychain:block/energy_pipe_core_c","flat":"daisychain:block/energy_pipe_flat","shade":"daisychain:block/energy_pipe_shade","band_corec":"daisychain:block/energy_pipe_band_core_c"}}
