@@ -48,7 +48,7 @@ public final class MoveRuleTests {
     private MoveRuleTests() {
     }
 
-    /** Pipes from (2,1,2) to (last,1,2), the first pulling west with this upgrade. Place the blocks next to them first. */
+    /** Pipes from (2,1,2) to (last,1,2), the first pulling west with this upgrade. Place their neighbors first. */
     private static PipeDataBlockEntity pipes(GameTestHelper helper, Block pipe, int last, int upgrade) {
         for (int x = 2; x <= last; x++) {
             helper.setBlock(new BlockPos(x, 1, 2), pipe.defaultBlockState());
@@ -61,6 +61,10 @@ public final class MoveRuleTests {
         PipeDataBlockEntity data = (PipeDataBlockEntity) helper.getLevel().getBlockEntity(pull);
         data.setUpgradeLevel(WEST, upgrade);
         return data;
+    }
+
+    private static void sendTo(PipeDataBlockEntity data, Distribution mode) {
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, mode.ordinal(), data.kind().resource());
     }
 
     private static PipeDataBlockEntity settings(GameTestHelper helper, BlockPos pipe) {
@@ -156,7 +160,7 @@ public final class MoveRuleTests {
         barrel(helper, SOURCE).setItem(0, new ItemStack(Items.COBBLESTONE, 64));
         barrel(helper, FAR);
         PipeDataBlockEntity data = pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
-        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.NEAREST.ordinal(), PipeKind.ITEMS);
+        sendTo(data, Distribution.NEAREST);
         data.applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, fill, PipeKind.ITEMS);
         helper.succeedWhen(() -> {
             helper.assertTrue(bad.asked > 0, "The throwing destination was never tried");
@@ -172,7 +176,7 @@ public final class MoveRuleTests {
         Container source = barrel(helper, SOURCE);
         barrel(helper, FAR);
         PipeDataBlockEntity data = pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
-        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.NEAREST.ordinal(), PipeKind.ITEMS);
+        sendTo(data, Distribution.NEAREST);
         BlockPos near = helper.absolutePos(NEAR);
         // Nothing to send yet, so no transfer has looked the destinations up; the arms are drawn already.
         helper.runAfterDelay(5, () -> {
@@ -201,7 +205,7 @@ public final class MoveRuleTests {
         });
         tank(helper, FAR, far);
         PipeDataBlockEntity data = pipes(helper, ModBlocks.FLUID_PIPE.get(), 4, 5);
-        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.NEAREST.ordinal(), PipeKind.FLUIDS);
+        sendTo(data, Distribution.NEAREST);
         data.applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, 50_000, PipeKind.FLUIDS);
         helper.runAfterDelay(60, () -> {
             for (BlockPos pos : new BlockPos[]{SOURCE, NEAR, FAR}) {
@@ -273,8 +277,7 @@ public final class MoveRuleTests {
         tank(helper, NEAR, near);
         tank(helper, FAR, far);
         PipeDataBlockEntity data = pipes(helper, ModBlocks.FLUID_PIPE.get(), 4, 0);
-        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.ROUND_ROBIN.ordinal(),
-                PipeKind.FLUIDS);
+        sendTo(data, Distribution.ROUND_ROBIN);
         helper.succeedWhen(() -> {
             helper.assertBlockPresent(Blocks.CAULDRON, SOURCE);
             helper.assertTrue(near.amount() + far.amount() == 1_000,
@@ -295,8 +298,7 @@ public final class MoveRuleTests {
             helper.setBlock(cauldrons[i], Blocks.CAULDRON.defaultBlockState());
         }
         PipeDataBlockEntity data = pipes(helper, ModBlocks.FLUID_PIPE.get(), 4, 0);
-        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.ROUND_ROBIN.ordinal(),
-                PipeKind.FLUIDS);
+        sendTo(data, Distribution.ROUND_ROBIN);
         helper.succeedWhen(() -> {
             for (BlockPos cauldron : cauldrons) {
                 helper.assertBlockPresent(Blocks.WATER_CAULDRON, cauldron);
@@ -325,8 +327,7 @@ public final class MoveRuleTests {
         tank(helper, NEAR, near);
         tank(helper, FAR, far);
         PipeDataBlockEntity data = pipes(helper, ModBlocks.FLUID_PIPE.get(), 4, 0);
-        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.NEAREST.ordinal(),
-                PipeKind.FLUIDS);
+        sendTo(data, Distribution.NEAREST);
         if (maxStock) {
             settings(helper, new BlockPos(3, 1, 2)).applySetting(Direction.SOUTH, PipeDataBlockEntity.SETTING_MAX_STOCK,
                     1_000, PipeKind.FLUIDS);
@@ -374,5 +375,33 @@ public final class MoveRuleTests {
         stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
                 net.minecraft.network.chat.Component.literal("Named"));
         return stack;
+    }
+
+    // ---------------------------------------------------------------- Fill destination to and Max stock
+
+    /**
+     * Fill destination to 64 with Robin, and two arms on one double chest: together they stop at 64. Before, each arm
+     * kept its own count of the chest and it ended at 96.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void fillCountsADoubleChestOnce(GameTestHelper helper) {
+        BlockPos other = new BlockPos(4, 1, 3);
+        helper.setBlock(NEAR, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.SOUTH)
+                .setValue(ChestBlock.TYPE, ChestType.RIGHT));
+        helper.setBlock(other, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.SOUTH)
+                .setValue(ChestBlock.TYPE, ChestType.LEFT));
+        Container source = barrel(helper, SOURCE);
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
+        sendTo(data, Distribution.ROUND_ROBIN);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, 64, PipeKind.ITEMS);
+        source.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+        source.setItem(1, new ItemStack(Items.COBBLESTONE, 64));
+        helper.runAfterDelay(40, () -> {
+            helper.assertTrue(helper.getBlockState(NEAR).getValue(ChestBlock.TYPE) == ChestType.RIGHT
+                    && helper.getBlockState(other).getValue(ChestBlock.TYPE) == ChestType.LEFT, "Setup: no double chest");
+            int held = cobble(helper, NEAR) + cobble(helper, other);
+            helper.assertTrue(held == 64, "The double chest holds " + held + " (should be 64)");
+            helper.succeed();
+        });
     }
 }

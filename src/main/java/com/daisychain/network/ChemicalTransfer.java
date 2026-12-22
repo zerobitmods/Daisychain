@@ -216,7 +216,7 @@ final class ChemicalTransfer {
             }
         }
         extractor.calls += tanks;
-        counts.remember(null, chemical, total);
+        counts.remember(null, chemical, total, null);
         return total - keep;
     }
 
@@ -241,7 +241,7 @@ final class ChemicalTransfer {
         } else {
             return NO_LIMIT;
         }
-        long room = roomBelow(extractor, ops, target, chemical, limit, maxCounted);
+        long room = roomBelow(extractor, ops, target, chemical, limit, maxCounted, destination.targetPos());
         if (stock > 0) {
             destination.setStockSkipped(RESOURCE, room == CANT_COUNT);
         }
@@ -249,7 +249,7 @@ final class ChemicalTransfer {
     }
 
     private static <H, S> long roomBelow(Extractor extractor, ChemicalOps<H, S> ops, H target, Object chemical,
-                                         int limit, int maxCounted) {
+                                         int limit, int maxCounted, BlockPos place) {
         extractor.fillChecked = true;
         StockCounts counts = extractor.destinationCounts();
         int cached = counts.find(target, chemical);
@@ -269,12 +269,13 @@ final class ChemicalTransfer {
             }
         }
         extractor.calls += tanks + 1;
-        counts.remember(target, chemical, total);
+        counts.remember(target, chemical, total, place);
         return limit - total;
     }
 
-    private static void addedToTarget(Extractor extractor, Object target, Object chemical, long amount) {
-        extractor.destinationCounts().adjust(target, chemical, amount);
+    private static void addedToTarget(ServerLevel level, Extractor extractor, PipeNetwork.Endpoint destination,
+                                      Object target, Object chemical, long amount) {
+        extractor.destinationCounts().added(level, target, chemical, amount, destination.targetPos());
     }
 
     // ---------------------------------------------------------------- sending
@@ -322,7 +323,7 @@ final class ChemicalTransfer {
             }
             if (result > 0) destination.received(now);
             if (result > 0 && room != NO_LIMIT) {
-                addedToTarget(extractor, target, chemical, result);
+                addedToTarget(level, extractor, destination, target, chemical, result);
             }
             sent += result;
             remaining -= result;
@@ -411,7 +412,7 @@ final class ChemicalTransfer {
                     }
                     if (result > 0) destination.received(now);
             if (result > 0 && room != NO_LIMIT) {
-                        addedToTarget(extractor, target, chemical, result);
+                        addedToTarget(level, extractor, destination, target, chemical, result);
                     }
                     // A refused extra is still available to the next peer at this priority.
                     if (result > base) {
