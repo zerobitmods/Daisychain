@@ -726,6 +726,9 @@ public final class ItemFilter {
             ResourceLocation tag = null;
             if (mode == MatchMode.TAG) {
                 tag = ResourceLocation.tryParse(entry.getString("Tag"));
+                if (tag != null && tag.toString().length() > 256) {
+                    tag = null; // longer than a slot packet may carry: the screen could never be opened
+                }
             }
             if (mode == null || (mode == MatchMode.TAG && tag == null) || (mode == MatchMode.DATA && !hasData(ghost))) {
                 mode = MatchMode.ITEM; // anything unreadable falls back to plain item matching
