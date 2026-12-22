@@ -136,7 +136,7 @@ public final class CouncilLeftoverTests {
         player.getAbilities().mayBuild = true;
         String pipeId = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(ModBlocks.ITEM_PIPE.get()).toString();
         com.daisychain.item.CopierSessions.of(player.getUUID()).record(new com.daisychain.item.CopierSessions.SideChange(
-                at, Direction.WEST, false, before, 1, after), level.dimension(), pipeId, 1024);
+                at, Direction.WEST, false, before, 1, after, null), level.dimension(), pipeId, 1024);
         com.daisychain.item.SettingsCopierItem.undo(player, 0); // the player has no iron upgrade: diamond stays
         helper.assertTrue(data.upgradeLevel(Direction.WEST) == 3, "Setup: undo took the diamond back without an iron one");
         com.daisychain.item.SettingsCopierItem.redo(player);

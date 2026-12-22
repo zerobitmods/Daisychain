@@ -58,9 +58,12 @@ public final class CopierSessions {
         SESSIONS.clear();
     }
 
-    /** One side as it was before a paste (settings and upgrade) and right after it (to notice later changes). */
+    /**
+     * One side as it was before a paste (settings and upgrade) and right after it (to notice later changes). parked: the
+     * settings the side had stored for its other direction, if the paste replaced those too (a copy with channels does).
+     */
     public record SideChange(BlockPos pos, Direction side, boolean insert, CompoundTag before, int beforeUpgrade,
-                             CompoundTag after) {
+                             CompoundTag after, @Nullable CompoundTag parked) {
     }
 
     /** The sides changed by one network paste or one streak of side pastes. */
