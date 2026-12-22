@@ -1311,6 +1311,7 @@ public final class NetworkManager {
                 extractor.idleMask |= bit;
                 extractor.sideNextRun[side] = Long.MAX_VALUE;
                 extractor.setStatus(side, SideStatus.NO_SOURCE);
+                extractor.stuckSince[side] = 0; // nothing to pull from, so not stuck (it won't run again to clear this)
                 continue;
             }
             extractor.idleMask &= ~bit;
@@ -1465,8 +1466,8 @@ public final class NetworkManager {
     }
 
     /**
-     * True (and the face sleeps) if a channel face that tried and moved nothing has no inventory, tank or battery next to it: like an
-     * ordinary side it costs nothing until a neighbor or its capability changes (Extractor.wakeIdleSides).
+     * True (and the face sleeps) if a channel face that tried and moved nothing has no inventory, tank or battery next
+     * to it: like an ordinary side it costs nothing until a neighbor or its capability changes (Extractor.wakeIdleSides).
      */
     private boolean sleepWithoutSource(Extractor e, ChannelFace face, ChannelSchedule schedule) {
         Direction direction = face.side;
