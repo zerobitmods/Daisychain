@@ -115,6 +115,8 @@ final class ItemTransfer {
             extractor.resetEntryCounts();
         }
         int moved = 0;
+        // An item every destination has just refused (whatever the count): other slots holding it needn't ask them again.
+        ItemStack nobodyTakes = null;
         int slot = start;
         int scanned = 0;
 
@@ -136,6 +138,10 @@ final class ItemTransfer {
                 continue;
             }
             extractor.sawItems = true;
+            if (nobodyTakes != null && ItemStack.isSameItemSameTags(nobodyTakes, offer)) {
+                scanned++;
+                continue;
+            }
             // Which numbers apply to this item: a matching filter entry's own, else the side's.
             int entry = overrides ? filter.entryFor(offer) : -1;
             int entryBatch = ItemFilter.UNSET;
@@ -199,6 +205,9 @@ final class ItemTransfer {
             }
             if (extractor.itemScans[sideIndex] != null) {
                 break; // finish this slot's destination sweep next time
+            }
+            if (movedFromSlot == 0 && resume == null && extractor.calls < maxCalls) {
+                nobodyTakes = offer; // every destination was asked, not just the ones a resumed or cut sweep got to
             }
             if (tierLeft > 0 && (sideLeft > 0 || overrides)) {
                 scanned++;
