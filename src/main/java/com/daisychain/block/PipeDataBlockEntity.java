@@ -137,11 +137,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
      */
     private final ItemFilter[] filters = new ItemFilter[SLOTS];
     /**
-     * One bit per side whose pull filter (any resource) has entries. Synced to clients (the filters themselves aren't),
-     * so both sides agree on which pull sides stay drawn without an inventory.
-     */
-    private byte filterMask;
-    /**
      * Facades step 1 (step 125, 2026-11-14): the block this pipe is covered with, or null. Looks only: it never changes
      * what the pipe connects to or moves. Saved and synced ("Cover"); keeps the block entity alive.
      */
@@ -632,7 +627,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
         }
         int i = side.get3DDataValue();
         int r = slot(side, resource);
-        int keptBefore = keptPullMask();
         PipeKind units = PipeKind.ofResource(resource);
         switch (setting) {
             case SETTING_REDSTONE -> {
@@ -704,9 +698,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
             BlockState state = getBlockState();
             serverLevel.sendBlockUpdated(worldPosition, state, state, Block.UPDATE_CLIENTS);
             NetworkManager.get(serverLevel).wakeExtractor(worldPosition);
-            if (keptPullMask() != keptBefore) {
-                BasePipeBlock.refreshArms(serverLevel, worldPosition); // a pull side with no inventory may appear/disappear
-            }
             if (isInsertSetting(setting)) {
                 // Step 117: the network's destinations are updated in place (no rebuild).
                 NetworkManager.get(serverLevel).onInsertSettingsChanged(worldPosition);
@@ -898,7 +889,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
 
     private void onFilterChanged(boolean insert) {
         if (owner != null) {
-            filterMask = computeFilterMask();
             owner.ruleEdited(insert);
             return;
         }
@@ -910,66 +900,34 @@ public final class PipeDataBlockEntity extends BlockEntity {
             }
             return;
         }
-        byte before = filterMask;
-        filterMask = computeFilterMask();
         setChanged();
-        if (before != filterMask && level instanceof ServerLevel serverLevel) {
-            BasePipeBlock.refreshArms(serverLevel, worldPosition); // a pull side with no inventory may appear/disappear
-        }
         if (level instanceof ServerLevel serverLevel) {
             // Items that were blocked may pass now (or the other way round): run the side again soon.
             NetworkManager.get(serverLevel).wakeExtractor(worldPosition);
         }
     }
 
-    /** Sides whose pull filter has entries for any resource. */
-    private byte computeFilterMask() {
-        int mask = 0;
-        for (int i = 0; i < SLOTS; i++) {
-            if (filters[i] != null && filters[i].isActive()) {
-                mask |= 1 << (i % 6);
-            }
-        }
-        return (byte) mask;
-    }
-
-    /** Folds the per-resource bits (resource * 6 + side; 24 since step 170) into 6 side bits. */
-    private static int sidesOf(int bits) {
-        return (bits | (bits >>> 6) | (bits >>> 12) | (bits >>> 18)) & 0b111111;
-    }
-
     /**
-     * Pull sides with anything set: an upgrade, a filter, or any setting changed from its default (redstone,
-     * distribution, send back, filter mode, batch, keep, fill, for any resource). These keep their arm and cap even
-     * with no inventory next to them (zerobit's choice, step 21f). All of these are synced, so clients compute the same
-     * mask.
-     */
-    public int keptPullMask() {
-        return pullSettingSides() & extractMask;
-    }
-
-    /**
-     * Step 67 (zerobit): true if any side stores pull settings or an upgrade, pulling or not. Such a pipe keeps its
-     * block entity, so a side switched away from Pull (by accident or not) gets everything back when it pulls again.
+     * Step 67 (zerobit): true if any side stores pull settings, pulling or not. Such a pipe keeps its block entity, so a
+     * side switched away from Pull (by accident or not) gets everything back when it pulls again. Upgrades do the same
+     * (hasUpgrades).
      */
     public boolean hasPullSettings() {
-        return pullSettingSides() != 0;
-    }
-
-    /** Sides with any pull setting or upgrade stored (see keptPullMask), whatever their mode now. */
-    private int pullSettingSides() {
-        int mask = filterMask | selfFeedMask | sidesOf(filterDenyBits) | sidesOf(pullOffBits);
+        if (selfFeedMask != 0 || filterDenyBits != 0 || pullOffBits != 0) {
+            return true;
+        }
         for (int i = 0; i < 6; i++) {
-            if (upgrades[i] != 0 || redstone[i] != 0 || distribution[i] != 0) {
-                mask |= 1 << i;
+            if (redstone[i] != 0 || distribution[i] != 0) {
+                return true;
             }
         }
         for (int i = 0; i < SLOTS; i++) {
-            if (batch[i] != 0 || keep[i] != 0 || fill[i] != 0 || interval[i] != 0) {
-                mask |= 1 << (i % 6);
+            if (batch[i] != 0 || keep[i] != 0 || fill[i] != 0 || interval[i] != 0
+                    || (filters[i] != null && filters[i].isActive())) {
+                return true;
             }
         }
-        return mask;
+        return false;
     }
 
     // ---------------------------------------------------------------- Settings Copier (step 24)
@@ -1118,7 +1076,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
     private void pasteRule(Direction side, boolean insert, CompoundTag tag, HolderLookup.Provider registries) {
         int i = side.get3DDataValue();
         int bit = 1 << i;
-        int keptBefore = keptPullMask();
         if (insert) {
             int newPriority = tag.getIntOr("Priority", 0);
             priority[i] = newPriority >= MIN_PRIORITY && newPriority <= MAX_PRIORITY ? newPriority : 0;
@@ -1164,15 +1121,11 @@ public final class PipeDataBlockEntity extends BlockEntity {
                 filters[r] = pasted;
             }
         }
-        filterMask = computeFilterMask();
         setChanged();
         if (level instanceof ServerLevel serverLevel) {
             BlockState state = getBlockState();
             serverLevel.sendBlockUpdated(worldPosition, state, state, Block.UPDATE_CLIENTS);
             NetworkManager.get(serverLevel).wakeExtractor(worldPosition);
-            if (keptPullMask() != keptBefore) {
-                BasePipeBlock.refreshArms(serverLevel, worldPosition); // a pull side with no inventory may appear/disappear
-            }
             if (insert) {
                 // Step 117: the network's destinations are updated in place (no rebuild).
                 NetworkManager.get(serverLevel).onInsertSettingsChanged(worldPosition);
@@ -1212,7 +1165,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
             serverLevel.sendBlockUpdated(worldPosition, state, state, Block.UPDATE_CLIENTS);
             NetworkManager.get(serverLevel).wakeExtractor(worldPosition);
             if (hadOne != (level != 0)) {
-                BasePipeBlock.refreshArms(serverLevel, worldPosition); // a pull side with no inventory may appear/disappear
+                BasePipeBlock.refreshArms(serverLevel, worldPosition); // the pipe may need its block entity no more
             }
         }
     }
@@ -1461,7 +1414,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
         putByteIfSet(tag, "SelfFeed", selfFeedMask);
         putBytesIfSet(tag, "Upgrades", upgrades);
         putIntIfSet(tag, "FilterDeny", filterDenyBits);
-        putByteIfSet(tag, "FilterMask", filterMask);
         putIntsIfSet(tag, "Batch", batch);
         putIntsIfSet(tag, "Keep", keep);
         putIntsIfSet(tag, "Fill", fill);
@@ -1559,9 +1511,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         loadIntervals(tag.getIntArray("Interval").orElse(new int[0]), interval, kind); // none before step 123
         loadFilters(tag, "InsertFilters", insertFilters, legacyResource, kind, registries);
         // Block updates to clients don't include filters, so a missing list just means "none here".
-        boolean hadFilters = loadFilters(tag, "Filters", filters, legacyResource, kind, registries);
-        // Disk saves have the filters themselves; client updates only carry the mask.
-        filterMask = hadFilters ? computeFilterMask() : (byte) (tag.getByteOr("FilterMask", (byte) 0) & 0b111111);
+        loadFilters(tag, "Filters", filters, legacyResource, kind, registries);
         int previousMixed = mixedMask();
         faces = null;
         int expectedFaces = tag.getByteOr("ChannelMask", (byte) 0) & 63;
@@ -1657,9 +1607,9 @@ public final class PipeDataBlockEntity extends BlockEntity {
         }
     }
 
-    /** Loads a filter list into the array (cleared first). Returns true if the tag had the list at all. */
-    private static boolean loadFilters(CompoundTag tag, String key, ItemFilter[] array, int legacyResource,
-                                       PipeKind kind, HolderLookup.Provider registries) {
+    /** Loads a filter list into the array (cleared first). */
+    private static void loadFilters(CompoundTag tag, String key, ItemFilter[] array, int legacyResource,
+                                    PipeKind kind, HolderLookup.Provider registries) {
         java.util.Arrays.fill(array, null);
         ListTag list = tag.getListOrEmpty(key);
         for (int k = 0; k < list.size(); k++) {
@@ -1672,7 +1622,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
                 array[resource * 6 + side] = filter.isActive() ? filter : null;
             }
         }
-        return !list.isEmpty();
     }
 
     private static void copyValidated(byte[] from, byte[] to, int valueCount) {

@@ -908,10 +908,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         }
     }
 
-    /**
-     * Server: an upgrade, filter or setting changed, which can decide whether a pull side with no inventory stays drawn.
-     * Recomputes the arms with the current masks.
-     */
+    /** Server: works the arms out again from the current masks, and whether the pipe still needs its block entity. */
     public static void refreshArms(ServerLevel level, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
         if (state.getBlock() instanceof BasePipeBlock pipe) {
