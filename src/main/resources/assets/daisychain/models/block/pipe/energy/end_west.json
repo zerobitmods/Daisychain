@@ -1,4 +1,1 @@
-{
-  "parent": "daisychain:shared/block/pipe/energy/end_west",
-  "render_type": "minecraft:cutout"
-}
+{"parent":"daisychain:shared/pipe/energy_end_west","textures":{"particle":"daisychain:block/energy_pipe","tube":"daisychain:block/energy_pipe_straight","shade":"daisychain:block/energy_pipe_shade","band_tube":"daisychain:block/energy_pipe_band_straight"}}
