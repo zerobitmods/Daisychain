@@ -257,8 +257,8 @@ final class ItemTransfer {
      * can be 0 or less (full) or CANT_COUNT (the destination is too big to count, so it gets nothing).
      * Remembers on the destination whether its Max stock had to skip it, for its screen's notice.
      */
-    private static int roomFor(Extractor extractor, PipeNetwork.Endpoint destination, IItemHandler target,
-                               ItemStack offer, int fill, int maxCounted) {
+    private static int roomFor(ServerLevel level, Extractor extractor, PipeNetwork.Endpoint destination,
+                               IItemHandler target, ItemStack offer, int fill, int maxCounted) {
         int stock = destination.maxStockFor(offer);
         int limit;
         if (fill > 0 && stock > 0) {
@@ -270,7 +270,13 @@ final class ItemTransfer {
         } else {
             return NO_LIMIT;
         }
-        int room = roomBelowFill(extractor, target, offer.getItem(), limit, maxCounted);
+        int room;
+        try {
+            room = roomBelowFill(extractor, target, offer.getItem(), limit, maxCounted);
+        } catch (RuntimeException e) {
+            HandlerFailures.destination(level, destination, "items", e); // threw while it was only being counted
+            return 0;
+        }
         if (stock > 0) {
             destination.setStockSkipped(RESOURCE, room == CANT_COUNT);
         }
@@ -340,7 +346,7 @@ final class ItemTransfer {
                 continue;
             }
             ItemStack toSend = offer;
-            int room = roomFor(extractor, destination, target, offer, fill, maxCounted);
+            int room = roomFor(level, extractor, destination, target, offer, fill, maxCounted);
             if (room != NO_LIMIT) {
                 if (room <= 0) {
                     continue; // already holds enough (or can't be counted)
@@ -485,7 +491,7 @@ final class ItemTransfer {
                 if (target == null) {
                     continue;
                 }
-                int room = roomFor(extractor, destination, target, offer, fill, maxCounted);
+                int room = roomFor(level, extractor, destination, target, offer, fill, maxCounted);
                 if (room != NO_LIMIT) {
                     if (room <= 0) {
                         continue; // already holds enough (or can't be counted); its share goes to the others
@@ -577,7 +583,13 @@ final class ItemTransfer {
         if (refusedBefore(extractor, target, offer)) {
             return 0; // review R6: it took none of this item a moment ago; don't walk all its slots again
         }
-        int targetSlots = target.getSlots();
+        int targetSlots;
+        try {
+            targetSlots = target.getSlots();
+        } catch (RuntimeException e) {
+            HandlerFailures.destination(level, destination, "items", e); // else it would end the side's run every time
+            return 0;
+        }
         boolean hinted = targetSlots > HINT_MIN_SLOTS;
         int start = hinted ? Math.floorMod(destination.slotHint(), targetSlots) : 0;
         if (!hinted && destination.slotMemoryId != extractor.itemTransferId) {

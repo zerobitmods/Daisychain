@@ -12,6 +12,7 @@ import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.energy.IEnergyStorage;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.templates.FluidTank;
@@ -31,6 +32,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class FluidTestHandlers {
     private static final ResourceLocation ID = new ResourceLocation(Daisychain.MOD_ID, "fluid_test_handlers");
     private static final Map<BlockPos, IFluidHandler> AT = new ConcurrentHashMap<>();
+    /** Signs can offer energy too (another mod's battery). */
+    private static final Map<BlockPos, IEnergyStorage> ENERGY_AT = new ConcurrentHashMap<>();
 
     private FluidTestHandlers() {
     }
@@ -42,6 +45,12 @@ public final class FluidTestHandlers {
 
     static void remove(BlockPos pos) {
         AT.remove(pos);
+        ENERGY_AT.remove(pos);
+    }
+
+    /** The sign at pos (absolute) offers this energy storage. */
+    static void putEnergy(BlockPos pos, IEnergyStorage storage) {
+        ENERGY_AT.put(pos.immutable(), storage);
     }
 
     @SubscribeEvent
@@ -52,6 +61,10 @@ public final class FluidTestHandlers {
         event.addCapability(ID, new ICapabilityProvider() {
             @Override
             public <T> LazyOptional<T> getCapability(Capability<T> capability, @Nullable Direction side) {
+                IEnergyStorage storage = ENERGY_AT.get(sign.getBlockPos());
+                if (capability == ForgeCapabilities.ENERGY && storage != null) {
+                    return LazyOptional.of(() -> storage).cast();
+                }
                 IFluidHandler handler = AT.get(sign.getBlockPos());
                 if (capability != ForgeCapabilities.FLUID_HANDLER || handler == null) {
                     return LazyOptional.empty();

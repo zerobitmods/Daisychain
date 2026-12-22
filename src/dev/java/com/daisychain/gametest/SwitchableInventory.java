@@ -82,6 +82,17 @@ public final class SwitchableInventory {
         }
     }
 
+    private static final java.util.Set<BlockPos> BROKEN = ConcurrentHashMap.newKeySet();
+
+    /** While on, looking up the inventory of the table at pos (absolute) throws: another mod's broken provider. */
+    static void breakLookup(BlockPos pos, boolean on) {
+        if (on) {
+            BROKEN.add(pos.immutable());
+        } else {
+            BROKEN.remove(pos);
+        }
+    }
+
     @SubscribeEvent
     public static void attach(AttachCapabilitiesEvent<BlockEntity> event) {
         if (FMLEnvironment.production || !(event.getObject() instanceof EnchantmentTableBlockEntity table)) {
@@ -92,6 +103,9 @@ public final class SwitchableInventory {
             public <T> LazyOptional<T> getCapability(Capability<T> capability, @Nullable Direction side) {
                 if (capability != ForgeCapabilities.ITEM_HANDLER) {
                     return LazyOptional.empty();
+                }
+                if (BROKEN.contains(table.getBlockPos())) {
+                    throw new IllegalStateException("test block: its capability lookup throws");
                 }
                 LazyOptional<IItemHandler> handler = OPEN.get(table.getBlockPos());
                 return handler == null ? LazyOptional.empty() : handler.cast();

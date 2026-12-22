@@ -108,14 +108,15 @@ final class EnergyTransfer {
         }
         PushSource source = extractor.pushSource;
         source.offer(amount);
-        int taken;
         try {
             splitEvenly(level, extractor, side.get3DDataValue(), source, amount, destinations, sourcePos,
                     allowSelfFeed, fill, maxCalls);
-            taken = source.taken;
-        } finally {
-            source.offer(0);
+        } catch (RuntimeException e) {
+            HandlerFailures.side(extractor, side, e);
         }
+        // Also after a throw: what the destinations already got must be paid for by the pushing block, or it is doubled.
+        int taken = source.taken;
+        source.offer(0);
         return taken;
     }
 
@@ -138,14 +139,20 @@ final class EnergyTransfer {
             if (want <= 0) {
                 continue;
             }
-            long room = roomFor(extractor, destination, target, fill);
+            long room = roomFor(level, extractor, destination, target, fill);
             if (room != NO_LIMIT) {
                 if (room <= 0) {
                     continue;
                 }
                 want = (int) Math.min(want, room);
             }
-            int accepted = Math.min(want, target.receiveEnergy(want, true));
+            int accepted;
+            try {
+                accepted = Math.min(want, target.receiveEnergy(want, true));
+            } catch (RuntimeException e) {
+                HandlerFailures.destination(level, destination, "energy", e);
+                continue; // the pushing block still hears what the others would take
+            }
             extractor.calls++;
             if (accepted > 0) {
                 total += accepted;
@@ -214,8 +221,8 @@ final class EnergyTransfer {
      * FE the destination may still receive: the lower of the pull side's Fill destination to (fill, 0 = off) and the
      * destination's own Max stock (0 = off), minus what it holds. NO_LIMIT if neither is set; 0 or less when full.
      */
-    private static long roomFor(Extractor extractor, PipeNetwork.Endpoint destination, IEnergyStorage target,
-                                int fill) {
+    private static long roomFor(ServerLevel level, Extractor extractor, PipeNetwork.Endpoint destination,
+                                IEnergyStorage target, int fill) {
         int stock = destination.maxStockForEnergy();
         int limit;
         if (fill > 0 && stock > 0) {
@@ -228,7 +235,12 @@ final class EnergyTransfer {
             return NO_LIMIT;
         }
         extractor.calls++;
-        return (long) limit - target.getEnergyStored();
+        try {
+            return (long) limit - target.getEnergyStored();
+        } catch (RuntimeException e) {
+            HandlerFailures.destination(level, destination, "energy", e); // threw while it was only being read
+            return 0;
+        }
     }
 
     /**
@@ -285,7 +297,7 @@ final class EnergyTransfer {
                     if (target == null || target == source) {
                         continue;
                     }
-                    long room = roomFor(extractor, destination, target, fill);
+                    long room = roomFor(level, extractor, destination, target, fill);
                     if (room != NO_LIMIT) {
                         if (room <= 0) {
                             continue; // already holds enough; its share goes to the others
