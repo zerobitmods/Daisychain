@@ -491,4 +491,46 @@ public final class MoveRuleTests {
             helper.succeed();
         });
     }
+
+    // ---------------------------------------------------------------- a source whose lookup throws
+
+    /**
+     * The capability lookup of the block a side pulls from throws: that side waits and tries again, and works once the
+     * lookup does. Before, the check whether there is anything to pull from asked again, unguarded, in the server tick.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void sourceWhoseLookupThrowsIsTriedAgain(GameTestHelper helper) {
+        sourceLookupThrows(helper, false);
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void sourceOfAChannelWhoseLookupThrowsIsTriedAgain(GameTestHelper helper) {
+        sourceLookupThrows(helper, true);
+    }
+
+    private static void sourceLookupThrows(GameTestHelper helper, boolean channel) {
+        table(helper, SOURCE, stacks(1, new ItemStack(Items.COBBLESTONE, 64)));
+        barrel(helper, FAR);
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
+        // Off until the signal comes, so the pipe hasn't looked its source up yet when the lookup breaks.
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_REDSTONE,
+                com.daisychain.block.RedstoneMode.ON_WITH_SIGNAL.ordinal(), PipeKind.ITEMS);
+        if (channel) {
+            data.configureChannel(WEST, 1, false, false, false);
+        }
+        BlockPos source = helper.absolutePos(SOURCE);
+        helper.runAfterDelay(5, () -> {
+            SwitchableInventory.breakLookup(source, true);
+            helper.setBlock(FIRST.above(), Blocks.REDSTONE_BLOCK.defaultBlockState());
+        });
+        helper.runAfterDelay(25, () -> {
+            helper.assertTrue(cobble(helper, FAR) == 0, "Setup: the lookup didn't throw");
+            SwitchableInventory.breakLookup(source, false);
+        });
+        helper.runAfterDelay(60, () -> {
+            SwitchableInventory.set(source, false);
+            helper.assertTrue(cobble(helper, FAR) == 64, "The far barrel has " + cobble(helper, FAR));
+            helper.succeed();
+        });
+    }
 }
