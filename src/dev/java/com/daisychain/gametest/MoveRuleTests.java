@@ -456,6 +456,29 @@ public final class MoveRuleTests {
         });
     }
 
+    /** 54 slots a filter lets through and a full destination: each slot is looked at once per try, not twice. */
+    @GameTest(template = EMPTY, timeoutTicks = 60)
+    public static void filteredSlotsAreLookedAtOnce(GameTestHelper helper) {
+        TestInventories.Counting source = new TestInventories.Counting(54);
+        for (int i = 0; i < 54; i++) {
+            source.setStackInSlot(i, new ItemStack(Items.DIRT, 64));
+        }
+        table(helper, SOURCE, source);
+        Container full = barrel(helper, FAR);
+        for (int i = 0; i < full.getContainerSize(); i++) {
+            full.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+        }
+        pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5)
+                .setFilterEntry(WEST, 0, new ItemStack(Items.DIRT), false, PipeKind.ITEMS);
+        int[] most = mostCallsInATick(helper, source);
+        helper.runAfterDelay(40, () -> {
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            // One look per slot, plus the check that the source really gives (a look and a take that is undone).
+            helper.assertTrue(most[0] == 54 + 2, "One try asked the 54 slots " + most[0] + " times");
+            helper.succeed();
+        });
+    }
+
     // ---------------------------------------------------------------- counting for Keep
 
     /** One stack each of this many different items. */

@@ -11,7 +11,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.item.ItemResource;
-import net.neoforged.neoforge.transfer.item.ItemUtil;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
@@ -134,15 +133,6 @@ final class ItemTransfer {
 
         while (scanned < slotLimit && tierLeft > 0 && (sideLeft > 0 || overrides) && extractor.calls < maxCalls) {
             slot = scanned >= slots - start ? scanned - (slots - start) : start + scanned;
-            if (filter != null) {
-                // Look first (one cheap call), so slots the filter rejects never get a simulated extract.
-                ItemStack present = ItemUtil.getStack(source, slot);
-                extractor.calls++;
-                if (present.isEmpty() || !filter.test(present, deny)) {
-                    scanned++;
-                    continue;
-                }
-            }
             ItemStack offer = offerFrom(source, slot, overrides ? tierLeft : Math.min(tierLeft, sideLeft));
             extractor.calls++;
             if (offer.isEmpty() || (filter != null && !filter.test(offer, deny))) {
