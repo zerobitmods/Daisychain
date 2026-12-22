@@ -5,7 +5,6 @@ import com.daisychain.item.FacadeItem;
 import com.daisychain.registry.ModItems;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.color.block.BlockColors;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.Sheets;
@@ -211,13 +210,12 @@ public final class FacadeItemModel extends BakedModelWrapper<BakedModel> {
     /** Tinted covers (grass, leaves) get their block's default tint in the icon. */
     @SubscribeEvent
     public static void registerItemColors(RegisterColorHandlersEvent.Item event) {
-        BlockColors blockColors = event.getBlockColors();
         event.register((stack, tintIndex) -> {
             BlockState cover = tintIndex < 0 ? null : FacadeItem.coverOf(stack);
             if (cover == null) {
                 return -1;
             }
-            int color = blockColors.getColor(cover, null, null, tintIndex);
+            int color = PipeColors.coverColor(cover, null, null, tintIndex);
             return color == -1 ? -1 : 0xFF000000 | color;
         }, ModItems.FACADE.get());
     }

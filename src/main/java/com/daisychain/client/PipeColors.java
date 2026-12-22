@@ -143,6 +143,26 @@ public final class PipeColors {
         }, ModItems.energyPipes());
     }
 
+    /** A cover whose colour handler failed was logged already. Chunk building threads set it too. */
+    private static volatile boolean warnedAboutCover;
+
+    /**
+     * A cover block's own colour for a tint index, -1 = untinted. A modded handler may read its block's properties from the
+     * world, but a pipe stands there, or get no world at all (item icons): then the cover is drawn untinted. Without the
+     * catch the game crashes each time it draws that chunk.
+     */
+    static int coverColor(BlockState cover, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, int tintIndex) {
+        try {
+            return Minecraft.getInstance().getBlockColors().getColor(cover, level, pos, tintIndex);
+        } catch (RuntimeException e) {
+            if (!warnedAboutCover) {
+                warnedAboutCover = true;
+                Daisychain.LOGGER.warn("Daisychain: the colours of facade cover {} failed; it is drawn untinted", cover, e);
+            }
+            return -1;
+        }
+    }
+
     private static int ringColor(BlockState state, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, int tintIndex) {
         if (tintIndex >= PipeBakedModel.COVER_TINT_OFFSET) {
             // Step F54: a covered pipe draws its cover's quads, so their tints are the cover's (grass, leaves, water...).
@@ -150,8 +170,7 @@ public final class PipeColors {
             // is drawn too, lower tint indexes are the pipe's own and get the pipe colors below.
             PipeDataBlockEntity covered = level == null || pos == null ? null : BasePipeBlock.getData(level, pos, state);
             BlockState cover = covered == null ? null : covered.cover();
-            return cover == null ? -1 : Minecraft.getInstance().getBlockColors()
-                    .getColor(cover, level, pos, tintIndex - PipeBakedModel.COVER_TINT_OFFSET);
+            return cover == null ? -1 : coverColor(cover, level, pos, tintIndex - PipeBakedModel.COVER_TINT_OFFSET);
         }
         if (BasePipeBlock.kindOf(state).isRedstone()) {
             // Step 161: body, line and rings (0-11, the line colour like the other pipes).

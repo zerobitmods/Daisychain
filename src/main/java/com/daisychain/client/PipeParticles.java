@@ -3,7 +3,6 @@ package com.daisychain.client;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.item.FacadeItem;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
@@ -40,7 +39,7 @@ public final class PipeParticles implements IClientBlockExtensions {
         PipeDataBlockEntity data = BasePipeBlock.getData(level, pos, state);
         BlockState cover = data == null ? null : data.cover();
         if (cover != null && !FacadeItem.isTransparent(cover)) {
-            int c = Minecraft.getInstance().getBlockColors().getColor(cover, level, pos, 0);
+            int c = PipeColors.coverColor(cover, level, pos, 0);
             return c == -1 ? 0xFFFFFF : c;
         }
         return PipeColors.color(state, level, pos, PipeColors.BODY_TINT);
