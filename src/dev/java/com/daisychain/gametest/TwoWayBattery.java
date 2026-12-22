@@ -15,7 +15,7 @@ import net.neoforged.neoforge.energy.IEnergyStorage;
  * energy but refuses it (as Mekanism's generators do on their output face). Step 181: a brewing stand (flux point, in the
  * dev tag) and a campfire (unlinked flux plug) answer neither.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class TwoWayBattery {
     private TwoWayBattery() {
     }

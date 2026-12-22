@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * position (none elsewhere), so a test can build awkward tanks: one that only gives, one that takes half of what it
  * promised.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class FluidTestHandlers {
     private static final Map<BlockPos, IFluidHandler> AT = new ConcurrentHashMap<>();
 

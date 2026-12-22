@@ -31,7 +31,7 @@ import java.util.WeakHashMap;
  * Only the tables that /daisychain stress bigitems builds are crates (make); every other enchanting table stays plain.
  * Before step 116 every table was a crate, which broke the step 111 game tests that need a table without an inventory.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class StressTestItems {
     /** True in the development game (./gradlew runClient), where the test crates exist. */
     public static final boolean AVAILABLE = !FMLEnvironment.production;
@@ -69,7 +69,6 @@ public final class StressTestItems {
         }
     }
 
-    // Capability registration is a mod-bus event; FML 1.21.1 sends it to the mod bus automatically.
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
         if (!AVAILABLE) {

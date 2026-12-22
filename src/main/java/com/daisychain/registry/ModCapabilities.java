@@ -27,12 +27,12 @@ import javax.annotation.Nullable;
  * flicker while something sits on it (a rod drops off as soon as its base stops offering energy). No side (null)
  * gets nothing, so overlays that ask without a side don't show pipes as energy blocks.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+// bus = MOD is needed: NeoForge 21.1.49, the oldest we support, does not sort events by bus itself and refuses to load the mod.
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class ModCapabilities {
     private ModCapabilities() {
     }
 
-    // Capability registration is a mod-bus event; FML 1.21.1 sends it to the mod bus automatically.
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
         Block[] energyPipes = ModBlocks.energyPipes();

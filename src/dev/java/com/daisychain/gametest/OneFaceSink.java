@@ -19,7 +19,7 @@ import java.util.WeakHashMap;
  * other dev hook uses it; daylight detectors are the stress tests' energy sources.) Takes at most MAX_RECEIVE per call,
  * never fills up, and counts what it received.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class OneFaceSink implements IEnergyStorage {
     static final Direction FACE = Direction.DOWN;
     static final int MAX_RECEIVE = 1_000;

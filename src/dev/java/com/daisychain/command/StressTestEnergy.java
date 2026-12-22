@@ -20,7 +20,7 @@ import java.util.WeakHashMap;
  * endless source (gives any amount, takes none) and a lectern an endless sink (takes any amount, holds none; step 100: it counts what arrives). That
  * makes every energy pipe move energy on every tick, the busiest case.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class StressTestEnergy {
     /** True in the development game (./gradlew runClient), where the test blocks exist. */
     public static final boolean AVAILABLE = !FMLEnvironment.production;
@@ -137,7 +137,6 @@ public final class StressTestEnergy {
     private StressTestEnergy() {
     }
 
-    // Capability registration is a mod-bus event; FML 1.21.1 sends it to the mod bus automatically.
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
         if (!AVAILABLE) {

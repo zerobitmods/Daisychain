@@ -28,7 +28,7 @@ import java.util.WeakHashMap;
  * The tanks live in memory only: after the world is reloaded the jigsaw blocks are plain again, so build the test
  * again. Only the jigsaw blocks the stress command builds are tanks (make).
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class StressTestTanks {
     /** True in the development game (./gradlew runClient), where the test tanks exist. */
     public static final boolean AVAILABLE = !FMLEnvironment.production;
@@ -73,7 +73,6 @@ public final class StressTestTanks {
         }
     }
 
-    // Capability registration is a mod-bus event; FML 1.21.1 sends it to the mod bus automatically.
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
         if (!AVAILABLE) {

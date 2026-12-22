@@ -14,7 +14,7 @@ import org.lwjgl.glfw.GLFW;
  * Step 48f/48h: "Undo last paste" (default Z) and "Redo last undo" (default R) keys, changeable in Controls under
  * Daisychain. They only do something while the player holds the Settings Copier (see PasteHighlights.onClientTick).
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class CopierKeys {
 
     public static final KeyMapping UNDO_PASTE = new KeyMapping("key.daisychain.undo_paste", KeyConflictContext.IN_GAME,

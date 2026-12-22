@@ -14,8 +14,7 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
  * Step 43: item model properties. "daisychain:loaded" is 1 while a Settings Copier holds settings, which switches its item
  * model to the animated "loaded" texture (models/item/settings_copier.json overrides). Client only.
  */
-// FMLClientSetupEvent is a mod-bus event; FML 1.21.1 sends it to the mod bus automatically.
-@EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class ItemModelProperties {
     private ItemModelProperties() {
     }

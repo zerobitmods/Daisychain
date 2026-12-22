@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * the real insert, like a buggy block from another mod: on conduits (items), beacons (fluids) and banners (energy), only
  * at positions a test switches on. Counts how often they threw, so a test can tell it really got that far.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class ThrowingHandlers {
     private static final Set<BlockPos> ON = ConcurrentHashMap.newKeySet();
     static final AtomicInteger ITEMS_THROWN = new AtomicInteger();

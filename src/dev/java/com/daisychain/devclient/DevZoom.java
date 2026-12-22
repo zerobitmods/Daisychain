@@ -27,9 +27,12 @@ public final class DevZoom {
     private DevZoom() {
     }
 
-    @SubscribeEvent
-    public static void registerKeys(RegisterKeyMappingsEvent event) {
-        event.register(ZOOM);
+    @EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+    public static final class Keys {
+        @SubscribeEvent
+        public static void registerKeys(RegisterKeyMappingsEvent event) {
+            event.register(ZOOM);
+        }
     }
 
     @SubscribeEvent

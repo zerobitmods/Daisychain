@@ -26,8 +26,7 @@ import java.util.Map;
  * only point at node, which stays in place if a part is missing, so a broken resource pack shows plain cores instead of
  * crashing. Client only.
  */
-// Model events are mod-bus events; FML 1.21.1 sends them to the mod bus automatically.
-@EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class PipeModels {
     private static final String[] TYPES = {"item", "fluid", "energy", "universal"};
     /** Indexed like PipeBakedModel.LINK / INSERT / PULL / END / ... / CAP. */

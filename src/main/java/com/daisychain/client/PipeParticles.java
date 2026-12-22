@@ -31,7 +31,7 @@ import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsE
  * included; a covered pipe breaks into its cover's bits in the cover's own color. Same spread and counts as Minecraft's.
  * Client only; runs when a pipe breaks or is being mined, never per frame.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class PipeParticles implements IClientBlockExtensions {
     private static final PipeParticles INSTANCE = new PipeParticles();
     /** Minecraft draws block particles at 60% brightness. */

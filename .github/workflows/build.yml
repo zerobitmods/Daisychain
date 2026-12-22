@@ -24,7 +24,7 @@ jobs:
       - name: Build with Gradle
         run: ./gradlew build
 
-      # Step 97: the automatic game tests (src/main/java/com/daisychain/gametest). A headless server runs every test and
+      # Step 97: the automatic game tests (src/dev/java/com/daisychain/gametest). A headless server runs every test and
       # exits; the build fails if any test fails.
       - name: Game tests
         # The server can end "successfully" without running anything (e.g. a mod failed to load), so also require the
@@ -33,6 +33,14 @@ jobs:
           set -o pipefail
           ./gradlew runGameTestServer 2>&1 | tee gametest.log
           grep -q "required tests passed" gametest.log
+
+      # The same tests on the oldest NeoForge we say we support. Compiling against it is not enough: 1.8.0 compiled but
+      # could not load there. Left out: optional mods whose dev versions need a newer NeoForge.
+      - name: Game tests on the oldest supported NeoForge
+        run: |
+          set -o pipefail
+          ./gradlew runGameTestServer -Pneo_version=21.1.49 -Pminimal_mods -Pwithout_mekanism -Pwithout_jade -Pwithout_guideme 2>&1 | tee gametest-oldest.log
+          grep -q "required tests passed" gametest-oldest.log
 
       - name: Upload mod jar
         uses: actions/upload-artifact@v4

@@ -17,7 +17,7 @@ import java.util.WeakHashMap;
  * CAPACITY FE, takes at most MAX_RECEIVE per call, and burns DRAIN FE per tick while it has any. Draining is worked out
  * from the game time whenever it is asked, so it needs no ticking. Counts what it received and the FE it went short.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class DrainingSink implements IEnergyStorage {
     static final int CAPACITY = 4_000;
     static final int MAX_RECEIVE = 4_000;

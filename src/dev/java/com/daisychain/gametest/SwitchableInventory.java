@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * can switch on and off without any block update, the way a Mekanism machine's Side Config does. Off by default, so
  * enchanting tables behave as in vanilla unless a test switches one on.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class SwitchableInventory {
     private static final Map<BlockPos, IItemHandler> OPEN = new ConcurrentHashMap<>();
 
@@ -40,7 +40,6 @@ public final class SwitchableInventory {
         OPEN.put(pos.immutable(), handler);
     }
 
-    // Capability registration is a mod-bus event; FML 1.21.1 sends it to the mod bus automatically.
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
         if (FMLEnvironment.production) {

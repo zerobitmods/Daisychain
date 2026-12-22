@@ -230,9 +230,8 @@ public final class FacadeMassPreview {
         }
     }
 
-    /** The count line, just under the crosshair. */
-    @SubscribeEvent
-    public static void registerLayers(RegisterGuiLayersEvent event) {
+    /** The count line, just under the crosshair. A mod-bus event, so DaisychainClient registers it. */
+    static void registerLayers(RegisterGuiLayersEvent event) {
         event.registerAbove(VanillaGuiLayers.CROSSHAIR, LAYER, FacadeMassPreview::renderLine);
     }
 

@@ -26,8 +26,7 @@ import javax.annotation.Nullable;
  * Colors are worked out when the chunk is rebuilt, never per frame, so this costs nothing while you look around.
  * Client only (registered only on the client).
  */
-// Registration events are mod-bus events; FML 1.21.1 sends them to the mod bus automatically.
-@EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class PipeColors {
     /** Upgrade colours (none, iron, gold, diamond, netherite, nether star), RGB: the Pipe sides screen's marks. */
     private static final int[] TIER_COLORS = {

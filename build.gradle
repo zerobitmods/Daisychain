@@ -196,7 +196,10 @@ dependencies {
     // dependency of the released mod.
     compileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
     compileOnly "mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}"
-    localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
+    // -Pminimal_mods leaves JEI, spark and Pipez out: their dev versions need a newer NeoForge than our oldest (21.1.49).
+    if (!project.hasProperty('minimal_mods')) {
+        localRuntime "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
+    }
 
     // Jade (optional): pipe side info when you look at a pipe. Compile against it; in the dev game for testing.
     compileOnly "maven.modrinth:jade:${jade_version}"
@@ -223,9 +226,13 @@ dependencies {
         localRuntime "maven.modrinth:guideme:${guideme_version}"
     }
     // spark profiler, only in the dev game, to measure the stress tests (step 35). Never a dependency of Daisychain.
-    localRuntime "maven.modrinth:spark:${spark_version}"
+    if (!project.hasProperty('minimal_mods')) {
+        localRuntime "maven.modrinth:spark:${spark_version}"
+    }
     // Pipez, only in the dev game so the two mods can be compared side by side (step 56). Never shipped or required.
-    localRuntime "maven.modrinth:pipez:${pipez_version}"
+    if (!project.hasProperty('minimal_mods')) {
+        localRuntime "maven.modrinth:pipez:${pipez_version}"
+    }
     // FTB Ultimine (step 98, optional): compile against it; in the dev game with FTB Library and Architectury API so the
     // add-on can be tried. Never required: Daisychain only touches Ultimine when it's installed (Daisychain.java).
     compileOnly("dev.ftb.mods:ftb-ultimine-neoforge:${ultimine_version}") { transitive = false }

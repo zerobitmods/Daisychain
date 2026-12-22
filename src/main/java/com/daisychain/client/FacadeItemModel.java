@@ -47,7 +47,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * One combined model is made per cover block the first time it's drawn and kept until the next resource reload, so
  * drawing a facade allocates nothing. Client only.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class FacadeItemModel extends BakedModelWrapper<BakedModel> {
     private static final ModelResourceLocation PIPE_ENDS = ModelResourceLocation.standalone(
             ResourceLocation.fromNamespaceAndPath(Daisychain.MOD_ID, "item/facade_pipe_ends"));

@@ -10,7 +10,7 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
  * Step 172 (game tests only): with Mekanism loaded, barrels get a chemical handler that throws on a real insert
  * (MekanismTestKit). This class names no Mekanism type, so it loads fine without Mekanism.
  */
-@EventBusSubscriber(modid = Daisychain.MOD_ID)
+@EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class GasTestCapabilities {
     private GasTestCapabilities() {
     }
