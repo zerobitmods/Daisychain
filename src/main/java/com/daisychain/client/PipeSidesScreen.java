@@ -118,6 +118,8 @@ public final class PipeSidesScreen extends Screen {
     private final int[] allowed = new int[6];
     private final boolean[] neighborIsPipe = new boolean[6];
     private final boolean[] hasSettings = new boolean[6];
+    /** Numbered channels toward a block: their directions are set in the side's own screen, not with the mode keys. */
+    private final boolean[] hasChannels = new boolean[6];
     /** Step 67: upgrade level per slot (0 = none); on a side that isn't pulling it's parked. */
     private final int[] upgradeTier = new int[6];
     private final ItemStack[] icons = {ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
@@ -350,6 +352,7 @@ public final class PipeSidesScreen extends Screen {
                 shown[i] = SHOW_NONE;
             }
             allowed[i] = pipe.allowedModes(minecraft.level, pos, side);
+            hasChannels[i] = data != null && data.channels(side) != null && !neighborIsPipe[i];
             upgradeTier[i] = data == null ? 0 : data.upgradeLevel(side);
             hasSettings[i] = BasePipeBlock.isPullSide(minecraft.level, pos, state, side)
                     || BasePipeBlock.isInsertSide(minecraft.level, pos, state, side);
@@ -365,7 +368,8 @@ public final class PipeSidesScreen extends Screen {
             modeKeys[k].active = keyAllowed(k);
             MutableComponent tip = Component.translatable("screen.daisychain.sides.mode_help." + KEY_NAMES[k]);
             if (!modeKeys[k].active) {
-                tip.append("\n").append(Component.translatable("screen.daisychain.sides.mode_unavailable")
+                tip.append("\n").append(Component.translatable(hasChannels[selected]
+                        ? "screen.daisychain.sides.mode_channels" : "screen.daisychain.sides.mode_unavailable")
                         .withStyle(ChatFormatting.DARK_GRAY));
             }
             modeKeys[k].setTooltip(Tooltip.create(tip));

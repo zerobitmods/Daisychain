@@ -1630,10 +1630,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
 
     /**
-     * Anything set that only the Advanced view shows: filter entries 10-54, an entry with its own amounts, or a drawer
-     * value off its default.
+     * Anything set that only the Advanced view shows: numbered channels, filter entries 10-54, an entry with its own
+     * amounts, or a drawer value off its default.
      */
     private boolean advancedSettingsInUse(PipeDataBlockEntity data, int resource) {
+        PipeDataBlockEntity pipe = root();
+        if (pipe != null && pipe.channels(side) != null) {
+            return true; // the other channels keep working, and Simple view doesn't mention them
+        }
         if (menu.hasFilter()) {
             for (int entry = 0; entry < ItemFilter.SIZE; entry++) {
                 ItemStack stack = menu.slots.get(1 + entry).getItem();
