@@ -260,4 +260,87 @@ public final class MoveRuleTests {
             throw new IllegalStateException("test battery: throws when read");
         }
     }
+
+    // ---------------------------------------------------------------- giving items back
+
+    /** Gives its items, but throws when any are put (back) into it, like some machine outputs. */
+    private static final class ThrowsBack extends ItemStackHandler {
+        ThrowsBack() {
+            super(1);
+            setStackInSlot(0, new ItemStack(Items.COBBLESTONE, 64));
+        }
+
+        @Override
+        public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+            throw new IllegalStateException("test source: throws when given items");
+        }
+    }
+
+    /**
+     * The destination throws on the real insert, then the source throws when it should take the items back: they drop at
+     * the pipe. Before, the second exception deleted them.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void itemsSurviveASourceThatThrowsOnPutBack(GameTestHelper helper) {
+        ThrowsBack source = new ThrowsBack();
+        table(helper, SOURCE, source);
+        table(helper, FAR, new ItemStackHandler(1) {
+            @Override
+            public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+                if (simulate) {
+                    return ItemStack.EMPTY;
+                }
+                throw new IllegalStateException("test destination: throws on a real insert");
+            }
+        });
+        pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
+        helper.runAfterDelay(60, () -> {
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            SwitchableInventory.set(helper.absolutePos(FAR), false);
+            int left = source.getStackInSlot(0).getCount();
+            helper.assertTrue(left < 64, "Setup: nothing was ever taken out");
+            int dropped = pickUp(helper);
+            helper.assertTrue(left + dropped == 64, "Items: " + left + " in the source, " + dropped
+                    + " on the ground (should be 64 together)");
+            helper.succeed();
+        });
+    }
+
+    /**
+     * A destination that takes less than it promised, then throws in the middle of taking the rest: what its first slots
+     * took is not given back to the source as well. Before, those items were doubled.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void partlyTakenItemsAreNotDoubled(GameTestHelper helper) {
+        ItemStackHandler source = stacks(1, new ItemStack(Items.COBBLESTONE, 64));
+        ItemStackHandler taker = new ItemStackHandler(3) {
+            @Override
+            public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+                if (simulate) {
+                    return ItemStack.EMPTY;
+                }
+                if (slot == 2) {
+                    throw new IllegalStateException("test destination: its third slot throws");
+                }
+                return super.insertItem(slot, stack, false);
+            }
+
+            @Override
+            public int getSlotLimit(int slot) {
+                return 5;
+            }
+        };
+        table(helper, SOURCE, source);
+        table(helper, FAR, taker);
+        pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
+        helper.runAfterDelay(60, () -> {
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            SwitchableInventory.set(helper.absolutePos(FAR), false);
+            helper.assertTrue(total(taker) == 10, "Setup: the destination holds " + total(taker));
+            int dropped = pickUp(helper);
+            helper.assertTrue(total(source) + total(taker) + dropped == 64, "Items: " + total(source)
+                    + " in the source, " + total(taker) + " in the destination, " + dropped + " on the ground");
+            helper.succeed();
+        });
+    }
 }
