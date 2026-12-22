@@ -272,7 +272,7 @@ final class Extractor {
      */
     byte[] routeTier = new byte[0];
     int bestRouteTier;
-    final int[] tierCap = new int[6];
+    int[] tierCap; // a row of EnergyTransfer's shared table: read only
     // Only routes slower than the input need separate accounting. Indexed by input side and
     // stable endpoint index, so changing priority does not buy another allowance.
     private int[][] routeSent;
@@ -536,7 +536,7 @@ final class Extractor {
 
     /**
      * Energy pipes: the most FE this transfer may still send to this destination, from the tier of the route to it
-     * (tierCap, filled at the start of the transfer) minus what it already got. Integer.MAX_VALUE where routes don't
+     * (tierCap, set at the start of the transfer) minus what it already got. Integer.MAX_VALUE where routes don't
      * apply (universal pipes).
      */
     int routeCap(int side, PipeNetwork.Endpoint destination) {
