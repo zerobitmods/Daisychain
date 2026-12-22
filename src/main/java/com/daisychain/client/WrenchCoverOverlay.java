@@ -27,6 +27,7 @@ import net.minecraft.client.renderer.block.BlockModelLighter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
@@ -47,6 +48,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -118,6 +120,8 @@ public final class WrenchCoverOverlay {
      * pixel cracks showed the sky through the floor. Overlapping by 1/256 block (1/16 of a texture pixel) closes them.
      */
     private static final float FACE_OVERLAP = 1.0F / 256.0F;
+    /** How far a cover's faces may reach out of its block and still be drawn at the edge of the screen (bushy leaves). */
+    private static final double CULL_MARGIN = 0.5;
     private static RenderType neighborFaces;
     private static RenderType faded;
     private static RenderType depth;
@@ -167,14 +171,17 @@ public final class WrenchCoverOverlay {
         }
     }
 
-    private static RenderType type(RenderPipeline pipeline, String name) {
-        return RenderType.create(Daisychain.MOD_ID + "_" + name, RenderSetup.builder(pipeline)
+    /** sorted: far faces first. Only blended faces need that; the other two write depth, which sorts them itself. */
+    private static RenderType type(RenderPipeline pipeline, String name, boolean sorted) {
+        RenderSetup.RenderSetupBuilder setup = RenderSetup.builder(pipeline)
                 .useLightmap()
                 .withTexture("Sampler0", TextureAtlas.LOCATION_BLOCKS, () -> RenderSystem.getSamplerCache()
                         .getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR,
-                                FilterMode.NEAREST, true))
-                .sortOnUpload()
-                .createRenderSetup());
+                                FilterMode.NEAREST, true));
+        if (sorted) {
+            setup.sortOnUpload();
+        }
+        return RenderType.create(Daisychain.MOD_ID + "_" + name, setup.createRenderSetup());
     }
 
     /** Wrench came out: build on the next tick. */
@@ -491,31 +498,30 @@ public final class WrenchCoverOverlay {
             return;
         }
         if (neighborFaces == null) {
-            neighborFaces = type(NEIGHBOR_PIPELINE, "cover_neighbor_face");
+            neighborFaces = type(NEIGHBOR_PIPELINE, "cover_neighbor_face", false);
         }
         MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-        draw(event.getPoseStack(), event.getLevelRenderState().cameraRenderState.pos,
-                buffers.getBuffer(neighborFaces), 1);
+        draw(event.getPoseStack(), event.getLevelRenderState().cameraRenderState, buffers.getBuffer(neighborFaces), 1);
         buffers.endBatch(neighborFaces);
     }
 
     @SubscribeEvent
     static void onRenderLevelStage(RenderLevelStageEvent.AfterTranslucentBlocks event) {
-        Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
+        CameraRenderState camera = event.getLevelRenderState().cameraRenderState;
         PoseStack pose = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         boolean overlay = !QUADS.isEmpty() && WrenchSeeThrough.isActive();
         if (overlay) {
             if (faded == null) {
-                faded = type(FADED_PIPELINE, "faded_cover");
-                depth = type(DEPTH_PIPELINE, "faded_cover_depth");
+                faded = type(FADED_PIPELINE, "faded_cover", true);
+                depth = type(DEPTH_PIPELINE, "faded_cover_depth", false);
             }
             draw(pose, camera, buffers.getBuffer(faded), 0);
             buffers.endBatch(faded);
         }
         // Step P25: the sneak-wrench ghost arm goes over the faded covers and redrawn faces, before the depth pass
         // (which would hide it inside a covered block).
-        WrenchGhostRenderer.draw(pose, camera, buffers);
+        WrenchGhostRenderer.draw(pose, camera.pos, buffers);
         if (overlay) {
             draw(pose, camera, buffers.getBuffer(depth), 0);
             buffers.endBatch(depth);
@@ -523,13 +529,25 @@ public final class WrenchCoverOverlay {
     }
 
     /** Draws the covers (kind 0) or the redrawn neighbor faces (kind 1). */
-    private static void draw(PoseStack pose, Vec3 camera, VertexConsumer out, int kind) {
+    private static void draw(PoseStack pose, CameraRenderState view, VertexConsumer out, int kind) {
+        Vec3 camera = view.pos;
         INSTANCE.setOverlayCoords(OverlayTexture.NO_OVERLAY);
+        boolean first = true;
+        boolean visible = false;
+        long checked = 0L;
         for (int i = 0; i < QUADS.size(); i++) {
             if (neighborFace[i] != kind) {
                 continue;
             }
             long at = positions[i];
+            if (first || at != checked) { // a block's quads follow each other, so it is checked once
+                first = false;
+                checked = at;
+                visible = view.cullFrustum.isVisible(new AABB(BlockPos.of(at)).inflate(CULL_MARGIN));
+            }
+            if (!visible) {
+                continue;
+            }
             pose.pushPose();
             pose.translate((float) (BlockPos.getX(at) - camera.x), (float) (BlockPos.getY(at) - camera.y),
                     (float) (BlockPos.getZ(at) - camera.z));

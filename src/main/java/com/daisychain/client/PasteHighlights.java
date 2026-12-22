@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Util;
@@ -239,6 +240,7 @@ public final class PasteHighlights {
         }
         PoseStack poseStack = event.getPoseStack();
         Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
+        Frustum frustum = event.getLevelRenderState().cameraRenderState.cullFrustum;
         float width = minecraft.gameRenderer.getGameRenderState().windowRenderState.appropriateLineWidth;
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         // The gold preview fades out over its last moments, so the end of the confirm window is visible.
@@ -250,24 +252,24 @@ public final class PasteHighlights {
         // Faint copy drawn through walls.
         VertexConsumer through = buffers.getBuffer(ThroughWallLines.TYPE);
         if (copier) {
-            draw(poseStack, through, camera, result, 0.35F, preview, source, width);
-            draw(poseStack, through, camera, source, 0.35F, preview, null, width);
-            draw(poseStack, through, camera, preview, 0.35F * previewAlpha, null, null, width);
+            draw(poseStack, through, camera, frustum, result, 0.35F, preview, source, width);
+            draw(poseStack, through, camera, frustum, source, 0.35F, preview, null, width);
+            draw(poseStack, through, camera, frustum, preview, 0.35F * previewAlpha, null, null, width);
         }
         if (showLag) {
             // Brighter through walls than the copier's outlines: the point is to find them behind walls.
-            draw(poseStack, through, camera, lag, 0.8F * lagAlpha, null, null, width);
+            draw(poseStack, through, camera, frustum, lag, 0.8F * lagAlpha, null, null, width);
         }
         buffers.endBatch(ThroughWallLines.TYPE);
 
         VertexConsumer lines = buffers.getBuffer(RenderTypes.lines());
         if (copier) {
-            draw(poseStack, lines, camera, result, 1.0F, preview, source, width);
-            draw(poseStack, lines, camera, source, 1.0F, preview, null, width);
-            draw(poseStack, lines, camera, preview, previewAlpha, null, null, width);
+            draw(poseStack, lines, camera, frustum, result, 1.0F, preview, source, width);
+            draw(poseStack, lines, camera, frustum, source, 1.0F, preview, null, width);
+            draw(poseStack, lines, camera, frustum, preview, previewAlpha, null, null, width);
         }
         if (showLag) {
-            draw(poseStack, lines, camera, lag, lagAlpha, null, null, width);
+            draw(poseStack, lines, camera, frustum, lag, lagAlpha, null, null, width);
         }
         buffers.endBatch(RenderTypes.lines());
     }
@@ -285,8 +287,8 @@ public final class PasteHighlights {
         return false;
     }
 
-    private static void draw(PoseStack poseStack, VertexConsumer lines, Vec3 camera, Group group, float alpha,
-                             Group skipA, Group skipB, float width) {
+    private static void draw(PoseStack poseStack, VertexConsumer lines, Vec3 camera, Frustum frustum, Group group,
+                             float alpha, Group skipA, Group skipB, float width) {
         if (group.count == 0 || alpha <= 0) {
             return;
         }
@@ -296,12 +298,19 @@ public final class PasteHighlights {
         Group skipPreview = skipA != null && skipA.count <= 64 ? skipA : null;
         for (int i = 0; i < group.count; i++) {
             long packed = group.positions[i];
+            int bx = BlockPos.getX(packed);
+            int by = BlockPos.getY(packed);
+            int bz = BlockPos.getZ(packed);
+            // The boxes reach at most 0.03 past the block (ARM_BOXES, FACE_BOXES).
+            if (!frustum.isVisible(new AABB(bx - 0.1, by - 0.1, bz - 0.1, bx + 1.1, by + 1.1, bz + 1.1))) {
+                continue; // out of view: a big paste outlines thousands of sides
+            }
             if (has(skipPreview, packed, group.sides[i]) || has(skipB, packed, group.sides[i])) {
                 continue;
             }
-            float x = (float) (BlockPos.getX(packed) - camera.x);
-            float y = (float) (BlockPos.getY(packed) - camera.y);
-            float z = (float) (BlockPos.getZ(packed) - camera.z);
+            float x = (float) (bx - camera.x);
+            float y = (float) (by - camera.y);
+            float z = (float) (bz - camera.z);
             box(pose, lines, ARM_BOXES[group.sides[i]], x, y, z, color, width);
             box(pose, lines, FACE_BOXES[group.sides[i]], x, y, z, color, width);
         }
