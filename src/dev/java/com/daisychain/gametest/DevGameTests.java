@@ -59,6 +59,7 @@ public final class DevGameTests {
             GroupTests.class,
             HandlerFailureTests.class,
             LeakTests.class,
+            LiveSettingsTests.class,
             MissingEntryTests.class,
             MultiblockSourceTests.class,
             NeverConnectTests.class,
