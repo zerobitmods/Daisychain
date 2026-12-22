@@ -86,14 +86,6 @@ public enum PipeKind {
         return this == ITEM || this == FLUID || this == GAS;
     }
 
-    /**
-     * Every pipe has the amounts (Batch / Keep in source / Fill destination to / Max stock). Items count items, fluids
-     * count mB (step 29), energy counts FE (step 30). Per filter entry only where there is a filter.
-     */
-    public boolean hasAmounts() {
-        return true;
-    }
-
     /** Highest Batch value (0 = Max, following the upgrade). */
     public int maxBatch() {
         return switch (this) {

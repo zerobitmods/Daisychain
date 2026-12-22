@@ -7,7 +7,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraftforge.fml.event.config.ModConfigEvent;
 import net.minecraft.client.renderer.block.BlockModelShaper;
 import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
