@@ -10,6 +10,7 @@ import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 import javax.annotation.Nullable;
@@ -37,6 +38,8 @@ final class FluidTransfer {
     private static final long NO_LIMIT = Long.MAX_VALUE;
     /** roomFor result: the destination has more tanks than may be counted, so it is skipped. */
     private static final long CANT_COUNT = Long.MIN_VALUE;
+    /** The least a cauldron gives or takes, in mB. */
+    private static final int BUCKET = 1000;
 
     private FluidTransfer() {
     }
@@ -329,6 +332,7 @@ final class FluidTransfer {
             }
             int remembered = extractor.turn(RESOURCE, sideIndex, groupStart);
             int position = remembered >= groupStart && remembered < groupEnd ? remembered : groupStart;
+            int groupMoved = 0;
             while (eligible > 0 && remaining > 0 && extractor.calls < maxCalls) {
                 int base = remaining / eligible;
                 int extra = remaining % eligible;
@@ -373,9 +377,44 @@ final class FluidTransfer {
                 }
                 position = nextPosition;
                 moved += movedThisPass;
+                groupMoved += movedThisPass;
                 remaining -= movedThisPass;
                 if (sourceEmpty || movedThisPass == 0) {
                     break; // nothing more to give, or nobody here takes more
+                }
+            }
+            if (groupMoved == 0 && eligible > 1 && remaining / eligible < BUCKET) {
+                // Nobody took a share of less than a bucket, or the source gives no less: cauldrons only move whole
+                // buckets. Offer everything to each in turn instead; the turn moves on, so they still alternate.
+                int from = position;
+                for (int k = 0; k < size && remaining > 0 && extractor.calls < maxCalls; k++) {
+                    int index = groupStart + (from - groupStart + k) % size;
+                    PipeNetwork.Endpoint destination = destinations.get(index);
+                    ResourceHandler<FluidResource> target = usableTarget(level, destination, sourcePos, allowSelfFeed, offer);
+                    if (target == null) {
+                        continue;
+                    }
+                    int want = remaining;
+                    long room = roomFor(level, extractor, destination, target, offer, fill, maxCounted);
+                    if (room != NO_LIMIT) {
+                        if (room <= 0) {
+                            continue;
+                        }
+                        want = (int) Math.min(want, room);
+                    }
+                    int result = tryMove(level, extractor, source, offer, want, target, destination);
+                    if (result < 0) {
+                        break;
+                    }
+                    if (result == 0) {
+                        continue;
+                    }
+                    if (room != NO_LIMIT) {
+                        addedToTarget(extractor, target, offer.getFluid(), result);
+                    }
+                    moved += result;
+                    remaining -= result;
+                    position = groupStart + (index - groupStart + 1) % size;
                 }
             }
             extractor.rememberTurn(RESOURCE, sideIndex, groupStart, position);
@@ -395,7 +434,7 @@ final class FluidTransfer {
 
     /**
      * One safe move of up to want mB of offer's fluid into target. Returns mB that ended up in the target, 0 if it takes
-     * none, or -1 if the source no longer has the fluid.
+     * none (or the source won't give this little), or -1 if the source no longer has the fluid.
      * <p>
      * 26.1 port (step P9): one transaction: fill the target, drain exactly that much of the same fluid from the source,
      * commit only if both match. If the source has less than the target took, the move is rolled back and tried once
@@ -411,6 +450,7 @@ final class FluidTransfer {
                                PipeNetwork.Endpoint destination) {
         FluidResource resource = FluidResource.of(offer);
         MoveBatch batch = MoveBatch.MOVES;
+        boolean gaveNone = false;
         for (int attempt = 0; attempt < 2 && want > 0; attempt++) {
             TransactionContext move = batch.begin(false);
             boolean kept = false;
@@ -445,7 +485,8 @@ final class FluidTransfer {
                 }
                 if (drained != filled) {
                     if (drained <= 0) {
-                        return -1; // the source no longer has it, or won't give it (rolled back)
+                        gaveNone = true; // it no longer has it, or won't give it (rolled back)
+                        break;
                     }
                     want = Math.min(want, drained); // the source gives less: roll back, move only that much
                     continue;
@@ -473,6 +514,22 @@ final class FluidTransfer {
                 }
             }
         }
-        return -1;
+        // A cauldron only gives a whole bucket. If it still would, this destination just can't take that much: the ones
+        // behind it get their turn.
+        return gaveNone && stillGives(extractor, source, resource, offer.getAmount()) ? 0 : -1;
+    }
+
+    /** Whether the source gives any of this fluid when asked for amount, with a take that is rolled back. One call. */
+    private static boolean stillGives(Extractor extractor, ResourceHandler<FluidResource> source, FluidResource resource,
+                                      int amount) {
+        extractor.calls++;
+        Transaction trial = MoveBatch.MOVES.trial();
+        boolean gives;
+        try {
+            gives = source.extract(resource, amount, trial) > 0;
+        } finally {
+            MoveBatch.MOVES.closeTrial(trial); // step P55: also closes what the source left open
+        }
+        return gives && !MoveBatch.MOVES.sourceLeaked; // step P58
     }
 }
