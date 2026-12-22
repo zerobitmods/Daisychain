@@ -53,8 +53,8 @@ public final class ItemFilter {
     /** TAG mode only: the item tag (item entries) or the fluid tag (fluid entries). */
     private final TagKey<Item>[] tags;
     private final TagKey<Fluid>[] fluidTags;
-    /** True for entries that are fluids (FluidGhost). Set by rebuild. */
-    private final boolean[] fluidEntry = new boolean[SIZE];
+    /** Per entry: the fluid it stands for (FluidGhost), null for other entries. Set by rebuild, read per transfer. */
+    private final SimpleFluidContent[] fluidContent = new SimpleFluidContent[SIZE];
     /** Step 178: true for entries that are chemicals (ChemicalGhost). Set by rebuild. */
     private final boolean[] chemicalEntry = new boolean[SIZE];
     /** Step 178, TAG mode on chemical entries: the tag's name (kept as a name so it saves without Mekanism). */
@@ -69,20 +69,22 @@ public final class ItemFilter {
     /** MOD mode only: the mod id, so lookups don't touch the registry. */
     private final String[] modValues = new String[SIZE];
 
-    // Compiled form, rebuilt on every edit.
+    // Compiled form, rebuilt on every edit. Made small (they grow): most filters list a few entries of one kind, and
+    // every side, resource, direction and channel can have its own filter.
     private int entryCount;
-    private final ReferenceOpenHashSet<Item> items = new ReferenceOpenHashSet<>();
-    private final Reference2ObjectOpenHashMap<Item, ObjectArrayList<ItemStack>> dataByItem = new Reference2ObjectOpenHashMap<>();
+    private final ReferenceOpenHashSet<Item> items = new ReferenceOpenHashSet<>(2);
+    private final Reference2ObjectOpenHashMap<Item, ObjectArrayList<ItemStack>> dataByItem =
+            new Reference2ObjectOpenHashMap<>(2);
     private final ObjectArrayList<TagKey<Item>> tagList = new ObjectArrayList<>();
-    private final ObjectOpenHashSet<String> mods = new ObjectOpenHashSet<>();
-    private final ReferenceOpenHashSet<Fluid> fluids = new ReferenceOpenHashSet<>();
+    private final ObjectOpenHashSet<String> mods = new ObjectOpenHashSet<>(2);
+    private final ReferenceOpenHashSet<Fluid> fluids = new ReferenceOpenHashSet<>(2);
     private final Reference2ObjectOpenHashMap<Fluid, ObjectArrayList<FluidStack>> fluidDataByFluid =
-            new Reference2ObjectOpenHashMap<>();
+            new Reference2ObjectOpenHashMap<>(2);
     private final ObjectArrayList<TagKey<Fluid>> fluidTagList = new ObjectArrayList<>();
-    private final ObjectOpenHashSet<String> fluidMods = new ObjectOpenHashSet<>();
-    private final ReferenceOpenHashSet<Object> chemicals = new ReferenceOpenHashSet<>();
+    private final ObjectOpenHashSet<String> fluidMods = new ObjectOpenHashSet<>(2);
+    private final ReferenceOpenHashSet<Object> chemicals = new ReferenceOpenHashSet<>(2);
     private final ObjectArrayList<Object> chemicalTagList = new ObjectArrayList<>();
-    private final ObjectOpenHashSet<String> chemicalMods = new ObjectOpenHashSet<>();
+    private final ObjectOpenHashSet<String> chemicalMods = new ObjectOpenHashSet<>(2);
     private boolean hasOverrides;
     private boolean hasKeepOverride;
     private boolean hasFillOverride;
@@ -249,7 +251,7 @@ public final class ItemFilter {
         int bestRank = -1;
         for (int i = 0; i < SIZE; i++) {
             ItemStack entry = entries[i];
-            if (entry.isEmpty() || fluidEntry[i] || chemicalEntry[i]) {
+            if (entry.isEmpty() || fluidContent[i] != null || chemicalEntry[i]) {
                 continue;
             }
             MatchMode mode = modes[i];
@@ -295,7 +297,8 @@ public final class ItemFilter {
         int best = -1;
         int bestRank = -1;
         for (int i = 0; i < SIZE; i++) {
-            if (!fluidEntry[i] || entries[i].isEmpty()) {
+            SimpleFluidContent content = fluidContent[i];
+            if (content == null || entries[i].isEmpty()) {
                 continue;
             }
             MatchMode mode = modes[i];
@@ -308,11 +311,10 @@ public final class ItemFilter {
             if (rank <= bestRank) {
                 continue;
             }
-            SimpleFluidContent content = entries[i].get(com.daisychain.registry.ModDataComponents.GHOST_FLUID.get());
             boolean match;
             switch (mode) {
-                case DATA -> match = content != null && content.isSameFluidSameComponents(stack);
-                case ITEM -> match = content != null && content.getFluid() == fluid;
+                case DATA -> match = content.isSameFluidSameComponents(stack);
+                case ITEM -> match = content.getFluid() == fluid;
                 case TAG -> match = fluidTags[i] != null && stack.is(fluidTags[i]);
                 default -> {
                     if (mod == null) {
@@ -580,9 +582,9 @@ public final class ItemFilter {
             ItemStack entry = entries[i];
             SimpleFluidContent content = FluidGhost.contentOf(entry);
             ResourceLocation chemicalId = ChemicalGhost.idOf(entry);
-            fluidEntry[i] = content != null;
+            fluidContent[i] = content;
             chemicalEntry[i] = chemicalId != null;
-            if (entry.isEmpty() || (fluidEntry[i] && content.isEmpty())) {
+            if (entry.isEmpty() || (content != null && content.isEmpty())) {
                 display[i] = ItemStack.EMPTY;
                 continue;
             }
@@ -615,7 +617,7 @@ public final class ItemFilter {
                         }
                     }
                 }
-            } else if (fluidEntry[i]) {
+            } else if (content != null) {
                 Fluid fluid = content.getFluid();
                 switch (modes[i]) {
                     case ITEM -> fluids.add(fluid);

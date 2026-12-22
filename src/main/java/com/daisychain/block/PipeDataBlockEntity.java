@@ -1130,9 +1130,13 @@ public final class PipeDataBlockEntity extends BlockEntity {
             CompoundTag part = copiedResource(tag, resource, kind);
             PipeKind units = PipeKind.ofResource(resource);
             int r = slot(side, resource);
-            ItemFilter filter = new ItemFilter();
-            filter.load(part.getList("Filter", Tag.TAG_COMPOUND), registries);
-            ItemFilter pasted = filter.isActive() && units.hasFilter() ? filter : null;
+            ListTag entries = part.getList("Filter", Tag.TAG_COMPOUND);
+            ItemFilter pasted = null;
+            if (!entries.isEmpty() && units.hasFilter()) {
+                ItemFilter filter = new ItemFilter();
+                filter.load(entries, registries);
+                pasted = filter.isActive() ? filter : null;
+            }
             boolean deny = part.getBoolean("Deny");
             boolean off = part.getBoolean("Off") || (!insert && copiedBeforeChemicals(tag, resource, kind));
             if (insert) {
