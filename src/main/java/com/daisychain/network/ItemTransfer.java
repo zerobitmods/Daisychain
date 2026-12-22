@@ -208,7 +208,7 @@ final class ItemTransfer {
                 scanned++; // the source changed under us, or this slot gives nothing; move on
                 continue;
             }
-            if (itemKeep > 0 && movedFromSlot > 0) {
+            if (anyKeep && movedFromSlot > 0) { // also for an entry with Keep 0: the count is per item, not per entry
                 takenFromSource(extractor, movedItem, movedFromSlot);
             }
             moved += movedFromSlot;
