@@ -1197,6 +1197,9 @@ public final class NetworkManager {
             ChannelFace face = data.channels(direction);
             if (face != null) {
                 long due = runChannels(extractor,face,now,maxSlots,maxCalls,maxBackoff);
+                if (extractor.index < 0) {
+                    return; // the pipe was removed during its own transfer, as below
+                }
                 extractor.sideNextRun[side] = due;
                 next = Math.min(next,due);
                 if (outOfBudget && !cursorMoved) {

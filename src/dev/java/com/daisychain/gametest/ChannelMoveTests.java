@@ -272,4 +272,43 @@ public final class ChannelMoveTests {
             helper.succeed();
         });
     }
+
+    // ---------------------------------------------------------------- a pipe removed by its own transfer
+
+    /**
+     * The first items that arrive make the destination remove the pipe (a block breaker, a multiblock that forms). The
+     * pipe's other pull side must not run any more: the pipe is gone.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 60)
+    public static void removedPipeRunsNoOtherSide(GameTestHelper helper) {
+        BlockPos at = helper.absolutePos(PIPE);
+        table(helper, PIPE.south(), new ItemStackHandler(9) {
+            @Override
+            public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+                if (!simulate) {
+                    helper.getLevel().removeBlock(at, false);
+                }
+                return super.insertItem(slot, stack, simulate);
+            }
+        });
+        ItemStackHandler west = new ItemStackHandler(1);
+        ItemStackHandler east = new ItemStackHandler(1);
+        west.setStackInSlot(0, new ItemStack(Items.STONE, 64));
+        east.setStackInSlot(0, new ItemStack(Items.COAL, 64));
+        table(helper, PIPE.west(), west);
+        table(helper, PIPE.east(), east);
+        PipeDataBlockEntity pipe = pipe(helper, ModBlocks.ITEM_PIPE.get());
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), at, 1 << WEST.get3DDataValue() | 1 << EAST.get3DDataValue());
+        pipe.configureChannel(WEST, 1, false, true, false); // west runs before east
+        helper.runAfterDelay(20, () -> {
+            int left = east.getStackInSlot(0).getCount();
+            int sent = 64 - west.getStackInSlot(0).getCount();
+            for (BlockPos pos : new BlockPos[]{PIPE.south(), PIPE.west(), PIPE.east()}) {
+                SwitchableInventory.set(helper.absolutePos(pos), false);
+            }
+            helper.assertTrue(sent > 0 && helper.getBlockState(PIPE).isAir(), "Setup: the pipe is still there");
+            helper.assertTrue(left == 64, "The removed pipe still sent " + (64 - left) + " items from its other side");
+            helper.succeed();
+        });
+    }
 }
