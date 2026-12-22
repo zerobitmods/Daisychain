@@ -644,9 +644,6 @@ public final class PipeSidesScreen extends Screen {
     /** The inventory key (E by default) closes the menu, like other Minecraft screens. */
     @Override
     public boolean keyPressed(KeyEvent event) {
-        int keyCode = event.key();
-        int scanCode = event.scancode();
-        int modifiers = event.modifiers();
         if (minecraft != null && minecraft.options.keyInventory.matches(event)) {
             onClose();
             return true;

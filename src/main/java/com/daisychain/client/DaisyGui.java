@@ -116,10 +116,6 @@ final class DaisyGui {
         return Math.max(0, font.width(text) - 1);
     }
 
-    static int width(Font font, Component styledText) {
-        return font.width(styledText);
-    }
-
     /** Text with its capitals' top at capTop. */
     static void text(GuiGraphicsExtractor graphics, Font font, Component styledText, int x, int capTop, int color) {
         graphics.text(font, styledText, x, capTop + TEXT_SHIFT, color, false);

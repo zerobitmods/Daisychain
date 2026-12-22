@@ -52,19 +52,15 @@ public final class PipeColors {
     /**
      * Step 88 (zerobit's look "D"): energy pipe colors by tier (basic, iron, gold, diamond, netherite, nether star).
      * LINE: the glowing one-pixel line down the middle (tint index 12). BODY: the tube, a dark tint of the tier color with
-     * the same smooth shading as the other pipes (tint index 13; its texture is greyscale, lightest = this color). CAP:
-     * the pull cap (tint index 14). Nether star's colors come from the vanilla nether star's own palette (pale cyan-grey
-     * with a pale yellow centre).
+     * the same smooth shading as the other pipes (tint index 13; its texture is greyscale, lightest = this color).
+     * Nether star's colors come from the vanilla nether star's own palette (pale cyan-grey with a pale yellow centre).
      */
     private static final int[] LINE_COLORS = {0x98BEB2, 0xD6DCE4, 0xF4CA6D, 0x7BE2DB, 0xBEB7BA, 0xFDFFA8};
     private static final int[] BODY_COLORS = {0x5C736F, 0x81858D, 0x927946, 0x4A8888, 0x585159, 0x8B9598};
-    private static final int[] CAP_COLORS = {0xA6D0C8, 0xE9F0FF, 0xFFDB7E, 0x86F6F6, 0xD1C9CC, 0xFBFFFF};
     /** Tint index of the energy line (0-5 are pull rings, 6-11 insert rings). */
     public static final int BAND_TINT = 12;
     /** Tint index of the energy pipe tube. */
     public static final int BODY_TINT = 13;
-    /** Tint index of the energy pipe pull cap. Step 149: no model uses it any more (caps take the body tint). */
-    public static final int CAP_TINT = 14;
     /**
      * Step 146: tint index of the middle line of item / fluid / universal pipes (their body uses BODY_TINT).
      * Not BAND_TINT: PipeBlockModel draws every BAND_TINT quad full-bright (the energy glow).
@@ -136,11 +132,6 @@ public final class PipeColors {
         return byTier(BODY_COLORS, tier);
     }
 
-    /** Step 88: the pull cap color of an energy pipe tier. */
-    public static int capColor(int tier) {
-        return byTier(CAP_COLORS, tier);
-    }
-
     /** The color of a pipe's tint index, as the world draws it (level / pos may be null: no cover colours then). */
     public static int color(BlockState state, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, int tintIndex) {
         return ringColor(state, level, pos, tintIndex);
@@ -160,8 +151,7 @@ public final class PipeColors {
     static int itemColor(ItemStack stack, int tintIndex) {
         if (stack.getItem() instanceof EnergyPipeItem pipe) {
             return tintIndex == BAND_TINT ? 0xFF000000 | bandColor(pipe.tier())
-                    : tintIndex == BODY_TINT ? 0xFF000000 | bodyColor(pipe.tier())
-                    : tintIndex == CAP_TINT ? 0xFF000000 | capColor(pipe.tier()) : -1;
+                    : tintIndex == BODY_TINT ? 0xFF000000 | bodyColor(pipe.tier()) : -1;
         }
         if (stack.is(ModItems.REDSTONE_PIPE.get())) {
             return tintIndex == BODY_TINT ? 0xFF000000 | REDSTONE_BODY_TINT
@@ -248,9 +238,6 @@ public final class PipeColors {
         }
         if (tintIndex == BODY_TINT) {
             return bodyColor(Math.max(0, energyTier));
-        }
-        if (tintIndex == CAP_TINT) {
-            return capColor(Math.max(0, energyTier));
         }
         if (tintIndex < 0 || tintIndex > 11) {
             return TIER_COLORS[0];

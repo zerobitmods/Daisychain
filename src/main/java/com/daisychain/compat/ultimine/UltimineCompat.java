@@ -8,9 +8,6 @@ import net.neoforged.neoforge.common.NeoForge;
  * right-click API (Daisychain checks both before touching this class), so Ultimine is never required.
  */
 public final class UltimineCompat {
-    /** Ultimine's mod id. */
-    public static final String MOD_ID = "ftbultimine";
-
     private UltimineCompat() {
     }
 
