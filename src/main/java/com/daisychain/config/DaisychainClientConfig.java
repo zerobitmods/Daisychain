@@ -22,8 +22,7 @@ public final class DaisychainClientConfig {
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
         SHOW_HINTS = builder
-                .comment("Show how-to hints in Daisychain screens (e.g. \"Shift+click: remove\").",
-                        "The ? button in the Extract side screen toggles this too.")
+                .comment("Show how-to hints in Daisychain screens (e.g. \"Shift+click: remove\").")
                 .translation("daisychain.configuration.show_hints")
                 .define("show_hints", true);
         SIDES_VIEW_3D = builder

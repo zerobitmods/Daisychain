@@ -20,8 +20,8 @@ on full doors all day. An empty source still gets checked at least once a second
 speed.
 
 **Huge storages and amounts.** Keep, Fill to and Max stock need to count what's inside a block. Really big
-storages (over 512 slots by default) don't get counted, so Daisychain leaves them alone rather than guessing. You'll see a red **!**
-on the setting so you know why.
+storages (over 512 slots by default) don't get counted, so Daisychain leaves them alone rather than guessing. The setting
+turns red so you know why.
 
 **Unloaded chunks.** If part of a network is in a chunk that isn't loaded, that part takes a little nap until it is. Daisychain never
 loads chunks by itself.

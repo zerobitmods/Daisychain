@@ -41,7 +41,7 @@ Put the Daisychain jar in the `mods` folder of the server and of every client. F
 
 ## Building from source
 
-You need Java 21.
+You need Java 17.
 
 ```sh
 ./gradlew build       # the jar is written to build/libs/daisychain-<version>.jar
