@@ -791,12 +791,16 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         if (number.length() > 9) {
             number = shortNumber(value);
         }
-        String unit = switch (menu.resourceKind()) {
-            case FLUID -> " mB";
-            case ENERGY -> " FE";
-            default -> "";
+        return DaisyGui.styled(withUnit(number));
+    }
+
+    /** A written number with the shown resource's unit: "5,000 mB", "2.1G FE", plain for items. */
+    private Component withUnit(String number) {
+        return switch (menu.resourceKind()) {
+            case FLUID, GAS -> Component.translatable("screen.daisychain.amount_mb", number);
+            case ENERGY -> Component.translatable("screen.daisychain.amount_fe", number);
+            default -> Component.literal(number);
         };
-        return DaisyGui.styled(number + unit);
     }
 
     /** The full value for a tooltip, when the field shows the short form. */
@@ -1060,12 +1064,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** A number as shown on this pipe: "250 mB" on fluid pipes, plain on item pipes. */
     Component amount(int value) {
-        return switch (menu.resourceKind()) {
-            case FLUID, GAS -> Component.translatable("screen.daisychain.amount_mb", value);
-            case ENERGY -> Component.translatable("screen.daisychain.amount_fe",
-                    String.format(java.util.Locale.ROOT, "%,d", value));
-            default -> Component.literal(Integer.toString(value));
-        };
+        return withUnit(menu.resourceKind() == PipeKind.ENERGY ? String.format(java.util.Locale.ROOT, "%,d", value)
+                : Integer.toString(value));
     }
 
     /** 2,500,000 → "2.5M", 16,000,000 → "16M", 2,147,483,647 → "2.1G" (k / M / G, one decimal when it matters). */
@@ -1621,12 +1621,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
 
     /** The upgrade's amount inside "Max (…)": the short form with its unit ("64", "4,096", "64k mB", "2.1G FE"). */
     private Component maxFieldAmount(int value) {
-        String unit = switch (menu.resourceKind()) {
-            case FLUID -> " mB";
-            case ENERGY -> " FE";
-            default -> "";
-        };
-        return Component.literal(shortNumber(value) + unit);
+        return withUnit(shortNumber(value));
     }
 
     /**
