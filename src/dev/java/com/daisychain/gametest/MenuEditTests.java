@@ -5,7 +5,11 @@ import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
+import com.daisychain.filter.MatchMode;
 import com.daisychain.menu.PullSideMenu;
+import com.daisychain.net.SetFilterGhostPayload;
+import com.daisychain.net.SetFilterMatchPayload;
+import com.daisychain.net.SetFilterNumberPayload;
 import com.daisychain.net.UpdatePullSettingPayload;
 import com.daisychain.network.NetworkManager;
 import com.daisychain.registry.ModBlocks;
@@ -14,6 +18,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.common.MinecraftForge;
@@ -112,5 +117,48 @@ public final class MenuEditTests {
     private static void batch(SideTestKit.Clicker player, PipeDataBlockEntity pipe, PullSideMenu menu, int value) {
         SideTestKit.send(player, new UpdatePullSettingPayload(pipe.getBlockPos(), (byte) WEST.get3DDataValue(),
                 (byte) PipeDataBlockEntity.SETTING_BATCH, value, menu.settingTarget(), menu.containerId));
+    }
+
+    /** Every settings packet is ignored from a spectator, from 10 blocks away and for a screen that isn't open. */
+    @GameTest(template = EMPTY)
+    public static void menuPacketsCheckThePlayer(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        pipe.setFilterEntry(WEST, 0, SideTestKit.named(Items.STONE, "a stone"), false, PipeKind.ITEMS);
+        var player = SideTestKit.clicker(h, false);
+        PullSideMenu menu = SideTestKit.menu(player, pipe, WEST, false, PipeKind.ITEMS, 0);
+        var before = SideTestKit.save(h, pipe);
+        var at = pipe.getBlockPos();
+
+        player.setPos(at.getX() + 10, at.getY(), at.getZ());
+        sendAll(player, pipe, menu, menu.containerId);
+        h.assertTrue(before.equals(SideTestKit.save(h, pipe)), "A packet from 10 blocks away changed the pipe");
+        player.setPos(at.getX(), at.getY(), at.getZ());
+        player.getAbilities().mayBuild = false;
+        sendAll(player, pipe, menu, menu.containerId);
+        h.assertTrue(before.equals(SideTestKit.save(h, pipe)), "A player who can't build changed the pipe");
+        player.getAbilities().mayBuild = true;
+        player.setGameMode(GameType.SPECTATOR);
+        player.containerMenu = menu;
+        sendAll(player, pipe, menu, menu.containerId);
+        h.assertTrue(before.equals(SideTestKit.save(h, pipe)), "A spectator changed the pipe");
+        player.setGameMode(GameType.SURVIVAL);
+        player.containerMenu = menu;
+        sendAll(player, pipe, menu, menu.containerId + 1);
+        h.assertTrue(before.equals(SideTestKit.save(h, pipe)), "A packet for another screen changed the pipe");
+
+        sendAll(player, pipe, menu, menu.containerId);
+        h.assertTrue(pipe.batch(WEST, PipeKind.ITEMS) == 9
+                && pipe.filterEntry(WEST, 1, false, PipeKind.ITEMS).is(Items.COAL)
+                && SideTestKit.matchMode(pipe.filterEntry(WEST, 0, false, PipeKind.ITEMS)) == MatchMode.MOD
+                && pipe.activeFilter(WEST, PipeKind.ITEMS).number(0, ItemFilter.BATCH) == 3, "An allowed packet was refused");
+        h.succeed();
+    }
+
+    private static void sendAll(SideTestKit.Clicker player, PipeDataBlockEntity pipe, PullSideMenu menu, int container) {
+        SideTestKit.send(player, new UpdatePullSettingPayload(pipe.getBlockPos(), (byte) WEST.get3DDataValue(),
+                (byte) PipeDataBlockEntity.SETTING_BATCH, 9, menu.settingTarget(), container));
+        SideTestKit.send(player, new SetFilterGhostPayload(container, (byte) 1, new ItemStack(Items.COAL)));
+        SideTestKit.send(player, new SetFilterMatchPayload(container, (byte) 0, (byte) MatchMode.MOD.id(), ""));
+        SideTestKit.send(player, new SetFilterNumberPayload(container, (byte) 0, (byte) ItemFilter.BATCH, 3));
     }
 }

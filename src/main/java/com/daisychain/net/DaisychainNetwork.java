@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import com.daisychain.Daisychain;
@@ -20,6 +21,8 @@ import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
+
+import javax.annotation.Nullable;
 
 /** Registers Daisychain's packets. Every client packet is checked on the server before it changes anything. */
 public final class DaisychainNetwork {
@@ -139,42 +142,40 @@ public final class DaisychainNetwork {
     }
 
     /**
+     * The side settings screen this player has open right now, if it's the one meant and the player may change the pipe
+     * (mayEdit: still there, close enough, not a spectator, allowed by claims). Otherwise null.
+     */
+    @Nullable
+    private static PullSideMenu editable(Player player, int containerId) {
+        return player instanceof ServerPlayer && player.containerMenu instanceof PullSideMenu menu
+                && menu.containerId == containerId && menu.mayEdit(player) ? menu : null;
+    }
+
+    /**
      * A filter entry dragged in from JEI. Only for the side settings screen the player has open right now, while it's
      * still valid; the menu applies the same rules as a click (empty slot only, right kind, no duplicates).
      */
     private static void handleSetFilterGhost(SetFilterGhostPayload payload, ServerPlayer player) {
-        if (player.isSpectator() || !player.mayBuild()) {
-            return;
+        PullSideMenu menu = editable(player, payload.containerId());
+        if (menu != null) {
+            menu.listDropped(payload.slot(), payload.stack(), player);
         }
-        if (!(player.containerMenu instanceof PullSideMenu menu) || menu.containerId != payload.containerId()
-                || !menu.mayEdit(player)) {
-            return;
-        }
-        menu.listDropped(payload.slot(), payload.stack(), player);
     }
 
     /** Only accepted for the Pull side screen the player has open right now, while it's still valid. */
     private static void handleSetFilterNumber(SetFilterNumberPayload payload, ServerPlayer player) {
-        if (player.isSpectator() || !player.mayBuild()) {
-            return;
+        PullSideMenu menu = editable(player, payload.containerId());
+        if (menu != null) {
+            menu.setNumber(payload.slot(), payload.which(), payload.value());
         }
-        if (!(player.containerMenu instanceof PullSideMenu menu) || menu.containerId != payload.containerId()
-                || !menu.mayEdit(player)) {
-            return;
-        }
-        menu.setNumber(payload.slot(), payload.which(), payload.value());
     }
 
     /** Only accepted for the Pull side screen the player has open right now, while it's still valid. */
     private static void handleSetFilterMatch(SetFilterMatchPayload payload, ServerPlayer player) {
-        if (player.isSpectator() || !player.mayBuild()) {
-            return;
+        PullSideMenu menu = editable(player, payload.containerId());
+        if (menu != null) {
+            menu.setMatch(payload.slot(), payload.mode(), payload.value());
         }
-        if (!(player.containerMenu instanceof PullSideMenu menu) || menu.containerId != payload.containerId()
-                || !menu.mayEdit(player)) {
-            return;
-        }
-        menu.setMatch(payload.slot(), payload.mode(), payload.value());
     }
 
     private static void handleOpenPullSide(OpenPullSidePayload payload, ServerPlayer player) {
@@ -219,26 +220,14 @@ public final class DaisychainNetwork {
 
     // Runs on the server thread (consumerMainThread).
     private static void handleUpdatePullSetting(UpdatePullSettingPayload payload, ServerPlayer player) {
-        if (player.isSpectator() || !player.mayBuild()) {
-            return;
-        }
-        if (payload.side() < 0 || payload.side() >= 6) {
-            return;
-        }
-        ServerLevel level = player.serverLevel();
-        BlockPos pos = payload.pos();
-        if (!level.isLoaded(pos) || player.distanceToSqr(Vec3.atCenterOf(pos)) > MAX_DISTANCE_SQR) {
-            return;
-        }
-        Direction side = Direction.from3DDataValue(payload.side());
         // Review R3: only for the side whose settings screen this player has open right now. The server opened that
         // screen itself, after a click it allowed.
-        if (!(player.containerMenu instanceof PullSideMenu menu) || !menu.pos().equals(pos) || menu.side() != side
-                || !menu.mayEdit(player)) {
+        PullSideMenu menu = editable(player, payload.containerId());
+        if (menu == null || !menu.pos().equals(payload.pos()) || menu.side().get3DDataValue() != payload.side()
+                || menu.settingTarget() != payload.target()
+                || menu.isInsert() != PipeDataBlockEntity.isInsertSetting(payload.setting())) {
             return;
         }
-        if (menu.containerId != payload.containerId() || menu.settingTarget() != payload.target()
-                || menu.isInsert() != PipeDataBlockEntity.isInsertSetting(payload.setting())) return;
-        menu.rule().applySetting(side, payload.setting(), payload.value(), menu.resource());
+        menu.rule().applySetting(menu.side(), payload.setting(), payload.value(), menu.resource());
     }
 }
