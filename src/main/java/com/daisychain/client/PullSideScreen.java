@@ -36,6 +36,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -743,6 +744,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             DaisychainNetwork.sendToServer(new RenameChannelPayload(menu.containerId,(byte)shownChannel,name));
         }
         editName(false);
+    }
+
+    /**
+     * For JEI: the tabs left of the panel. JEI knows the panel and the drawer by itself (imageWidth) and takes all the
+     * room left of them for bookmarks, so a long list covered the tabs and took their clicks.
+     */
+    public List<Rect2i> jeiAreas() {
+        return tabsAbove ? List.of() : List.of(new Rect2i(panelX - 22, panelY, 22, mainHeight));
     }
 
     /** Screen x of the drawer panel's left edge. */

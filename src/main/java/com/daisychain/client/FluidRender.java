@@ -7,6 +7,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.minecraftforge.fluids.FluidStack;
 import com.daisychain.filter.SimpleFluidContent;
 
 import javax.annotation.Nullable;
@@ -21,12 +22,13 @@ final class FluidRender {
             return;
         }
         IClientFluidTypeExtensions extensions = IClientFluidTypeExtensions.of(fluid.getFluid());
-        ResourceLocation texture = extensions.getStillTexture();
+        FluidStack stack = fluid.copy(); // with its data: a potion fluid takes its look from that
+        ResourceLocation texture = extensions.getStillTexture(stack);
         if (texture == null) {
             return;
         }
         TextureAtlasSprite sprite = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(texture);
-        int tint = extensions.getTintColor();
+        int tint = extensions.getTintColor(stack);
         float alpha = ((tint >>> 24) & 0xFF) / 255.0F;
         RenderSystem.enableBlend();
         graphics.blit(x, y, 0, 16, 16, sprite, ((tint >> 16) & 0xFF) / 255.0F, ((tint >> 8) & 0xFF) / 255.0F,

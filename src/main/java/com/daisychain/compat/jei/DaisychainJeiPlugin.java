@@ -6,12 +6,14 @@ import com.daisychain.registry.ModItems;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import com.daisychain.item.FacadeRecipe;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
 import mezz.jei.api.registration.ISubtypeRegistration;
 import mezz.jei.api.registration.IVanillaCategoryExtensionRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
@@ -57,6 +59,12 @@ public final class DaisychainJeiPlugin implements IModPlugin {
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
         registration.addGhostIngredientHandler(PullSideScreen.class, new FilterGhostHandler());
+        registration.addGuiContainerHandler(PullSideScreen.class, new IGuiContainerHandler<PullSideScreen>() {
+            @Override
+            public List<Rect2i> getGuiExtraAreas(PullSideScreen screen) {
+                return screen.jeiAreas();
+            }
+        });
     }
 
     @Override
