@@ -648,6 +648,7 @@ final class Extractor {
 
     /** Step P58: a side's hold is over (expired, or its block was replaced). */
     void endHold(int side) {
+        sideNextRun[side] = 0; // a channel face stored the whole hold here, so it would sleep on without it
         sideHeldUntil[side] = 0;
         heldSource[side] = null;
         holdRecheck &= ~(1 << side);

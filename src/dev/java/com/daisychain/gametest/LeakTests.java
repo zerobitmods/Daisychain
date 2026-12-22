@@ -272,6 +272,35 @@ public final class LeakTests {
         });
     }
 
+    /** The same for a side with numbered channels: the hold it kept for the old block must not outlive that block. */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void replacedLeakySourceOfAChannelIsPulledFromAgain(GameTestHelper helper) {
+        LeakyHandlers.EnergySource source = LeakyHandlers.energySource(helper.absolutePos(SOURCE), 10_000_000L, true);
+        helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.LECTERN.defaultBlockState()); // counting dev sink
+        line(helper, ModBlocks.energyPipes()[0], null);
+        ((PipeDataBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(SOURCE.east())))
+                .configureChannel(Direction.WEST, 7, false, true, false); // channel 1 stays on, so the face has two
+        long[] heldAt = {-1};
+        helper.onEachTick(() -> {
+            assertNoOpenTransaction(helper);
+            if (heldAt[0] < 0 && source.bugs > 0) {
+                heldAt[0] = helper.getTick();
+            }
+            // Not a daylight detector: its redstone signal alone would wake the side.
+            if (heldAt[0] >= 0 && helper.getTick() == heldAt[0] + 15) {
+                helper.setBlock(SOURCE, Blocks.AIR.defaultBlockState());
+                LeakyHandlers.energySource(helper.absolutePos(SOURCE), 10_000_000L, false);
+                helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(heldAt[0] >= 0, "The leaky source was never tried");
+            helper.assertTrue(StressTestEnergy.received(helper.getLevel().getBlockEntity(helper.absolutePos(NORMAL))) > 0,
+                    "The lectern got nothing from the new source");
+        });
+    }
+
     /**
      * Step P58 (fourth review): a held source stays held while it is the same block, whatever signals a change: its
      * capability invalidated (a mod reconfiguring it) or a block update next to the pipe.
