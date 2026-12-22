@@ -69,6 +69,7 @@ public final class DevGameTests {
             SlotMemoryTests.class,
             TrustTests.class,
             StuckTests.class,
+            TextTests.class,
             TransactionPushTests.class);
 
     /** Batches that need world settings (1.21.1 set them in @BeforeBatch / @AfterBatch methods). */
