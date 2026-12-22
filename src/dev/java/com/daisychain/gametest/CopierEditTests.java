@@ -12,9 +12,12 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -71,5 +74,107 @@ public final class CopierEditTests {
         h.assertTrue(pipe.filterEntry(WEST, 0, true, PipeKind.ITEMS).is(Items.DIRT) && pipe.priority(WEST) == 5,
                 "The side's own Insert settings are gone after " + after + ": filter "
                         + pipe.filterEntry(WEST, 0, true, PipeKind.ITEMS) + ", priority " + pipe.priority(WEST));
+    }
+
+    /**
+     * Eight channels with every filter slot full of items with long names: more than an item may hold (clients drop the
+     * connection above 2 MB). The copier says so and keeps what it had.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void copierRefusesHugeCopy(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        var items = BuiltInRegistries.ITEM.iterator();
+        ItemStack[] named = new ItemStack[54];
+        for (int i = 0; i < named.length; ) {
+            Item item = items.next();
+            if (item != Items.AIR) {
+                named[i++] = SideTestKit.named(item, "x".repeat(150));
+            }
+        }
+        for (int channel = 0; channel < 8; channel++) {
+            pipe.configureChannel(WEST, channel, false, true, false);
+            PipeDataBlockEntity rule = pipe.channels(WEST) == null ? pipe : pipe.channels(WEST).rule(channel);
+            for (int i = 0; i < named.length; i++) {
+                rule.setFilterEntry(WEST, i, named[i], false, PipeKind.ITEMS);
+                rule.setFilterEntry(WEST, i, named[i], true, PipeKind.ITEMS);
+            }
+        }
+        CopiedSettings earlier = new CopiedSettings(false, "daisychain:item_pipe", new CompoundTag());
+        ItemStack copier = SideTestKit.copier(earlier);
+        var player = SideTestKit.clicker(h, false);
+        SideTestKit.useCopier(h, player, copier, PIPE, WEST);
+        CopierSessions.remove(player.getUUID());
+        int size = SideTestKit.held(copier).settings().sizeInBytes();
+        h.assertTrue(size < 512 * 1024, "The copier holds " + size + " bytes");
+        h.assertTrue(earlier.equals(SideTestKit.held(copier)) && player.wasTold("message.daisychain.copier.too_big"),
+                "Told: " + player.told);
+        // The biggest ordinary copy still fits: eight channels, each with a full filter of plain items.
+        for (int channel = 0; channel < 8; channel++) {
+            PipeDataBlockEntity rule = pipe.channels(WEST).rule(channel);
+            rule.clearFilter(WEST, true, PipeKind.ITEMS);
+            for (int i = 0; i < named.length; i++) {
+                rule.setFilterEntry(WEST, i, new ItemStack(named[i].getItem()), false, PipeKind.ITEMS);
+            }
+        }
+        SideTestKit.useCopier(h, player, copier, PIPE, WEST);
+        CopierSessions.remove(player.getUUID());
+        h.assertTrue(!earlier.equals(SideTestKit.held(copier)), "Eight channels of plain filters were refused");
+        h.succeed();
+    }
+
+    /** Six pull sides on one network; a paste onto all of them. */
+    private static SideTestKit.Clicker pasteOnNetwork(GameTestHelper h, CompoundTag settings) {
+        for (int x = 1; x <= 6; x++) {
+            h.setBlock(new BlockPos(x, 1, 1), Blocks.BARREL.defaultBlockState());
+            SideTestKit.pipe(h, new BlockPos(x, 1, 2), ModBlocks.ITEM_PIPE.get(), 1 << Direction.NORTH.get3DDataValue());
+        }
+        var player = SideTestKit.clicker(h, true);
+        ItemStack copier = SideTestKit.copier(new CopiedSettings(false, "daisychain:item_pipe", settings));
+        SideTestKit.useCopier(h, player, copier, PIPE, null);
+        SideTestKit.useCopier(h, player, copier, PIPE, null);
+        return player;
+    }
+
+    /** One paste onto many sides remembers one copy of the settings for undo and redo, not one per side. */
+    @GameTest(template = EMPTY)
+    public static void networkPasteRemembersOneCopy(GameTestHelper h) {
+        CompoundTag settings = new CompoundTag();
+        settings.putByte("Distribution", (byte) 1);
+        var player = pasteOnNetwork(h, settings);
+        var session = CopierSessions.of(player.getUUID());
+        oneCopy(h, session.find(0), "the paste");
+        SettingsCopierItem.undo(player, 0);
+        oneCopy(h, session.peekRedo(), "undo");
+        SettingsCopierItem.redo(player);
+        oneCopy(h, session.find(0), "redo");
+        h.assertTrue(SideTestKit.data(h, PIPE).distribution(Direction.NORTH).ordinal() == 1, "Redo changed nothing");
+        CopierSessions.remove(player.getUUID());
+        h.succeed();
+    }
+
+    private static void oneCopy(GameTestHelper h, CopierSessions.Batch batch, String after) {
+        h.assertTrue(batch != null && batch.changes.size() == 6, "Remembered after " + after + ": "
+                + (batch == null ? 0 : batch.changes.size()) + " sides (should be 6)");
+        for (var change : batch.changes) {
+            h.assertTrue(change.before() == batch.changes.get(0).before() && change.after() == batch.changes.get(0).after(),
+                    "Each side keeps its own copy of the same settings after " + after);
+        }
+        // Undo and redo keep the paste's own order.
+        for (int i = 1; i < batch.changes.size(); i++) {
+            h.assertTrue(batch.changes.get(i).pos().getX() != batch.changes.get(i - 1).pos().getX(), "One side twice");
+        }
+    }
+
+    /** A copy so big that this many pipes would hold over 64 MB of it is refused, with the number that would fit. */
+    @GameTest(template = EMPTY)
+    public static void networkPasteHasSizeLimit(GameTestHelper h) {
+        CompoundTag settings = new CompoundTag();
+        settings.putByte("Distribution", (byte) 1);
+        settings.putByteArray("Junk", new byte[20 * 1024 * 1024]);
+        var player = pasteOnNetwork(h, settings);
+        CopierSessions.remove(player.getUUID());
+        h.assertTrue(player.wasTold("message.daisychain.copier.network_too_many"), "Told: " + player.told);
+        h.assertTrue(SideTestKit.data(h, PIPE).distribution(Direction.NORTH).ordinal() == 0, "It was pasted anyway");
+        h.succeed();
     }
 }

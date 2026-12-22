@@ -53,6 +53,15 @@ import java.util.List;
  */
 public final class SettingsCopierItem extends Item {
 
+    /**
+     * Most settings one copier holds. A client drops the connection when an item brings more than 2 MB, so eight channels
+     * full of filter entries with long data would lock out everyone who sees the copier. Eight channels with all 54
+     * entries in plain use come to about half of this.
+     */
+    private static final int MAX_COPY_BYTES = 512 * 1024;
+    /** Most settings one network paste writes in total: every pipe stores its own copy. */
+    private static final long MAX_PASTE_BYTES = 64L * 1024 * 1024;
+
     public SettingsCopierItem(Properties properties) {
         super(properties);
     }
@@ -117,6 +126,10 @@ public final class SettingsCopierItem extends Item {
         CompoundTag settings = data != null ? data.copySide(side, insert, level.registryAccess()) : new CompoundTag();
         if (state.getBlock() instanceof EnergyPipeBlock) {
             settings.remove("Upgrade"); // step 84: energy pipes don't use upgrades
+        }
+        if (settings.sizeInBytes() > MAX_COPY_BYTES) {
+            tell(player, Component.translatable("message.daisychain.copier.too_big"), ChatFormatting.YELLOW);
+            return;
         }
         CopiedSettings copied = new CopiedSettings(insert, pipeId(state), settings);
         stack.set(ModDataComponents.COPIED_SETTINGS.get(), copied);
@@ -257,8 +270,9 @@ public final class SettingsCopierItem extends Item {
             tell(player, Component.translatable("message.daisychain.copier.network_none_" + kind), ChatFormatting.YELLOW);
             return;
         }
-        if (count > maxSides()) {
-            tell(player, Component.translatable("message.daisychain.copier.network_too_many", count, maxSides()),
+        int limit = (int) Math.min(maxSides(), MAX_PASTE_BYTES / Math.max(1, copied.settings().sizeInBytes()));
+        if (count > limit) {
+            tell(player, Component.translatable("message.daisychain.copier.network_too_many", count, limit),
                     ChatFormatting.YELLOW);
             return;
         }
@@ -430,9 +444,10 @@ public final class SettingsCopierItem extends Item {
             restored++;
             restoredPipes.add(pos.asLong());
             restoredSides.add(change.side());
-            undone.changes.add(0, new CopierSessions.SideChange(change.pos(), change.side(), change.insert(), left,
-                    change.beforeUpgrade(), change.after(), change.parked())); // keep the paste's own order for redo
+            undone.add(new CopierSessions.SideChange(change.pos(), change.side(), change.insert(), left,
+                    change.beforeUpgrade(), change.after(), change.parked()));
         }
+        java.util.Collections.reverse(undone.changes); // keep the paste's own order for redo
         if (!undone.changes.isEmpty()) {
             session.pushRedo(undone);
         }
@@ -515,7 +530,7 @@ public final class SettingsCopierItem extends Item {
             // Step 194: the same the other way: a later undo compares with what redo really left.
             CompoundTag left = data.copySide(change.side(), change.insert(), level.registryAccess());
             BasePipeBlock.dropDataIfUnused(level, pos);
-            redone.changes.add(new CopierSessions.SideChange(change.pos(), change.side(), change.insert(),
+            redone.add(new CopierSessions.SideChange(change.pos(), change.side(), change.insert(),
                     change.before(), change.beforeUpgrade(), left, parked));
             pipes.add(pos.asLong());
             sides.add(change.side());
