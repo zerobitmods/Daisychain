@@ -10,6 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -20,7 +21,7 @@ import static com.daisychain.gametest.SideTestKit.EAST;
 import static com.daisychain.gametest.SideTestKit.PIPE;
 import static com.daisychain.gametest.SideTestKit.WEST;
 
-/** Settings written into a pipe that is already in the world (/setblock and /data with data, building tools). */
+/** Settings of pipes in the world, also when written there by /setblock, /data or building tools. */
 @GameTestHolder(Daisychain.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class LiveSettingsTests {
@@ -104,5 +105,37 @@ public final class LiveSettingsTests {
                     + "used: " + east.countItem(Items.STONE) + " stone, " + east.countItem(Items.COAL) + " coal arrived");
             h.succeed();
         });
+    }
+
+    /**
+     * A pull side with nothing next to it keeps its arm and stays a pull side, with settings or without. (Clients used
+     * to get a mask of the sides with settings for this; only the pull mark counts.)
+     */
+    @GameTest(template = EMPTY)
+    public static void pullSettingsKeepArmAndData(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.pipe(h, PIPE, ModBlocks.ITEM_PIPE.get(), 1 << WEST.get3DDataValue());
+        stillPulls(h, "new");
+        pipe.setFilterEntry(WEST, 0, new ItemStack(Items.STONE), false, PipeKind.ITEMS);
+        pipe.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 5, PipeKind.ITEMS);
+        stillPulls(h, "with a filter and a batch");
+        CompoundTag saved = SideTestKit.save(h, pipe);
+        PipeDataBlockEntity loaded = new PipeDataBlockEntity(pipe.getBlockPos(), pipe.getBlockState());
+        SideTestKit.load(h, loaded, saved);
+        h.assertTrue(loaded.batch(WEST, PipeKind.ITEMS) == 5 && loaded.hasPullSettings()
+                && loaded.activeFilter(WEST, PipeKind.ITEMS) != null
+                && loaded.filterEntry(WEST, 0, false, PipeKind.ITEMS).is(Items.STONE), "Settings lost by saving");
+        pipe.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 0, PipeKind.ITEMS);
+        stillPulls(h, "with a filter");
+        h.assertTrue(pipe.hasPullSettings(), "A filter alone doesn't count as a pull setting");
+        pipe.clearFilter(WEST, false, PipeKind.ITEMS);
+        stillPulls(h, "with everything cleared");
+        h.assertTrue(!pipe.hasPullSettings(), "Cleared settings still count");
+        h.succeed();
+    }
+
+    private static void stillPulls(GameTestHelper h, String when) {
+        h.assertTrue(SideTestKit.side(h, PIPE, WEST) == SideState.EXTRACT, "Arm of a pull side " + when + ": "
+                + SideTestKit.side(h, PIPE, WEST));
+        SideTestKit.data(h, PIPE); // throws if the settings are gone
     }
 }
