@@ -20,4 +20,18 @@ public final class NetworkTestAccess {
     public static boolean hasExtractor(NetworkManager manager, BlockPos pos) {
         return manager.extractorsByPos.containsKey(pos.asLong());
     }
+
+    /** Whether that side sleeps because nothing was next to it. */
+    public static boolean sleeps(NetworkManager manager, BlockPos pos, Direction side) {
+        Extractor extractor = manager.extractorsByPos.get(pos.asLong());
+        return extractor != null && (extractor.idleMask & 1 << side.get3DDataValue()) != 0;
+    }
+
+    /** Leaves a sleeping side as a turn cut short by the time limit does: awake, still remembering "nothing here". */
+    public static void wakeWithMemory(NetworkManager manager, BlockPos pos, Direction side, long nextRun) {
+        Extractor extractor = manager.extractorsByPos.get(pos.asLong());
+        extractor.idleMask &= ~(1 << side.get3DDataValue());
+        extractor.sideNextRun[side.get3DDataValue()] = nextRun;
+        extractor.nextRun = 0;
+    }
 }

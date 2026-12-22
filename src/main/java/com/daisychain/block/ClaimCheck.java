@@ -27,6 +27,9 @@ public final class ClaimCheck {
 
     /** Step F132: shown on the action bar when a pipe's settings can't be opened or changed here. */
     public static void tellProtected(Player player) {
+        if (!player.mayBuild()) {
+            return; // adventure mode: no claim is to blame
+        }
         player.displayClientMessage(Component.translatable("message.daisychain.pipe_protected"), true);
     }
 }

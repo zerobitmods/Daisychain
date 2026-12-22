@@ -259,8 +259,16 @@ sourceSets.main.resources.srcDir generateModMetadata
 legacyForge.ideSyncTask generateModMetadata
 
 // See the gameTestServer run: every test run starts in an empty world. build/ holds nothing anyone wants to keep.
+// And in a flat one: in a normal world animals and plants drop items, which tests that count items pick up.
+def gameTestFolder = layout.buildDirectory.dir('gametest')
 tasks.register('freshGameTestWorld', Delete) {
-    delete layout.buildDirectory.dir('gametest')
+    delete gameTestFolder
+    doLast {
+        def folder = gameTestFolder.get().asFile
+        folder.mkdirs()
+        new File(folder, 'server.properties').text = ['level-type=minecraft\\:flat', 'generate-structures=false',
+                'spawn-animals=false', 'spawn-monsters=false', 'spawn-npcs=false'].join('\n') + '\n'
+    }
 }
 tasks.named('prepareGameTestServerRun') {
     dependsOn 'freshGameTestWorld'

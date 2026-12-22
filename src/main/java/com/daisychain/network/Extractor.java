@@ -494,6 +494,22 @@ final class Extractor {
         }
     }
 
+    /** Ends the 20 ticks for which a side's caches remember "nothing here" (CapCache): the next look is a real one. */
+    void forgetEmpty(int i) {
+        if (sourceCaches[i] != null) {
+            sourceCaches[i].forgetEmpty();
+        }
+        if (fluidSourceCaches[i] != null) {
+            fluidSourceCaches[i].forgetEmpty();
+        }
+        if (energySourceCaches[i] != null) {
+            energySourceCaches[i].forgetEmpty();
+        }
+        if (chemicalSourceCaches[i] != null) {
+            Chemicals.forgetEmpty(chemicalSourceCaches[i]);
+        }
+    }
+
     /**
      * Sides asleep because nothing was next to them (step 34): run them again soon. Called when a neighbor changes,
      * and by the source caches when Forge invalidates a neighbor's capability (not per tick). Cheap when no side is
@@ -508,18 +524,7 @@ final class Extractor {
                 sideNextRun[i] = 0;
                 // Step F106: really look again. The caches remember "nothing here" for up to 20 ticks, and a block that
                 // only just started offering something (a Mekanism tower that formed) tells us once.
-                if (sourceCaches[i] != null) {
-                    sourceCaches[i].forgetEmpty();
-                }
-                if (fluidSourceCaches[i] != null) {
-                    fluidSourceCaches[i].forgetEmpty();
-                }
-                if (energySourceCaches[i] != null) {
-                    energySourceCaches[i].forgetEmpty();
-                }
-                if (chemicalSourceCaches[i] != null) {
-                    Chemicals.forgetEmpty(chemicalSourceCaches[i]);
-                }
+                forgetEmpty(i);
             }
         }
         idleMask = 0;
@@ -653,18 +658,7 @@ final class Extractor {
         // good (council review 2026-11-30). Only on settings changes and rebuilds, never per tick.
         for (int i = 0; i < 6; i++) {
             if ((idleMask & (1 << i)) != 0) {
-                if (sourceCaches[i] != null) {
-                    sourceCaches[i].forgetEmpty();
-                }
-                if (fluidSourceCaches[i] != null) {
-                    fluidSourceCaches[i].forgetEmpty();
-                }
-                if (energySourceCaches[i] != null) {
-                    energySourceCaches[i].forgetEmpty();
-                }
-                if (chemicalSourceCaches[i] != null) {
-                    Chemicals.forgetEmpty(chemicalSourceCaches[i]);
-                }
+                forgetEmpty(i);
             }
         }
         if (schedules != null) {

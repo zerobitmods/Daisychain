@@ -377,6 +377,10 @@ public final class NetworkManager {
                 RedstoneMode mode = rule.redstoneMode(side);
                 if (mode != RedstoneMode.PULSE && !schedule.permitted(extractor,mode,k,false))
                     return SideStatus.REDSTONE_OFF;
+                // Asleep with nothing next to it: "Moving" is only true while something pushes energy in.
+                if (resource == PipeKind.ENERGY_RES && (extractor.idleMask & 1 << i) != 0
+                        && level.getGameTime() - extractor.energyPushTick[i] > PUSH_STATUS_TICKS)
+                    return SideStatus.NO_SOURCE;
                 return SideStatus.valid(schedule.status[k]);
             }
         }
@@ -1455,7 +1459,12 @@ public final class NetworkManager {
     private boolean sleepWithoutSource(Extractor e, ChannelFace face, ChannelSchedule schedule) {
         Direction direction = face.side;
         int side = direction.get3DDataValue();
-        if (outOfBudget || !Loaded.isLoaded(level, e.pos.relative(direction)) || e.hasAnySource(level, direction)) {
+        if (outOfBudget || !Loaded.isLoaded(level, e.pos.relative(direction))) {
+            return false;
+        }
+        // A block placed while this side was awake woke nobody: don't fall asleep on what the caches remember.
+        e.forgetEmpty(side);
+        if (e.hasAnySource(level, direction)) {
             return false;
         }
         schedule.wake(); // no channel's retry may hold up the restart; a send's cooldown (lastSent) still counts

@@ -8,6 +8,7 @@ import com.daisychain.block.RedstoneMode;
 import com.daisychain.command.StressTestEnergy;
 import com.daisychain.config.UpgradeSpeeds;
 import com.daisychain.network.NetworkManager;
+import com.daisychain.network.NetworkTestAccess;
 import com.daisychain.network.SideStatus;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
@@ -142,6 +143,23 @@ public final class ChannelMoveTests {
         });
     }
 
+    /** With no battery next to it the face sleeps; its channel says "Moving" only while energy is pushed in. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void sleepingEnergyChannelStopsSayingMoving(GameTestHelper helper) {
+        energyChannel(helper);
+        BlockPos at = helper.absolutePos(PIPE);
+        helper.runAfterDelay(45, () -> {
+            int taken = push(helper, 100);
+            int status = manager(helper).sideStatus(at, WEST, PipeKind.ENERGY_RES, 1);
+            helper.assertTrue(taken == 100 && status == SideStatus.MOVING, "Pushed " + taken + " FE, status " + status);
+        });
+        helper.runAfterDelay(75, () -> {
+            int status = manager(helper).sideStatus(at, WEST, PipeKind.ENERGY_RES, 1);
+            helper.assertTrue(status == SideStatus.NO_SOURCE, "Status 30 ticks after the last push: " + status);
+            helper.succeed();
+        });
+    }
+
     // ---------------------------------------------------------------- redstone changes
 
     private static final BlockPos SIGNAL = new BlockPos(2, 2, 2);
@@ -230,7 +248,7 @@ public final class ChannelMoveTests {
     /**
      * Max stock on the second insert channel of a face that also pulls: only that channel's screen shows the notice.
      */
-    @GameTest(template = EMPTY, timeoutTicks = 80)
+    @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void maxStockNoticeBelongsToItsChannel(GameTestHelper helper) {
         barrel(helper, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 64));
         table(helper, PIPE.east(), new ItemStackHandler(600));
@@ -240,7 +258,8 @@ public final class ChannelMoveTests {
         pipe.configureChannel(EAST, 2, false, true, false);
         pipe.channels(EAST).rule(1).applySetting(EAST, PipeDataBlockEntity.SETTING_MAX_STOCK, 10, PipeKind.ITEMS);
         BlockPos at = helper.absolutePos(PIPE);
-        helper.runAfterDelay(40, () -> {
+        // The first send comes up to 20 ticks after the start, the second channel's turn an interval (20) later.
+        helper.runAfterDelay(65, () -> {
             boolean first = manager(helper).isStockPaused(at, EAST, PipeKind.ITEMS, 0);
             boolean second = manager(helper).isStockPaused(at, EAST, PipeKind.ITEMS, 1);
             SwitchableInventory.set(helper.absolutePos(PIPE.east()), false);
@@ -275,6 +294,30 @@ public final class ChannelMoveTests {
             Container far = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(PIPE.east()));
             helper.assertTrue(far.countItem(Items.STONE) > 0, "Nothing arrived 30 ticks after the barrel was placed");
             helper.succeed();
+        });
+    }
+
+    /**
+     * Out of time in the middle of a face's turn: it has noted "nothing here" but doesn't sleep yet, so a chest placed
+     * now wakes nobody. Its next turn must really look again, or it would sleep beside the chest for good.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 150)
+    public static void channelFaceNeverSleepsBesideANewBlock(GameTestHelper helper) {
+        barrel(helper, PIPE.east());
+        onlyChannelOne(pipe(helper, ModBlocks.ITEM_PIPE.get()));
+        BlockPos at = helper.absolutePos(PIPE);
+        long[] placedAt = {-1};
+        helper.onEachTick(() -> {
+            if (placedAt[0] < 0 && NetworkTestAccess.sleeps(manager(helper), at, WEST)) {
+                NetworkTestAccess.wakeWithMemory(manager(helper), at, WEST, helper.getLevel().getGameTime() + 3);
+                barrel(helper, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 64));
+                placedAt[0] = helper.getTick();
+            }
+        });
+        helper.succeedWhen(() -> {
+            Container far = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(PIPE.east()));
+            helper.assertTrue(placedAt[0] >= 0 && far.countItem(Items.STONE) > 0, "Barrel placed at " + placedAt[0]
+                    + ", nothing arrived by tick " + helper.getTick());
         });
     }
 

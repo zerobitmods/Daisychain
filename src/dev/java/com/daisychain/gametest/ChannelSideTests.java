@@ -163,11 +163,12 @@ public final class ChannelSideTests {
         var before = manager.getOrBuild(pipe.getBlockPos());
         var pull = pipe.channels(WEST).rule(1);
         pull.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 5, PipeKind.ITEMS);
+        pull.applySetting(WEST, PipeDataBlockEntity.SETTING_INTERVAL, 200, PipeKind.ITEMS); // one send in this test
         pull.setFilterEntry(WEST, 0, new ItemStack(Items.STONE), false, PipeKind.ITEMS);
         pipe.setFilterEntry(WEST, 0, new ItemStack(Items.COAL), false, PipeKind.ITEMS); // channel 1 of the same face
         h.assertTrue(manager.getOrBuild(pipe.getBlockPos()) == before, "A pull edit on a channel rebuilt the network");
         SideTestKit.inventory(h, PIPE.west()).setItem(0, new ItemStack(Items.DIRT, 64));
-        SideTestKit.inventory(h, PIPE.west()).setItem(1, new ItemStack(Items.STONE, 5));
+        SideTestKit.inventory(h, PIPE.west()).setItem(1, new ItemStack(Items.STONE, 64));
         h.runAfterDelay(50, () -> {
             var east = SideTestKit.inventory(h, PIPE.east());
             h.assertTrue(east.countItem(Items.STONE) == 5 && east.countItem(Items.DIRT) == 0, "Batch and filter not used: "
