@@ -192,7 +192,7 @@ final class FluidTransfer {
             }
         }
         extractor.calls += tanks;
-        counts.remember(null, fluid, total);
+        counts.remember(null, fluid, total, null);
         return total - keep;
     }
 
@@ -221,7 +221,7 @@ final class FluidTransfer {
         }
         long room;
         try {
-            room = roomBelow(extractor, target, offer.getFluid(), limit, maxCounted);
+            room = roomBelow(extractor, target, offer.getFluid(), limit, maxCounted, destination.targetPos());
         } catch (RuntimeException e) {
             HandlerFailures.destination(level, destination, "fluid", e); // threw while it was only being counted
             return 0;
@@ -233,7 +233,8 @@ final class FluidTransfer {
     }
 
     /** limit minus what the destination already holds of this fluid (any data), counted once per transfer. */
-    private static long roomBelow(Extractor extractor, IFluidHandler target, Fluid fluid, int limit, int maxCounted) {
+    private static long roomBelow(Extractor extractor, IFluidHandler target, Fluid fluid, int limit, int maxCounted,
+                                  BlockPos place) {
         extractor.fillChecked = true;
         StockCounts counts = extractor.destinationCounts();
         int cached = counts.find(target, fluid);
@@ -253,13 +254,14 @@ final class FluidTransfer {
             }
         }
         extractor.calls += tanks + 1;
-        counts.remember(target, fluid, total);
+        counts.remember(target, fluid, total, place);
         return limit - total;
     }
 
     /** Keeps the counted destination total right after fluid really went in. */
-    private static void addedToTarget(Extractor extractor, IFluidHandler target, Fluid fluid, int amount) {
-        extractor.destinationCounts().adjust(target, fluid, amount);
+    private static void addedToTarget(ServerLevel level, Extractor extractor, PipeNetwork.Endpoint destination,
+                                      IFluidHandler target, Fluid fluid, int amount) {
+        extractor.destinationCounts().added(level, target, fluid, amount, destination.targetPos());
     }
 
     // ---------------------------------------------------------------- sending
@@ -289,7 +291,7 @@ final class FluidTransfer {
                 break; // the source no longer has it
             }
             if (result > 0 && room != NO_LIMIT) {
-                addedToTarget(extractor, target, offer.getFluid(), result);
+                addedToTarget(level, extractor, destination, target, offer.getFluid(), result);
             }
             moved += result;
             remaining -= result;
@@ -361,7 +363,7 @@ final class FluidTransfer {
                         break;
                     }
                     if (result > 0 && room != NO_LIMIT) {
-                        addedToTarget(extractor, target, offer.getFluid(), result);
+                        addedToTarget(level, extractor, destination, target, offer.getFluid(), result);
                     }
                     // A refused extra is still available to the next peer at this priority.
                     if (result > base) {
@@ -405,7 +407,7 @@ final class FluidTransfer {
                         continue;
                     }
                     if (room != NO_LIMIT) {
-                        addedToTarget(extractor, target, offer.getFluid(), result);
+                        addedToTarget(level, extractor, destination, target, offer.getFluid(), result);
                     }
                     moved += result;
                     remaining -= result;
@@ -429,8 +431,9 @@ final class FluidTransfer {
 
     /**
      * One safe move of up to most mB of offer's fluid into target. Returns mB that ended up in the target, 0 if it takes
-     * none (or the source won't give this little), or -1 if the source no longer has the fluid. Step F109: if the target's handler throws, any fluid already
-     * drained is put back, the destination is left alone for a while (HandlerFailures) and this answers 0.
+     * none (or the source won't give this little), or -1 if the source no longer has the fluid. Step F109: if the
+     * target's handler throws, any fluid already drained is put back, the destination is left alone for a while
+     * (HandlerFailures) and this answers 0.
      */
     private static int tryMove(ServerLevel level, Extractor extractor, IFluidHandler source, FluidStack offer,
                                int most, IFluidHandler target, PipeNetwork.Endpoint destination,

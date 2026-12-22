@@ -227,7 +227,8 @@ final class ItemTransfer {
      * Counts the destination once per (destination, item) per transfer; each slot looked at is one inventory call.
      * Returns CANT_COUNT if the destination has more slots than maxCounted.
      */
-    private static int roomBelowFill(Extractor extractor, IItemHandler target, Item item, int fill, int maxCounted) {
+    private static int roomBelowFill(Extractor extractor, IItemHandler target, Item item, int fill, int maxCounted,
+                                     BlockPos place) {
         extractor.fillChecked = true;
         StockCounts counts = extractor.destinationCounts();
         int cached = counts.find(target, item);
@@ -247,7 +248,7 @@ final class ItemTransfer {
             }
         }
         extractor.calls += slots;
-        counts.remember(target, item, total);
+        counts.remember(target, item, total, place);
         return (int) Math.max(0L, fill - total);
     }
 
@@ -272,7 +273,7 @@ final class ItemTransfer {
         }
         int room;
         try {
-            room = roomBelowFill(extractor, target, offer.getItem(), limit, maxCounted);
+            room = roomBelowFill(extractor, target, offer.getItem(), limit, maxCounted, destination.targetPos());
         } catch (RuntimeException e) {
             HandlerFailures.destination(level, destination, "items", e); // threw while it was only being counted
             return 0;
@@ -284,8 +285,9 @@ final class ItemTransfer {
     }
 
     /** Keeps the counted destination total right after items really went in. */
-    private static void addedToTarget(Extractor extractor, IItemHandler target, Item item, int amount) {
-        extractor.destinationCounts().adjust(target, item, amount);
+    private static void addedToTarget(ServerLevel level, Extractor extractor, PipeNetwork.Endpoint destination,
+                                      IItemHandler target, Item item, int amount) {
+        extractor.destinationCounts().added(level, target, item, amount, destination.targetPos());
     }
 
     /**
@@ -311,7 +313,7 @@ final class ItemTransfer {
             }
         }
         extractor.calls += slots;
-        counts.remember(null, item, total);
+        counts.remember(null, item, total, null);
         return (int) Math.min(Integer.MAX_VALUE, total - keep);
     }
 
@@ -366,7 +368,7 @@ final class ItemTransfer {
                 continue;
             }
             if (room != NO_LIMIT) {
-                addedToTarget(extractor, target, toSend.getItem(), result);
+                addedToTarget(level, extractor, destination, target, toSend.getItem(), result);
             }
             moved += result;
             remaining -= result;
@@ -506,7 +508,7 @@ final class ItemTransfer {
                     return delivered > 0 ? delivered : -1;
                 }
                 if (room != NO_LIMIT && result > 0) {
-                    addedToTarget(extractor, target, offer.getItem(), result);
+                    addedToTarget(level, extractor, destination, target, offer.getItem(), result);
                 }
                 // A refused extra is still available to the next peer at this priority.
                 if (result > base) {
