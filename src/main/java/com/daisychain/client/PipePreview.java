@@ -29,15 +29,15 @@ final class PipePreview {
     private PipePreview() {
     }
 
-    /** tint: tint index -> 0xRRGGBB. Full-bright, no overlay. */
-    static void render(BlockState state, PoseStack pose, MultiBufferSource buffers, IntUnaryOperator tint) {
+    /** data: what the model needs to know about the block's place. tint: tint index -> 0xRRGGBB. Full-bright, no overlay. */
+    static void render(BlockState state, ModelData data, PoseStack pose, MultiBufferSource buffers, IntUnaryOperator tint) {
         BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
         RandomSource random = RandomSource.create(42);
-        for (RenderType layer : model.getRenderTypes(state, random, ModelData.EMPTY)) {
+        for (RenderType layer : model.getRenderTypes(state, random, data)) {
             VertexConsumer consumer = buffers.getBuffer(RenderTypeHelper.getEntityRenderType(layer, false));
             for (Direction side : SIDES_AND_NONE) {
                 random.setSeed(42);
-                for (BakedQuad quad : model.getQuads(state, side, random, ModelData.EMPTY, layer)) {
+                for (BakedQuad quad : model.getQuads(state, side, random, data, layer)) {
                     int c = quad.isTinted() ? tint.applyAsInt(quad.getTintIndex()) : 0xFFFFFF;
                     consumer.putBulkData(pose.last(), quad, (c >> 16 & 0xFF) / 255F, (c >> 8 & 0xFF) / 255F,
                             (c & 0xFF) / 255F, 1F, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, false);

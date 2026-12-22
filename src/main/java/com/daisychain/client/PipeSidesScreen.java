@@ -491,7 +491,8 @@ public final class PipeSidesScreen extends Screen {
         BlockRenderDispatcher blocks = minecraft.getBlockRenderer();
         Lighting.setupFor3DItems();
         // Each quad in its own tint (body, line, rings); renderSingleBlock would give them all tint 0's color.
-        PipePreview.render(state, pose, buffers, tint -> PipeColors.color(state, minecraft.level, pos, tint));
+        PipePreview.render(state, PipeBakedModel.previewData(minecraft.level, pos, state), pose, buffers,
+                tint -> PipeColors.color(state, minecraft.level, pos, tint));
         for (int i = 0; i < 6; i++) {
             BlockState neighbor = minecraft.level.getBlockState(pos.relative(sides[i]));
             if (neighbor.isAir() || neighbor.getRenderShape() == RenderShape.INVISIBLE) {
@@ -501,7 +502,8 @@ public final class PipeSidesScreen extends Screen {
             pose.translate(sides[i].getStepX(), sides[i].getStepY(), sides[i].getStepZ());
             if (neighbor.getBlock() instanceof BasePipeBlock) {
                 BlockPos at = pos.relative(sides[i]);
-                PipePreview.render(neighbor, pose, buffers, tint -> PipeColors.color(neighbor, minecraft.level, at, tint));
+                PipePreview.render(neighbor, PipeBakedModel.previewData(minecraft.level, at, neighbor), pose, buffers,
+                        tint -> PipeColors.color(neighbor, minecraft.level, at, tint));
             } else {
                 blocks.renderSingleBlock(neighbor, pose, buffers, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
             }

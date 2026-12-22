@@ -291,6 +291,16 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
         return same != null && (same & (1 << side.get3DDataValue())) != 0;
     }
 
+    /**
+     * For the 3D view of the Pipe sides screen: what the world reads about this pipe's sides (insert rings, Mixed
+     * collars). No cover, and no end caps toward covered neighbors: the view draws every pipe without its cover.
+     */
+    static ModelData previewData(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        PipeDataBlockEntity data = BasePipeBlock.getData(level, pos, state);
+        int mixed = data == null ? 0 : data.mixedMask();
+        return ModelData.builder().with(INSERT_SIDES, sideBits(level, pos, state, false) | mixed << 12).build();
+    }
+
     /** Insert sides (bits 0-5) and, if asked, end-capped link sides (bits 6-11, step 128). */
     private static int sideBits(BlockAndTintGetter level, BlockPos pos, BlockState state, boolean caps) {
         int insert = 0;
