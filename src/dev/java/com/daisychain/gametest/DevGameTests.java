@@ -46,6 +46,7 @@ public final class DevGameTests {
             ChannelSideTests.class,
             ChannelTests.class,
             ChunkTicketTests.class,
+            ClaimEditTests.class,
             CopierClaimTests.class,
             CouncilLeftoverTests.class,
             DaisychainGameTests.class,

@@ -2,6 +2,7 @@ package com.daisychain.block;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.common.util.BlockSnapshot;
@@ -22,5 +23,10 @@ public final class ClaimCheck {
     public static boolean mayChange(ServerLevel level, BlockPos pos, Player player) {
         return BasePipeBlock.mayChange(level, pos, player)
                 && !EventHooks.onBlockPlace(player, BlockSnapshot.create(level.dimension(), level, pos), Direction.UP);
+    }
+
+    /** Says why an edit did nothing, wherever the claim check refuses one. */
+    public static void tellRefused(Player player) {
+        player.sendOverlayMessage(Component.translatable("message.daisychain.protected"));
     }
 }

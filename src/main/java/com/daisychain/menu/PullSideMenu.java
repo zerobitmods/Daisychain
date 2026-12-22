@@ -507,8 +507,14 @@ public final class PullSideMenu extends AbstractContainerMenu {
         if (!(player.level() instanceof ServerLevel level)) {
             return true; // client prediction
         }
-        return data != null && stillValid(player) && com.daisychain.block.ClaimCheck.mayChange(level, pos, player)
-                && !data.isRemoved() && level.getBlockEntity(pos) == data;
+        if (data == null || !stillValid(player)) {
+            return false;
+        }
+        if (!com.daisychain.block.ClaimCheck.mayChange(level, pos, player)) {
+            com.daisychain.block.ClaimCheck.tellRefused(player); // say why the edit did nothing
+            return false;
+        }
+        return true;
     }
 
     /**

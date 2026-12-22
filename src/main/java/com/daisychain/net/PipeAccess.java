@@ -42,8 +42,13 @@ public final class PipeAccess {
         if (grant == null || grant.dimension() != level.dimension() || grant.pos() != pos.asLong()) {
             return false;
         }
-        if (!level.isLoaded(pos) || player.isSpectator() || !ClaimCheck.mayChange(level, pos, player)) {
+        if (!level.isLoaded(pos) || player.isSpectator()) {
             GRANTS.remove(player.getUUID(), grant);
+            return false;
+        }
+        if (!ClaimCheck.mayChange(level, pos, player)) {
+            GRANTS.remove(player.getUUID(), grant);
+            ClaimCheck.tellRefused(player);
             return false;
         }
         return true;
