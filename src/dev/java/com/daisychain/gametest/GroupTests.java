@@ -52,6 +52,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupAbort", timeoutTicks = 200)
     public static void failedMoveUndoesTheWholeGroup(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         Container firstSource = chest(helper, new BlockPos(1, 1, 1));
         fill(firstSource);
@@ -108,6 +109,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupStop", timeoutTicks = 100)
     public static void transferStopsAfterARolledBackGroup(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         Container source = chest(helper, SOURCE);
         fill(source);
@@ -144,6 +146,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupStopRoundRobin", timeoutTicks = 100)
     public static void roundRobinStopsAfterARolledBackGroup(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         Container source = chest(helper, SOURCE);
         source.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
@@ -191,6 +194,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupSame", timeoutTicks = 200)
     public static void groupedMovesEndLikeUngrouped(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         int opened = NetworkTestAccess.groupsOpened();
         Container[] grouped = mixedNetwork(helper, 1);
@@ -224,6 +228,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupConfig", timeoutTicks = 100)
     public static void configSwitchTurnsSharingOff(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         boolean before = DaisychainConfig.GROUP_VANILLA_MOVES.get();
         DaisychainConfig.GROUP_VANILLA_MOVES.set(false);
@@ -245,6 +250,7 @@ public final class GroupTests {
     /** A mixed chest-to-standard route must keep working when sharing changes on the same cached storage. */
     @GameTest(template = EMPTY, batch = "standardHandlerSwitch", timeoutTicks = 140)
     public static void standardStorageSwitchKeepsMixedRouteWorking(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         Container source = chest(helper, SOURCE);
         var target = new ItemStacksResourceHandler(32);
@@ -278,6 +284,7 @@ public final class GroupTests {
     /** A failure after the second insert must also undo the first move in the group. */
     @GameTest(template = EMPTY, batch = "standardHandlerRollback", timeoutTicks = 320)
     public static void standardStorageRollsBackAndRetries(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         var source = new ItemStacksResourceHandler(1024);
         var target = new ItemStacksResourceHandler(1024);
@@ -333,6 +340,7 @@ public final class GroupTests {
     /** Thirteen stacks from chest to chest take one or a few shared roots instead of one root per stack. */
     @GameTest(template = EMPTY, batch = "groupCount", timeoutTicks = 100)
     public static void movesShareRoots(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         int opened = NetworkTestAccess.groupsOpened();
         int committed = NetworkTestAccess.groupsCommitted();
@@ -359,6 +367,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupIsolation", timeoutTicks = 100)
     public static void otherStorageNeverSeesASharedRoot(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         int opened = NetworkTestAccess.groupsOpened();
         Container source = chest(helper, new BlockPos(1, 1, 0));
@@ -404,6 +413,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupProviders", timeoutTicks = 100)
     public static void otherModsCapabilityCodeNeverRunsInASharedRoot(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         int opened = NetworkTestAccess.groupsOpened();
         Container source = chest(helper, new BlockPos(1, 1, 0));
@@ -463,6 +473,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupUniversal", timeoutTicks = 100)
     public static void universalPipesShareRoots(GameTestHelper helper) {
+        NetworkTestAccess.removeOldPipes(helper.getLevel());
         NetworkTestAccess.endGroupPause();
         Container[] sources = new Container[3];
         Container[] sinks = new Container[3];

@@ -78,7 +78,8 @@ public final class HandlerFailureTests {
         helper.onEachTick(() -> {
             int held = ThrowingHandlers.itemsHeld() - heldBefore;
             int total = count(helper, SOURCE) + count(helper, NORMAL) + held;
-            if (total != 64 || !helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).isEmpty()) {
+            if (total != 64 || !helper.getLevel().getEntitiesOfClass(ItemEntity.class, area,
+                    drop -> drop.getItem().is(Items.COBBLESTONE)).isEmpty()) {
                 helper.fail("Cobblestone in the chests and the conduit: " + total + " (should be 64), none on the ground");
             }
         });

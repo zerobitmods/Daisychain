@@ -336,6 +336,29 @@ public final class LeakTests {
                 "Waiting"));
     }
 
+    /** A held source whose capability lookup throws when it signals a change: the server must live, the hold stays. */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void heldSourceMayThrowWhenLookedUp(GameTestHelper helper) {
+        LeakyHandlers.EnergySource source = LeakyHandlers.energySource(helper.absolutePos(SOURCE), 10_000_000L, true);
+        helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
+        helper.setBlock(NORMAL, Blocks.LECTERN.defaultBlockState());
+        line(helper, ModBlocks.energyPipes()[0], null);
+        long[] heldAt = {-1};
+        helper.onEachTick(() -> {
+            if (heldAt[0] < 0 && source.bugs > 0) {
+                heldAt[0] = helper.getTick();
+            }
+            if (heldAt[0] >= 0 && helper.getTick() == heldAt[0] + 5) {
+                source.lookupThrows = true;
+                helper.getLevel().invalidateCapabilities(helper.absolutePos(SOURCE));
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(heldAt[0] >= 0 && helper.getTick() >= heldAt[0] + 60, "Waiting");
+            source.lookupThrows = false;
+        });
+    }
+
     /**
      * Step P58 (re-check): a held source whose capability was invalidated once (same block) is still noticed when it is
      * later replaced without a block update (a mod's setBlock without neighbour updates).

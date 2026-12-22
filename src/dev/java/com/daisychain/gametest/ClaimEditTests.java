@@ -77,6 +77,20 @@ public final class ClaimEditTests {
         return guest;
     }
 
+    /** In adventure mode nothing changes either, but no claim is to blame, so none is mentioned. */
+    @GameTest(template = EMPTY)
+    public static void adventureModeIsNotAClaim(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        var player = SideTestKit.clicker(h, true);
+        player.getAbilities().mayBuild = false;
+        SideTestKit.click(h, player, SideTestKit.wrench(), PIPE, WEST);
+        BlockPos at = pipe.getBlockPos();
+        h.assertTrue(BasePipeBlock.isPullSide(h.getLevel(), at, h.getLevel().getBlockState(at), WEST)
+                && !pipe.isDisconnected(WEST), "The wrench worked in adventure mode");
+        h.assertTrue(player.told.isEmpty(), "Told: " + player.told);
+        h.succeed();
+    }
+
     /** The Settings Copier's paste onto one side asks too. */
     @GameTest(template = EMPTY)
     public static void copierSidePasteAsksTheClaim(GameTestHelper h) {

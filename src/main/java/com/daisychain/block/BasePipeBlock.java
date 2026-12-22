@@ -1234,9 +1234,22 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             if (data != null) {
                 data.dropUpgrades(level, pos);
                 data.dropCover(level, pos);
+                if (level instanceof ServerLevel serverLevel) {
+                    forgetInsertSettings(serverLevel, pos, data);
+                }
             }
         }
         level.removeBlockEntity(pos);
+    }
+
+    /**
+     * The network keeps a copy of each destination's insert settings, and doesn't look at a pipe again when only its
+     * settings went. Dropped with settings still in it, a pipe must be read again, or they would go on counting.
+     */
+    private static void forgetInsertSettings(ServerLevel level, BlockPos pos, PipeDataBlockEntity data) {
+        if (data.hasInsertSettings() || data.hasChannels()) {
+            NetworkManager.get(level).onPipeChanged(pos);
+        }
     }
 
     /**

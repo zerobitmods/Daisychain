@@ -1,5 +1,6 @@
 package com.daisychain.gametest;
 
+import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.block.SideState;
@@ -40,6 +41,28 @@ public final class LiveSettingsTests {
                     + SideTestKit.side(h, PIPE, WEST));
             int moved = SideTestKit.inventory(h, PIPE.east()).countItem(Items.STONE);
             h.assertTrue(moved == 12, "The pasted pull side moved " + moved + " of 12");
+            h.succeed();
+        });
+    }
+
+    /** The same pipe put down without its settings (/setblock, a building tool): its insert filter is gone at once. */
+    @GameTest(template = EMPTY, timeoutTicks = 150)
+    public static void plainPipeOverInsertFilterTakesEverything(GameTestHelper h) {
+        BlockPos second = PIPE.east(), chest = second.east();
+        h.setBlock(PIPE.west(), Blocks.BARREL.defaultBlockState());
+        h.setBlock(chest, Blocks.BARREL.defaultBlockState());
+        SideTestKit.pipe(h, second, ModBlocks.ITEM_PIPE.get(), 0)
+                .setFilterEntry(EAST, 0, new ItemStack(Items.COAL), true, PipeKind.ITEMS);
+        SideTestKit.pipe(h, PIPE, ModBlocks.ITEM_PIPE.get(), 1 << WEST.get3DDataValue());
+        SideTestKit.inventory(h, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 4));
+        h.runAfterDelay(45, () -> {
+            h.assertTrue(SideTestKit.inventory(h, chest).countItem(Items.STONE) == 0, "Setup: the filter isn't used");
+            BlockPos at = h.absolutePos(second);
+            h.getLevel().setBlock(at, h.getLevel().getBlockState(at).setValue(BasePipeBlock.HAS_DATA, false), 3);
+        });
+        h.runAfterDelay(130, () -> {
+            int stone = SideTestKit.inventory(h, chest).countItem(Items.STONE);
+            h.assertTrue(stone == 4, "The filter of the replaced pipe still counts: " + stone + " of 4 stone arrived");
             h.succeed();
         });
     }

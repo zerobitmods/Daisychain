@@ -90,7 +90,13 @@ public final class LeakyHandlers {
         event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.BEEHIVE,
                 (be, side) -> ON.contains(be.getBlockPos()) ? ITEM_SOURCE : null);
         event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.CALIBRATED_SCULK_SENSOR,
-                (be, side) -> ENERGY_SOURCES.get(be.getBlockPos()));
+                (be, side) -> {
+                    EnergySource source = ENERGY_SOURCES.get(be.getBlockPos());
+                    if (source != null && source.lookupThrows) {
+                        throw new IllegalStateException("test block: its capability lookup throws");
+                    }
+                    return source;
+                });
         event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.CALIBRATED_SCULK_SENSOR,
                 (be, side) -> ITEM_SOURCES.get(be.getBlockPos()));
     }
@@ -413,6 +419,8 @@ public final class LeakyHandlers {
 
     /** Energy that gives from its stock inside a transaction it opens and never closes (while leaking). */
     static final class EnergySource extends SnapshotJournal<Long> implements EnergyHandler {
+        /** Asking the block for this storage throws. */
+        boolean lookupThrows;
         /** Times its bug happened (server thread). */
         int bugs;
         /** Step P58: times it was asked to give (any amount). */

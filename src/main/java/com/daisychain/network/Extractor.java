@@ -650,17 +650,21 @@ final class Extractor {
         // reads may ask the block's mod again).
         MoveBatch.flushGroup();
         int bit = 1 << side;
-        if (sourceCaches[side] != null) {
-            sourceCaches[side].getCapability();
-            itemMayAsk &= ~bit;
-        }
-        if (fluidSourceCaches[side] != null) {
-            fluidSourceCaches[side].getCapability();
-            fluidMayAsk &= ~bit;
-        }
-        if (energySourceCaches[side] != null) {
-            energySourceCaches[side].getCapability();
-            energyMayAsk &= ~bit;
+        try {
+            if (sourceCaches[side] != null) {
+                sourceCaches[side].getCapability();
+                itemMayAsk &= ~bit;
+            }
+            if (fluidSourceCaches[side] != null) {
+                fluidSourceCaches[side].getCapability();
+                fluidMayAsk &= ~bit;
+            }
+            if (energySourceCaches[side] != null) {
+                energySourceCaches[side].getCapability();
+                energyMayAsk &= ~bit;
+            }
+        } catch (RuntimeException e) {
+            return false; // its lookup threw: still the same block, so it stays on hold
         }
         return false;
     }

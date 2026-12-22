@@ -2,6 +2,7 @@ package com.daisychain.network;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 
 import javax.annotation.Nullable;
 
@@ -100,5 +101,15 @@ public final class NetworkTestAccess {
 
     public static int closedAfterTick() {
         return TransactionLeaks.afterTick;
+    }
+
+    /**
+     * Takes away every pulling pipe earlier tests left behind. They keep moving things, and the shared root and its
+     * counters belong to the whole server. For the first line of a test that has a batch to itself.
+     */
+    public static void removeOldPipes(ServerLevel level) {
+        for (long pos : NetworkManager.get(level).extractorsByPos.keySet().toLongArray()) {
+            level.removeBlock(BlockPos.of(pos), false);
+        }
     }
 }
