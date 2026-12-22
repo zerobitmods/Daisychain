@@ -669,7 +669,8 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     /**
      * Step 48: which modes a side may be set to, as bits (1 << MODE_...): next to a pipe of this type, normal (link) or
      * disconnected; next to a block this pipe connects to, normal (insert), pull or disconnected; otherwise (air or a
-     * block it can't use) normal or pull. 0 when the neighbor isn't loaded. Used by the server to check a request and by
+     * block it can't use) normal or pull. 0 when the neighbor isn't loaded, and on a side with numbered channels (they
+     * decide what it does; one that is off can be switched on again). Used by the server to check a request and by
      * the Pipe sides screen to grey out the other keys (client side it asks the client level, same rule).
      */
     public int allowedModes(Level level, BlockPos pos, Direction side) {
@@ -680,6 +681,10 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         BlockState neighborState = level.getBlockState(neighborPos);
         if (linksWith(neighborState)) {
             return (1 << MODE_NORMAL) | (1 << MODE_DISCONNECTED);
+        }
+        PipeDataBlockEntity data = getData(level, pos, level.getBlockState(pos));
+        if (data != null && data.channels(side) != null) {
+            return data.isDisconnected(side) ? 1 << MODE_NORMAL : 0;
         }
         boolean inventory = connectsToBlock(level, neighborPos, neighborState, side);
         return inventory ? (1 << MODE_NORMAL) | (1 << MODE_PULL) | (1 << MODE_DISCONNECTED)
@@ -708,10 +713,14 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         boolean neighborIsInventory = !neighborIsPipe && connectsToBlock(level, neighborPos, neighborState, side);
 
         PipeDataBlockEntity data = getData(level,pos,state);
-        if (neighborIsInventory && data != null && data.channels(side) != null) {
+        if (!neighborIsPipe && data != null && data.channels(side) != null) {
+            if (data.isDisconnected(side)) { // switched off while a pipe stood here
+                setSideMode(level, pos, state, side, player, MODE_NORMAL, false);
+                return;
+            }
             data.channels(side).togglePause();
-            player.displayClientMessage(Component.literal(data.channels(side) == null || !data.channels(side).paused()
-                    ? "Channels resumed" : "Channels paused"),true);
+            player.displayClientMessage(Component.translatable(data.channels(side) == null || !data.channels(side).paused()
+                    ? "message.daisychain.channels_resumed" : "message.daisychain.channels_paused"), true);
             return;
         }
         int bit = 1 << side.get3DDataValue();
@@ -760,7 +769,15 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                              boolean announce) {
         PipeDataBlockEntity settings = getData(level,pos,state);
         if (settings != null && settings.channels(side) != null && level.isLoaded(pos.relative(side))
-                && !linksWith(level.getBlockState(pos.relative(side)))) return;
+                && !linksWith(level.getBlockState(pos.relative(side)))) {
+            // Its numbered channels decide what the side does. The one thing left to change here: the link that was
+            // switched off while a pipe stood next to it, or the side would stay dead with no way to reach its settings.
+            if (settings.isDisconnected(side) && target != MODE_DISCONNECTED) {
+                settings.setMasks(settings.extractMask(), settings.disconnectMask() & ~(1 << side.get3DDataValue()));
+                settings.channelsChanged(side);
+            }
+            return;
+        }
         BlockPos neighborPos = pos.relative(side);
         if (!level.isLoaded(neighborPos)) {
             return;
