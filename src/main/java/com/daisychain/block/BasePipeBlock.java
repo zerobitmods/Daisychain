@@ -78,8 +78,6 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     private static final Direction[] DIRECTIONS = Direction.values();
 
     // Step 146: the tube is 6 px (5 to 11), as the models draw it.
-    private static final double CORE_MIN = 5 / 16.0;
-    private static final double CORE_MAX = 11 / 16.0;
     private static final VoxelShape CORE = Block.box(5, 5, 5, 11, 11, 11);
     private static final VoxelShape[] ARMS = {
             Block.box(5, 0, 5, 11, 5, 11), // down
@@ -99,16 +97,13 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             Block.box(14.5, 4, 4, 16, 12, 12) // east
     };
     /**
-     * Step 42a: shapes that match the drawn look, made on first use and kept. Index = arms | pulls << 6 | ghost << 12,
-     * ghost 0-5 = that one ghost arm, 6 = none, 7 = every armless side. Filling a slot twice from two threads is harmless.
+     * Step 42a: shapes that match the drawn look, made on first use and kept. Index = arms | pulls << 6, plus 1 << 12 for
+     * the one with a ghost arm on every armless side. Filling a slot twice from two threads is harmless.
      */
-    private static final VoxelShape[] SHAPE_CACHE = new VoxelShape[1 << 15];
-    private static final int GHOST_NONE = 6;
-    private static final int GHOST_ALL = 7;
+    private static final VoxelShape[] SHAPE_CACHE = new VoxelShape[1 << 13];
     private static final AABB[] ARM_BOUNDS = {
             ARMS[0].bounds(), ARMS[1].bounds(), ARMS[2].bounds(), ARMS[3].bounds(), ARMS[4].bounds(), ARMS[5].bounds()
     };
-    private static final AABB CORE_BOUNDS = CORE.bounds();
 
     protected BasePipeBlock(Properties properties) {
         super(properties);
@@ -264,11 +259,6 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     private static int disconnectMask(BlockGetter level, BlockPos pos, BlockState state) {
         PipeDataBlockEntity data = getData(level, pos, state);
         return data == null ? 0 : data.disconnectMask();
-    }
-
-    private static boolean hasUpgrades(BlockGetter level, BlockPos pos, BlockState state) {
-        PipeDataBlockEntity data = getData(level, pos, state);
-        return data != null && data.hasUpgrades();
     }
 
     /**
@@ -433,7 +423,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 return InteractionResult.sidedSuccess(level.isClientSide());
             }
             if (level instanceof ServerLevel serverLevel && mayEditHere(serverLevel, pos, player)) { // review R12
-                cycleSide(serverLevel, pos, state, targetedSide(state, pos, hit), player, false);
+                cycleSide(serverLevel, pos, state, targetedSide(state, pos, hit), player);
             }
             return InteractionResult.sidedSuccess(level.isClientSide());
         }
@@ -658,7 +648,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     /**
      * Sides facing a block. Step 41 (zerobit): Pull sits in the middle, so the first click from Insert or from Off is
      * Pull, and the click after that goes on to the other end: off -> pull -> insert -> pull -> off ... (see
-     * nextInventoryMode). This list only matters for a backward cycle.
+     * nextInventoryMode).
      */
     private static final int[] INVENTORY_MODES = {MODE_NORMAL, MODE_PULL, MODE_DISCONNECTED};
     /** Nothing next to the side: normal and off look the same (a ghost arm), so it's just ghost <-> pull. */
@@ -700,11 +690,8 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         }
     }
 
-    /**
-     * Steps a side to its next (or previous) mode.
-     * Inventories: normal -> pull -> disconnected -> normal. Pipes: normal <-> disconnected.
-     */
-    private void cycleSide(ServerLevel level, BlockPos pos, BlockState state, Direction side, Player player, boolean backward) {
+    /** Steps a side to its next mode. Inventories: see nextInventoryMode. Pipes: normal <-> disconnected. */
+    private void cycleSide(ServerLevel level, BlockPos pos, BlockState state, Direction side, Player player) {
         BlockPos neighborPos = pos.relative(side);
         if (!level.isLoaded(neighborPos)) {
             return;
@@ -741,9 +728,8 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         }
         // An empty side marked off counts as "ghost" (normal): the next click makes it Pull; leaving Pull makes it
         // normal again, so a block placed there later connects as insert (zerobit's choice).
-        int target = modes == INVENTORY_MODES && !backward
-                ? nextInventoryMode(level, pos, state, side, current)
-                : modes[Math.floorMod(index + (backward ? -1 : 1), modes.length)];
+        int target = modes == INVENTORY_MODES ? nextInventoryMode(level, pos, state, side, current)
+                : modes[(index + 1) % modes.length];
         setSideMode(level, pos, state, side, player, target, true);
     }
 
@@ -1503,7 +1489,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (wrench) {
             int pulls = pullMask(state);
             int mixed = mixedSides(level, pos, state, pulls);
-            if (mixed == 0) return cachedShape(connectionMask(state), pulls, GHOST_ALL);
+            if (mixed == 0) return cachedShape(connectionMask(state), pulls, true);
             // Real arms retain their selection profile. Only missing arms get a wrench target. Asked for several times
             // a frame, so it is kept with the other Mixed outlines (bit 30: the one with wrench targets).
             int arms = connectionMask(state);
@@ -1536,7 +1522,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (cover != CoverShape.NONE) {
             return Shapes.block();
         }
-        return cachedShape(connectionMask(state), pullMask(state), GHOST_NONE);
+        return cachedShape(connectionMask(state), pullMask(state), false);
     }
 
     // ---------------------------------------------------------------- covers (step 127, facades step 3)
@@ -1714,23 +1700,6 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         }
     }
 
-    /**
-     * The pipe's outline as drawn (node, tube, pull caps) plus at most one ghost arm (ghostMask = 0 or one side bit).
-     * Cached, never allocates after the first use.
-     */
-    public static VoxelShape shapeFor(BlockState state, int ghostMask) {
-        if (!(state.getBlock() instanceof BasePipeBlock)) {
-            return Shapes.block();
-        }
-        int ghost = ghostMask == 0 ? GHOST_NONE : Integer.numberOfTrailingZeros(ghostMask) & 7;
-        return cachedShape(connectionMask(state), pullMask(state), Math.min(ghost, GHOST_NONE));
-    }
-
-    /** The arms this pipe really has (connected or pulling sides), as side bits. */
-    public static int armMask(BlockState state) {
-        return state.getBlock() instanceof BasePipeBlock ? connectionMask(state) : 0;
-    }
-
     /** Sides set to disconnected (Off): their ghost arms are drawn red instead of blue. Client and server. */
     public static int offMask(BlockGetter level, BlockPos pos, BlockState state) {
         return state.getBlock() instanceof BasePipeBlock ? disconnectMask(level, pos, state) & 0b111111 : 0;
@@ -1739,11 +1708,6 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     /** The box of one arm, in block coordinates (0 to 1). Index = Direction.get3DDataValue(). */
     public static AABB armBounds(int side) {
         return ARM_BOUNDS[side];
-    }
-
-    /** The middle cube (5 to 11 px), in block coordinates (0 to 1). */
-    public static AABB coreBounds() {
-        return CORE_BOUNDS;
     }
 
     private static int connectionMask(BlockState state) {
@@ -1961,11 +1925,11 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         };
     }
 
-    private static VoxelShape cachedShape(int arms, int pulls, int ghost) {
-        int index = arms | pulls << 6 | ghost << 12;
+    private static VoxelShape cachedShape(int arms, int pulls, boolean ghosts) {
+        int index = arms | pulls << 6 | (ghosts ? 1 << 12 : 0);
         VoxelShape shape = SHAPE_CACHE[index];
         if (shape == null) {
-            shape = buildShape(arms, pulls, ghost);
+            shape = buildShape(arms, pulls, ghosts);
             SHAPE_CACHE[index] = shape;
         }
         return shape;
@@ -1978,7 +1942,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
      * groove is set in, not out), the *_END / *_LONE pieces (they fill the core) and a lone pipe (the 6 px cube).
      * Mixed uses the same simple entity collision as Extract. Its stepped outline is used for clicks.
      */
-    private static VoxelShape buildShape(int arms, int pulls, int ghost) {
+    private static VoxelShape buildShape(int arms, int pulls, boolean ghosts) {
         VoxelShape shape = CORE;
         for (int i = 0; i < 6; i++) {
             if ((arms & (1 << i)) != 0) {
@@ -1990,10 +1954,11 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 shape = Shapes.or(shape, PULL_CAPS[i]);
             }
         }
-        int ghosts = ghost == GHOST_ALL ? ~arms & 0b111111 : ghost < GHOST_NONE ? (1 << ghost) & ~arms : 0;
-        for (int i = 0; i < 6; i++) {
-            if ((ghosts & (1 << i)) != 0) {
-                shape = Shapes.or(shape, ARMS[i]);
+        if (ghosts) {
+            for (int i = 0; i < 6; i++) {
+                if ((arms & (1 << i)) == 0) {
+                    shape = Shapes.or(shape, ARMS[i]);
+                }
             }
         }
         return shape.optimize();

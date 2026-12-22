@@ -392,7 +392,7 @@ public final class ItemFilter {
 
     /**
      * Sets an entry's own Batch / Keep / Fill (UNSET = use the side's). Returns false and changes nothing if the entry
-     * is empty or the value is out of range: batch 0 (Max) .. MAX_BATCH, keep and fill 0 (Off) .. MAX_STOCK.
+     * is empty or the value is out of range (0 = Max / Off, up to the limits of the entry's kind, see PipeKind).
      */
     public boolean setNumber(int slot, int which, int value) {
         if (slot < 0 || slot >= SIZE || which < BATCH || which > FILL || entries[slot].isEmpty()

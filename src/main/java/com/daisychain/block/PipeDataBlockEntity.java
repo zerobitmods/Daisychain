@@ -85,10 +85,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
     public static final int MIN_PRIORITY = -999;
     public static final int MAX_PRIORITY = 999;
 
-    /** Item pipe limits; fluid and energy pipes allow more (PipeKind.maxBatch / maxStock, in mB or FE). */
-    public static final int MAX_BATCH = 1_000_000;
-    public static final int MAX_STOCK = 100_000;
-
     /**
      * Per-resource arrays hold one value per side per resource: index = resource * 6 + side (step 31). Step 170: four
      * resources (24 values); saves with three (18 values) load as they are, the chemical values reading as 0.
@@ -382,14 +378,9 @@ public final class PipeDataBlockEntity extends BlockEntity {
 
     /**
      * Step 109: the energy storage this pipe shows on one side: only pull sides of energy and universal pipes have one
-     * (it takes pushed energy and passes it straight on). Null on every other side (step F68: getCapability shows
+     * (it takes pushed energy and passes it straight on). Empty on every other side (step F68: getCapability shows
      * NoEnergy there).
      */
-    @Nullable
-    public IEnergyStorage energyInput(@Nullable Direction side) {
-        return energyInputOptional(side).resolve().orElse(null);
-    }
-
     private LazyOptional<IEnergyStorage> energyInputOptional(@Nullable Direction side) {
         if (side == null || isRemoved() || !offersEnergyInput(currentState(), side)) {
             return LazyOptional.empty();
@@ -672,13 +663,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
     /** False if this insert side is switched off for that resource (the destination gets none of it). */
     public boolean acceptsResource(Direction side, int resource) {
         return (insertOffBits & (1 << slot(side, resource))) == 0;
-    }
-
-    /** True for settings with one value per resource (the rest are shared by the whole side). */
-    public static boolean isResourceSetting(int setting) {
-        return setting == SETTING_FILTER_DENY || setting == SETTING_BATCH || setting == SETTING_KEEP
-                || setting == SETTING_FILL || setting == SETTING_INSERT_DENY || setting == SETTING_MAX_STOCK
-                || setting == SETTING_PULL_OFF || setting == SETTING_INSERT_OFF;
     }
 
     /** Insert side Max stock for this resource (0 = off). */
