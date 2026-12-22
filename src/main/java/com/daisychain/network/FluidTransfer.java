@@ -430,8 +430,8 @@ final class FluidTransfer {
     }
 
     /**
-     * One safe move of up to most mB of offer's fluid into target. Returns mB that ended up in the target, 0 if it takes
-     * none (or the source won't give this little), or -1 if the source no longer has the fluid. Step F109: if the
+     * One safe move of up to most mB of offer's fluid into target. Returns mB that ended up in the target, 0 if it
+     * takes none (or the source won't give this little), or -1 if the source no longer has the fluid. Step F109: if the
      * target's handler throws, any fluid already drained is put back, the destination is left alone for a while
      * (HandlerFailures) and this answers 0.
      */

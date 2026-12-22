@@ -656,8 +656,9 @@ public final class PipeNetwork {
         }
 
         /**
-         * Items, fluids and energy skip this destination until a game time, because its handler threw (HandlerFailures).
-         * Kept in the shared TargetCaps, so a network rebuild doesn't forget it and every channel of the face knows.
+         * Items, fluids and energy skip this destination until a game time, because its handler threw
+         * (HandlerFailures). Kept in the shared TargetCaps, so a network rebuild doesn't forget it and every channel of
+         * the face knows.
          */
         void hold(ServerLevel level, long until) {
             caps.failedUntil = until;

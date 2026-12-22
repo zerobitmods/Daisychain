@@ -106,7 +106,8 @@ final class EnergyTransfer {
             // config).
             int sideInterval = UpgradeSpeeds.energyInterval(best);
             for (int t = 0; t < row.length; t++) {
-                long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval / Math.max(1, UpgradeSpeeds.energyInterval(t));
+                long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval
+                        / Math.max(1, UpgradeSpeeds.energyInterval(t));
                 row[t] = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, cap));
             }
         }
@@ -139,7 +140,8 @@ final class EnergyTransfer {
         } catch (RuntimeException e) {
             HandlerFailures.side(extractor, side, e);
         }
-        // Also after a throw: what the destinations already got must be paid for by the pushing block, or it is doubled.
+        // Also after a throw: what the destinations already got must be paid for by the pushing block, or it is
+        // doubled.
         int taken = source.taken;
         source.offer(0);
         return taken;
