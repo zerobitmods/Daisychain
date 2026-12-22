@@ -262,7 +262,6 @@ public final class WrenchCoverOverlay {
             RANDOM.setSeed(state.getSeed(pos));
             minecraft.getModelManager().getBlockStateModelSet().get(cover).collectParts(level, pos, cover, RANDOM,
                     parts);
-            List<BlockTintSource> tints = minecraft.getBlockColors().getTintSources(cover);
             for (BlockStateModelPart part : parts) {
                 for (int d = 0; d <= DIRECTIONS.length; d++) {
                     Direction side = d < DIRECTIONS.length ? DIRECTIONS[d] : null;
@@ -277,8 +276,7 @@ public final class WrenchCoverOverlay {
                     }
                     for (BakedQuad quad : part.getQuads(side)) {
                         int index = quad.materialInfo().tintIndex();
-                        int rgb = index >= 0 && index < tints.size()
-                                ? tints.get(index).colorInWorld(cover, level, pos) & 0xFFFFFF : 0xFFFFFF;
+                        int rgb = index >= 0 ? PipeColors.coverColor(cover, level, pos, index) : 0xFFFFFF;
                         if (!hologram && quad.materialInfo().shade()) {
                             rgb = shaded(rgb, level.cardinalLighting().byFace(quad.direction()));
                         }

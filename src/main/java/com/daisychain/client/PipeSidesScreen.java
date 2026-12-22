@@ -368,7 +368,7 @@ public final class PipeSidesScreen extends Screen {
             modeKeys[k].active = keyAllowed(k);
             MutableComponent tip = Component.translatable("screen.daisychain.sides.mode_help." + KEY_NAMES[k]);
             if (!modeKeys[k].active) {
-                tip.append("\n").append(Component.translatable(hasChannels[selected]
+                tip.append("\n").append(Component.translatable(hasChannels[selected] && hasSettings[selected]
                         ? "screen.daisychain.sides.mode_channels" : "screen.daisychain.sides.mode_unavailable")
                         .withStyle(ChatFormatting.DARK_GRAY));
             }

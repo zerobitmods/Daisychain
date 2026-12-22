@@ -3,6 +3,7 @@ package com.daisychain.client;
 import com.daisychain.Daisychain;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -109,6 +110,7 @@ public final class WrenchSeeThrough {
         LevelRenderer renderer = minecraft.levelRenderer;
         ChunkPos center = minecraft.player.chunkPosition();
         int radius = minecraft.options.getEffectiveRenderDistance() + 1;
+        LongOpenHashSet sections = new LongOpenHashSet();
         for (int x = center.x() - radius; x <= center.x() + radius; x++) {
             for (int z = center.z() - radius; z <= center.z() + radius; z++) {
                 LevelChunk chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
@@ -120,12 +122,17 @@ public final class WrenchSeeThrough {
                         BlockPos pos = blockEntity.getBlockPos();
                         // Step 146: the neighbors too, so a plain pipe next door (maybe in the next section)
                         // drops its end cap toward this one while the wrench shows the pipe inside.
-                        // setBlocksDirty adds that one block on every side by itself.
-                        renderer.setBlocksDirty(pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY(), pos.getZ());
+                        // Collected per section: many pipes share one, and LevelRenderer.setBlocksDirty reaches the
+                        // neighbors by itself only in vanilla (Sodium and Embeddium replace it and don't).
+                        SectionPos.betweenClosedStream(pos.getX() - 1 >> 4, pos.getY() - 1 >> 4, pos.getZ() - 1 >> 4,
+                                        pos.getX() + 1 >> 4, pos.getY() + 1 >> 4, pos.getZ() + 1 >> 4)
+                                .forEach(section -> sections.add(section.asLong()));
                     }
                 }
             }
         }
+        sections.forEach(section -> renderer.setSectionDirty(SectionPos.x(section), SectionPos.y(section),
+                SectionPos.z(section)));
     }
 
     /** Wrench out: re-mesh the sections that were drawn see-through. */
