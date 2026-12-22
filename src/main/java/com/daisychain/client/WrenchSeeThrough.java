@@ -123,8 +123,8 @@ public final class WrenchSeeThrough {
                         BlockPos pos = blockEntity.getBlockPos();
                         // Step 146: the neighbors too, so a plain pipe next door (maybe in the next section)
                         // drops its end cap toward this one while the wrench shows the pipe inside.
-                        renderer.setBlocksDirty(pos.getX() - 1, pos.getY() - 1, pos.getZ() - 1,
-                                pos.getX() + 1, pos.getY() + 1, pos.getZ() + 1);
+                        // setBlocksDirty adds that one block on every side by itself.
+                        renderer.setBlocksDirty(pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY(), pos.getZ());
                     }
                 }
             }

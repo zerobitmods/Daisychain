@@ -150,44 +150,56 @@ final class DaisyGui {
      */
     static void slotGrid(GuiGraphics graphics, int x, int y, int cols, int rows, int edge) {
         round(graphics, x - 1, y - 1, x + cols * 18 + 1, y + rows * 18 + 1, edge, 1);
-        for (int r = 0; r < rows; r++) {
-            for (int c = 0; c < cols; c++) {
-                int cx = x + c * 18 + 1;
-                int cy = y + r * 18 + 1;
-                graphics.fill(cx, cy, cx + 16, cy + 16, SLOT);
+        graphics.drawManaged(() -> {
+            for (int r = 0; r < rows; r++) {
+                for (int c = 0; c < cols; c++) {
+                    int cx = x + c * 18 + 1;
+                    int cy = y + r * 18 + 1;
+                    graphics.fill(cx, cy, cx + 16, cy + 16, SLOT);
+                }
             }
-        }
+        });
     }
+
+    // Every fill is its own draw call unless it is inside drawManaged, which sends them together in the same order. The
+    // shapes below and the slots above are made of many small fills. Never call one of them from inside another's
+    // drawManaged: the inner one would end the outer one's batch.
 
     /** A filled rectangle (x0,y0)-(x1,y1) with pixel-rounded corners: r pixels cut off as a staircase. */
     static void round(GuiGraphics graphics, int x0, int y0, int x1, int y1, int color, int r) {
-        for (int i = 0; i <= r; i++) {
-            int inset = r - i;
-            graphics.fill(x0 + inset, y0 + i, x1 - inset, y1 - i, color);
-        }
+        graphics.drawManaged(() -> {
+            for (int i = 0; i <= r; i++) {
+                int inset = r - i;
+                graphics.fill(x0 + inset, y0 + i, x1 - inset, y1 - i, color);
+            }
+        });
     }
 
     /** Like round, but only the left corners (tabs that join a panel on their right). */
     static void roundLeft(GuiGraphics graphics, int x0, int y0, int x1, int y1, int color, int r) {
-        for (int i = 0; i <= r; i++) {
-            graphics.fill(x0 + r - i, y0 + i, x1, y1 - i, color);
-        }
+        graphics.drawManaged(() -> {
+            for (int i = 0; i <= r; i++) {
+                graphics.fill(x0 + r - i, y0 + i, x1, y1 - i, color);
+            }
+        });
     }
 
     static void icon(GuiGraphics graphics, int x, int y, String[] rows, int color) {
-        for (int r = 0; r < rows.length; r++) {
-            String row = rows[r];
-            int start = -1;
-            for (int c = 0; c <= row.length(); c++) {
-                boolean on = c < row.length() && row.charAt(c) == '#';
-                if (on && start < 0) {
-                    start = c;
-                } else if (!on && start >= 0) {
-                    graphics.fill(x + start, y + r, x + c, y + r + 1, color);
-                    start = -1;
+        graphics.drawManaged(() -> {
+            for (int r = 0; r < rows.length; r++) {
+                String row = rows[r];
+                int start = -1;
+                for (int c = 0; c <= row.length(); c++) {
+                    boolean on = c < row.length() && row.charAt(c) == '#';
+                    if (on && start < 0) {
+                        start = c;
+                    } else if (!on && start >= 0) {
+                        graphics.fill(x + start, y + r, x + c, y + r + 1, color);
+                        start = -1;
+                    }
                 }
             }
-        }
+        });
     }
 
     static void hline(GuiGraphics graphics, int x, int y, int length, int color) {
