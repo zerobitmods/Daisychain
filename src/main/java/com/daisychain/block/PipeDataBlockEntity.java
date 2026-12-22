@@ -788,14 +788,20 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (!com.daisychain.network.Loaded.isLoaded(world, neighbor)) {
             return 0;
         }
+        ItemFilter current = filterArray(insert)[slot(side, resource)];
+        if (current != null && current.isFull()) {
+            return 0; // nothing could be added: don't read the block
+        }
         java.util.List<ItemStack> found = new java.util.ArrayList<>();
+        // An item is listed once whatever its data, so only its first stack is copied (and measured by the filter).
+        java.util.Set<Item> seen = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
         if (resource == PipeKind.ITEMS) {
             net.neoforged.neoforge.items.IItemHandler handler = world.getCapability(
                     net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, neighbor, side.getOpposite());
             if (handler != null) {
                 for (int slot = 0; slot < Math.min(handler.getSlots(), maxSlots); slot++) {
                     ItemStack stack = handler.getStackInSlot(slot);
-                    if (!stack.isEmpty()) {
+                    if (!stack.isEmpty() && seen.add(stack.getItem())) {
                         found.add(stack.copyWithCount(1));
                     }
                 }

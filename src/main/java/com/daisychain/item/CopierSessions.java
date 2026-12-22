@@ -213,6 +213,23 @@ public final class CopierSessions {
             }
         }
 
+        /** Game time from which the undo and redo keys work again. */
+        private long nextKey = Long.MIN_VALUE;
+
+        /**
+         * True if the undo (or redo) key may run now. One press counts per tick, and a big batch makes the next wait a
+         * little (a tick per 64 sides, 5 seconds at most): each side is checked, copied and pasted again, and a modified
+         * client could send both keys in turn as fast as it likes.
+         */
+        public boolean useKey(boolean redoKey, long now) {
+            if (now < nextKey) {
+                return false;
+            }
+            Batch batch = redoKey ? redo.peekFirst() : history.peekFirst();
+            nextKey = now + 1 + (batch == null ? 0 : Math.min(batch.changes.size() / 64, STREAK_TICKS));
+            return true;
+        }
+
         /** The batch the current paste is adding to, or null. */
         @Nullable
         public Batch openBatch() {
