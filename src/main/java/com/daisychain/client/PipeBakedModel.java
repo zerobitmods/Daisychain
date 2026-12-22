@@ -61,7 +61,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * see-through: the pipe's own quads (cutout layer) plus the cover's quads faded to {@link #FADE_ALPHA}.
  * Step 129c: the faded cover is no longer in the chunk mesh (translucent chunk faces write depth and are sorted per
  * section, so overlapping faded faces hid each other and flickered). {@link WrenchCoverOverlay} draws it from its own
- * buffer with depth writing off; it asks this model for the faded quads with {@link #OVERLAY} set. Pipe faces on the block surface sit 1/8 pixel inside so they don't flicker against the faded cover.
+ * buffer with depth writing off. Pipe faces on the block surface sit 1/8 pixel inside so they don't flicker against the faded cover.
  * Under an opaque cover the light inside the block is 0, so the pipe's quads get the brightest light of the six
  * neighbors baked in as a floor (NeoForge keeps the brighter of baked and world light). These quads are cached
  * separately and dropped when the wrench goes away. Tinted cover quads always carry {@link #COVER_TINT_OFFSET}, so
@@ -95,29 +95,18 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
      * into the pipe's quads: block light | sky light << 4 (0 under see-through covers, which let light in).
      */
     static final ModelProperty<Integer> SEE_THROUGH = new ModelProperty<>();
-    /** Step 129: the position's model seed, so the faded cover picks the same variant as when it's drawn solid. */
-    static final ModelProperty<Long> COVER_SEED = new ModelProperty<>();
     /** Step F61 (135): bit per side (get3DDataValue) whose neighbor is a pipe with the same cover: that face isn't drawn. */
     static final ModelProperty<Integer> SAME_COVER_SIDES = new ModelProperty<>();
-    /** Step F61 (135): packed light for the hologram (block 15, sky 15). */
-    private static final int FULL_BRIGHT = 0x00F000F0;
-    /** Step 129c: set only by WrenchCoverOverlay: getQuads returns the faded cover alone (any render type). */
-    static final ModelProperty<Boolean> OVERLAY = new ModelProperty<>();
     /**
      * Step 129: added to the tint index of tinted cover quads (leaves, grass), so they don't collide with the pipe's own
-     * tint indexes (0-14). PipeColors subtracts it again and asks the cover's block colors.
+     * tint indexes (0-15). PipeColors subtracts it again and asks the cover's block colors.
      */
     public static final int COVER_TINT_OFFSET = 1000;
-    /** Step 129: how opaque a cover is while a wrench is held (0-255; 102 = 40%). */
+    /** Step 129: how opaque a cover is while a wrench is held (0-255; 102 = 40%). Drawn by WrenchCoverOverlay. */
     static final int FADE_ALPHA = 102;
     /** Step 146: the transparent facade hologram's opacity: its texture's alpha times this / 255. */
     static final int HOLOGRAM_ALPHA = 128;
-    /**
-     * Step 129: a random for asking the cover model its layers and quads inside getQuads, reseeded with COVER_SEED each
-     * time. The renderer's own random is used up by weighted models after the first call.
-     */
-    private static final ThreadLocal<RandomSource> LAYER_RANDOM = ThreadLocal.withInitial(RandomSource::create);
-    /** Step 129: the faded cover's layer. */
+
     static final int LINK = 0;
     static final int INSERT = 1;
     static final int PULL = 2;
@@ -175,18 +164,15 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
     private final BakedModel[][] plugs;
     /** Step 146: drawn only when all six sides are connected (no core face is drawn then). */
     private final BakedModel coreAll;
-    /** Step 151: break and hit particles show the pipe's body texture (the node's particle is an old pre-thin image). */
-    private final net.minecraft.resources.ResourceLocation particleTexture;
 
     PipeBakedModel(BakedModel node, BakedModel[][] cores, BakedModel[][] pieces, BakedModel[][] plugs,
-                   BakedModel coreAll, net.minecraft.resources.ResourceLocation particleTexture) {
+                   BakedModel coreAll) {
         super(node);
         this.node = node;
         this.cores = cores;
         this.pieces = pieces;
         this.plugs = plugs;
         this.coreAll = coreAll;
-        this.particleTexture = particleTexture;
     }
 
     /** Which of the four sides around this side have arms (see PERPENDICULAR). */
@@ -232,8 +218,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
                 // Step 129: wrench in hand, so the pipe is drawn too (no end caps: covered neighbors show their pipe).
                 int light = state.getValue(BasePipeBlock.COVER) == CoverShape.SOLID ? lightFloor(level, pos) : 0;
                 builder.with(INSERT_SIDES, sideBits(level, pos, state, false) | mixedBits)
-                        .with(SEE_THROUGH, light | continuingSides(level, pos, state) << 8) // step 207
-                        .with(COVER_SEED, state.getSeed(pos));
+                        .with(SEE_THROUGH, light | continuingSides(level, pos, state) << 8); // step 207
             }
             return builder.build();
         }
@@ -283,7 +268,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
     }
 
     /** Step F61 (135): true if this face of the cover touches a neighbor with the same cover. */
-    private static boolean sharedFace(ModelData data, @Nullable Direction side) {
+    static boolean sharedFace(ModelData data, @Nullable Direction side) {
         if (side == null) {
             return false;
         }
@@ -345,10 +330,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
         BlockState cover = extraData.get(PipeDataBlockEntity.COVER_MODEL);
         Integer seeThrough = extraData.get(SEE_THROUGH);
         if (cover != null && seeThrough != null) {
-            // Step 129: wrench in hand. Step 129c: the faded cover only for WrenchCoverOverlay; chunk meshes get the pipe.
-            if (extraData.get(OVERLAY) != null) {
-                return sharedFace(extraData, side) ? List.of() : fadedCover(cover, side, extraData);
-            }
+            // Step 129: wrench in hand. Step 129c: only the pipe; WrenchCoverOverlay draws the faded cover.
             return seeThroughPipe(state, side, rand, extraData, renderType, seeThrough);
         }
         if (cover != null && (FacadeItem.isTransparent(cover) || sharedFace(extraData, side))) {
@@ -408,70 +390,6 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
     }
 
     /**
-     * Step 129: the cover's quads from all of its own render layers, faded to FADE_ALPHA (drawn in the translucent
-     * layer). Only while a chunk section with a covered pipe is built and a wrench is held; never per frame.
-     */
-    private static List<BakedQuad> fadedCover(BlockState cover, @Nullable Direction side, ModelData extraData) {
-        Long stored = extraData.get(COVER_SEED);
-        long seed = stored == null ? 42L : stored;
-        RandomSource random = LAYER_RANDOM.get();
-        try {
-            BakedModel model = coverModel(cover);
-            ModelData data = coverData(extraData);
-            random.setSeed(seed);
-            ChunkRenderTypeSet layers = model.getRenderTypes(cover, random, data);
-            List<BakedQuad> faded = new ArrayList<>();
-            for (RenderType layer : layers) {
-                random.setSeed(seed);
-                List<BakedQuad> quads = model.getQuads(cover, side, random, data, layer);
-                for (int i = 0; i < quads.size(); i++) {
-                    BakedQuad quad = quads.get(i);
-                    if (!faded.contains(quad)) {
-                        faded.add(quad);
-                    }
-                }
-            }
-            boolean glow = FacadeItem.isTransparent(cover); // step F61 (134/135): the hologram isn't faded, it glows
-            for (int i = 0; i < faded.size(); i++) {
-                faded.set(i, glow ? glowingQuad(faded.get(i), HOLOGRAM_ALPHA) : fadedQuad(faded.get(i)));
-            }
-            return faded;
-        } catch (RuntimeException e) {
-            warnCover(cover, e);
-            return List.of(); // the pipe alone
-        }
-    }
-
-    /** Step 129: a copy with its vertex alpha scaled down to FADE_ALPHA, tint index moved by COVER_TINT_OFFSET. */
-    private static BakedQuad fadedQuad(BakedQuad quad) {
-        int[] vertices = quad.getVertices().clone();
-        int stride = vertices.length / 4;
-        for (int v = 0; v < 4; v++) {
-            int color = vertices[v * stride + 3]; // BLOCK format: x, y, z, color (ABGR), u, v, light, normal
-            int alpha = (color >>> 24) * FADE_ALPHA / 255;
-            vertices[v * stride + 3] = (color & 0x00FFFFFF) | alpha << 24;
-        }
-        return new BakedQuad(vertices, quad.isTinted() ? quad.getTintIndex() + COVER_TINT_OFFSET : quad.getTintIndex(),
-                quad.getDirection(), quad.getSprite(), quad.isShade(), quad.hasAmbientOcclusion());
-    }
-
-    /**
-     * Step F61 (135): the hologram's quad lit full-bright: light 15/15 baked in (Forge keeps the brighter of baked and
-     * world light), no side shading, no ambient occlusion, so it glows evenly in caves and at night.
-     */
-    private static BakedQuad glowingQuad(BakedQuad quad, int fade) {
-        int[] vertices = quad.getVertices().clone();
-        int stride = vertices.length / 4;
-        for (int v = 0; v < 4; v++) {
-            vertices[v * stride + 6] = FULL_BRIGHT; // BLOCK format: x, y, z, color, u, v, light, normal
-            int color = vertices[v * stride + 3]; // color (ABGR): alpha scaled down like fadedQuad
-            vertices[v * stride + 3] = (color & 0x00FFFFFF) | ((color >>> 24) * fade / 255) << 24;
-        }
-        return new BakedQuad(vertices, quad.isTinted() ? quad.getTintIndex() + COVER_TINT_OFFSET : quad.getTintIndex(),
-                quad.getDirection(), quad.getSprite(), false, false);
-    }
-
-    /**
      * Step 129: tinted cover quads get COVER_TINT_OFFSET so PipeColors knows they are the cover's. The list is only
      * copied when one of its quads is tinted (leaves, grass); plain covers are returned as they are.
      */
@@ -519,27 +437,23 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
     @Override
     public TextureAtlasSprite getParticleIcon(ModelData data) {
         BlockState cover = data.get(PipeDataBlockEntity.COVER_MODEL);
-        // Step 129: while see-through, only the overlay's faded cover (129c) uses the cover's setting; the pipe keeps its own.
+        // Step 129: while see-through, the pipe is drawn, with its own particles.
         // Step F61 (134): an invisible pipe breaks with pipe bits.
-        if (cover != null && !FacadeItem.isTransparent(cover)
-                && (data.get(SEE_THROUGH) == null || data.get(OVERLAY) != null)) {
+        if (cover != null && !FacadeItem.isTransparent(cover) && data.get(SEE_THROUGH) == null) {
             try {
                 return coverModel(cover).getParticleIcon(coverData(data));
             } catch (RuntimeException e) {
                 warnCover(cover, e);
             }
         }
-        // Step 151: the body texture, tinted by PipeParticles (looked up per call: a cheap map lookup, and always the
-        // current atlas after a resource reload).
-        return Minecraft.getInstance().getTextureAtlas(net.minecraft.world.inventory.InventoryMenu.BLOCK_ATLAS)
-                .apply(particleTexture);
+        return super.getParticleIcon(data); // step 151: the body texture, tinted by PipeParticles
     }
 
     private static BakedModel coverModel(BlockState cover) {
         return Minecraft.getInstance().getBlockRenderer().getBlockModel(cover);
     }
 
-    private static ModelData coverData(ModelData data) {
+    static ModelData coverData(ModelData data) {
         ModelData coverData = data.get(COVER_DATA);
         return coverData == null ? ModelData.EMPTY : coverData;
     }

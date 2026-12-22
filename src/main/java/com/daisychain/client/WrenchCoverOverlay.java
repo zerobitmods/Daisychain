@@ -4,6 +4,7 @@ import com.daisychain.Daisychain;
 import com.daisychain.block.CoverShape;
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
+import com.daisychain.item.FacadeItem;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -93,6 +94,8 @@ public final class WrenchCoverOverlay {
     private static final Matrix4f MODEL_VIEW = new Matrix4f();
     private static final PoseStack POSE = new PoseStack();
     private static final RandomSource RANDOM = RandomSource.create();
+    /** Scratch for addPipe: one side of the cover, from all of its layers (client thread only). */
+    private static final List<BakedQuad> COVER_QUADS = new ArrayList<>();
     private static final BlockPos.MutableBlockPos NEXT = new BlockPos.MutableBlockPos();
     private static final float[] SHADE = new float[4];
     private static final int[] LIGHT = new int[4];
@@ -179,7 +182,7 @@ public final class WrenchCoverOverlay {
             addNeighborFaces(minecraft, level, dispatcher, builder, covered.get(i).getBlockPos());
         }
         for (int i = 0; i < covered.size(); i++) {
-            if (addPipe(minecraft, level, dispatcher, builder, covered.get(i), translucent)) {
+            if (addPipe(level, dispatcher, builder, covered.get(i))) {
                 pipes++;
             }
         }
@@ -207,22 +210,25 @@ public final class WrenchCoverOverlay {
      * ModelBlockRenderer.tesselateBlock or putBulkData. Renderer mods replace those in different ways (Embeddium/Xenon
      * replace putBulkData, F66; Sodium 0.6 on NeoForge takes over tesselateBlock), and some drop the faded covers'
      * vertex alpha: opaque, dark covers with the wrench. Lit flat with the brightest light around the pipe (the cover's
-     * own spot is dark: it blocks light), like the neighbor faces (129d); the hologram's glowing quads keep their baked
-     * full light.
+     * own spot is dark: it blocks light), like the neighbor faces (129d); the hologram is full-bright.
      */
-    private static boolean addPipe(Minecraft minecraft, ClientLevel level, BlockRenderDispatcher dispatcher,
-                                   VertexConsumer builder, PipeDataBlockEntity data, RenderType translucent) {
+    private static boolean addPipe(ClientLevel level, BlockRenderDispatcher dispatcher, VertexConsumer builder,
+                                   PipeDataBlockEntity data) {
         BlockPos pos = data.getBlockPos();
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof BasePipeBlock)) {
             return false;
         }
-        BakedModel model = dispatcher.getBlockModel(state);
-        ModelData modelData = model.getModelData(level, pos, state, data.getModelData());
-        if (modelData.get(PipeBakedModel.SEE_THROUGH) == null) {
+        ModelData modelData = dispatcher.getBlockModel(state).getModelData(level, pos, state, data.getModelData());
+        BlockState cover = modelData.get(PipeDataBlockEntity.COVER_MODEL);
+        if (cover == null || modelData.get(PipeBakedModel.SEE_THROUGH) == null) {
             return false; // not a covered pipe as far as the model is concerned
         }
-        modelData = modelData.derive().with(PipeBakedModel.OVERLAY, Boolean.TRUE).build();
+        BakedModel model = dispatcher.getBlockModel(cover);
+        ModelData coverData = PipeBakedModel.coverData(modelData);
+        // Step 135: the transparent cover's hologram isn't faded as much, but full-bright and unshaded.
+        boolean glow = FacadeItem.isTransparent(cover);
+        int fade = glow ? PipeBakedModel.HOLOGRAM_ALPHA : PipeBakedModel.FADE_ALPHA;
         POSE.pushPose();
         POSE.translate(pos.getX() - ORIGIN.getX(), pos.getY() - ORIGIN.getY(), pos.getZ() - ORIGIN.getZ());
         try {
@@ -231,24 +237,37 @@ public final class WrenchCoverOverlay {
             long seed = state.getSeed(pos);
             for (int d = 0; d <= DIRECTIONS.length; d++) {
                 Direction side = d < DIRECTIONS.length ? DIRECTIONS[d] : null;
+                if (PipeBakedModel.sharedFace(modelData, side)) {
+                    continue; // step 135: shared with a neighbor wearing the same cover
+                }
                 if (side != null && !Block.shouldRenderFace(state, level, pos, side, NEXT.setWithOffset(pos, side))) {
                     continue; // hidden by the block next to it, as in a chunk mesh
                 }
+                COVER_QUADS.clear();
                 RANDOM.setSeed(seed);
-                List<BakedQuad> quads = model.getQuads(state, side, RANDOM, modelData, translucent);
-                for (int i = 0; i < quads.size(); i++) {
-                    BakedQuad quad = quads.get(i);
+                for (RenderType layer : model.getRenderTypes(cover, RANDOM, coverData)) {
+                    RANDOM.setSeed(seed); // the same variant as when the cover is drawn solid
+                    List<BakedQuad> quads = model.getQuads(cover, side, RANDOM, coverData, layer);
+                    for (int i = 0; i < quads.size(); i++) {
+                        if (!COVER_QUADS.contains(quads.get(i))) { // a model may give one face for several layers
+                            COVER_QUADS.add(quads.get(i));
+                        }
+                    }
+                }
+                for (int i = 0; i < COVER_QUADS.size(); i++) {
+                    BakedQuad quad = COVER_QUADS.get(i);
                     float r = 1.0F;
                     float g = 1.0F;
                     float b = 1.0F;
                     if (quad.isTinted()) {
-                        int color = minecraft.getBlockColors().getColor(state, level, pos, quad.getTintIndex());
+                        int color = PipeColors.coverColor(cover, level, pos, quad.getTintIndex());
                         r = (color >> 16 & 255) / 255.0F;
                         g = (color >> 8 & 255) / 255.0F;
                         b = (color & 255) / 255.0F;
                     }
-                    float shade = level.getShade(quad.getDirection(), quad.isShade());
-                    writeQuad(builder, POSE.last(), quad, r * shade, g * shade, b * shade, light);
+                    float shade = level.getShade(quad.getDirection(), !glow && quad.isShade());
+                    writeQuad(builder, POSE.last(), quad, r * shade, g * shade, b * shade, fade,
+                            glow ? LightTexture.FULL_BRIGHT : light);
                 }
             }
             return true;
@@ -397,13 +416,13 @@ public final class WrenchCoverOverlay {
 
     /**
      * Step F67 (port of 140): one quad, written one vertex at a time with the plain 14-argument vertex call, which
-     * carries the color (and its alpha) as given: position through the pose, the quad's own vertex color (its alpha is
-     * the cover's fade) times r/g/b, its texture coordinates, and the brighter of its baked light and the given light
-     * (glowing quads keep their full light). Like putBulkData reading the vertex alpha (normals from the face, not
+     * carries the color (and its alpha) as given: position through the pose, the quad's own vertex color times r/g/b, its
+     * alpha scaled down to fade (0-255), its texture coordinates, and the brighter of its baked light and the given
+     * light. Like putBulkData reading the vertex alpha (normals from the face, not
      * baked per-vertex normals), without depending on how a renderer mod replaced that.
      */
     private static void writeQuad(VertexConsumer out, PoseStack.Pose pose, BakedQuad quad, float r, float g, float b,
-                                  int light) {
+                                  int fade, int light) {
         int[] vertices = quad.getVertices();
         int stride = vertices.length / 4; // BLOCK format: x, y, z, color (ABGR), u, v, light, normal
         net.minecraft.core.Vec3i normal = quad.getDirection().getNormal();
@@ -418,7 +437,7 @@ public final class WrenchCoverOverlay {
             int lit = Math.max(baked & 0xFFFF, light & 0xFFFF) | Math.max(baked >>> 16, light >>> 16) << 16;
             out.vertex(POSITION.x(), POSITION.y(), POSITION.z(),
                     Math.min((abgr & 255) / 255.0F * r, 1.0F), Math.min((abgr >> 8 & 255) / 255.0F * g, 1.0F),
-                    Math.min((abgr >> 16 & 255) / 255.0F * b, 1.0F), (abgr >>> 24) / 255.0F,
+                    Math.min((abgr >> 16 & 255) / 255.0F * b, 1.0F), (abgr >>> 24) * fade / 255 / 255.0F,
                     Float.intBitsToFloat(vertices[o + 4]), Float.intBitsToFloat(vertices[o + 5]),
                     OverlayTexture.NO_OVERLAY, lit, NORMAL.x(), NORMAL.y(), NORMAL.z());
         }
