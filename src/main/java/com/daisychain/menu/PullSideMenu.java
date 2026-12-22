@@ -113,11 +113,12 @@ public final class PullSideMenu extends AbstractContainerMenu {
     public int channel() { return channel; }
 
     public enum OverviewStatus {
-        ON("On"), OFF("Off"), PAUSED("Paused");
+        ON("screen.daisychain.channel.on"), OFF("screen.daisychain.channel.off"), PAUSED("screen.daisychain.channel.paused");
 
-        public final String text;
+        /** Language key. */
+        public final String key;
 
-        OverviewStatus(String text) { this.text = text; }
+        OverviewStatus(String key) { this.key = key; }
     }
 
     /** For a populated row. Show configured state even when the resource is idle or waiting for a match. */

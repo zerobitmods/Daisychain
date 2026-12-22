@@ -403,7 +403,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         resumeKey = deleteKey = null;
         if (overview) {
             shownChannels = channelState();
-            addRenderableWidget(DaisyKey.text(dx+106,y+5,37,13,() -> DaisyGui.styled("Back"),
+            Component back = Component.translatable("screen.daisychain.channel.back");
+            addRenderableWidget(DaisyKey.text(dx+106,y+5,37,13,() -> back,
                     () -> false,DaisyGui.ON,DaisyGui.TEXT,() -> showOverview(false)));
             int space = drawerHeight-24;
             for (int i=0; i<8; i++) {
@@ -567,7 +568,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         private final int index;
 
         ChannelRow(int x, int y, int h, int index) {
-            super(x,y,DRAWER_RIGHT-DRAWER_PAD,h,Component.literal("Channel "+(index+1)));
+            super(x,y,DRAWER_RIGHT-DRAWER_PAD,h,Component.translatable("screen.daisychain.channel.number",index+1));
             this.index = index;
         }
 
@@ -588,7 +589,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             if (rule != null) g.fill(x,y+2,x+2,y+height-2,input ? DaisyGui.INSERT : DaisyGui.PULL);
             DaisyGui.text(g,font,DaisyGui.styled(Integer.toString(index+1)),x+5,mid,ink);
             if (rule == null) {
-                DaisyGui.text(g,font,DaisyGui.styled("Empty"),x+17,mid,DaisyGui.DIM);
+                DaisyGui.text(g,font,Component.translatable("screen.daisychain.channel.empty"),x+17,mid,DaisyGui.DIM);
                 return;
             }
             var status = menu.overviewStatus(pipe,index);
@@ -598,12 +599,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 case ON -> DaisyGui.GREEN;
             };
             String name = pipe.channelName(side,index);
-            var state = DaisyGui.styled(status.text);
+            var state = Component.translatable(status.key);
             int right = x+width-3;
             int top = y+(height-16)/2;
-            DaisyGui.text(g,font,fitted(Component.literal(name.isEmpty() ? "No name" : name),width-21),
+            DaisyGui.text(g,font,fitted(name.isEmpty() ? Component.translatable("screen.daisychain.channel.no_name")
+                    : Component.literal(name),width-21),
                     x+17,top,name.isEmpty() ? DaisyGui.DIM : DaisyGui.TEXT);
-            DaisyGui.text(g,font,DaisyGui.styled(input ? "Insert" : "Extract"),x+17,top+9,ink);
+            DaisyGui.text(g,font,Component.translatable(input ? "screen.daisychain.channel.insert"
+                    : "screen.daisychain.channel.extract"),x+17,top+9,ink);
             DaisyGui.text(g,font,state,right-DaisyGui.inkWidth(font,state),top+9,color);
         }
 
@@ -617,7 +620,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         var face = pipe == null ? null : pipe.channels(side);
         shownChannels = channelState();
         int selected = menu.channel();
-        allKey = addRenderableWidget(DaisyKey.text(x+65,y+5,20,13,() -> DaisyGui.styled("All"),
+        Component all = Component.translatable("screen.daisychain.channel.all");
+        allKey = addRenderableWidget(DaisyKey.text(x+65,y+5,20,13,() -> all,
                 () -> false,DaisyGui.ON,DaisyGui.TEXT,() -> showOverview(true)));
         for (int i=0; i<8; i++) {
             int n = i;
@@ -629,13 +633,15 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                     input ? DaisyGui.INSERT_INK : DaisyGui.PULL_INK,() -> chooseChannel(n)));
         }
         if (preview < 0) {
-            copyKey = addRenderableWidget(DaisyKey.text(x+87,y+5,29,13,() -> DaisyGui.styled("Copy"),
+            Component copy = Component.translatable("screen.daisychain.channel.copy");
+            copyKey = addRenderableWidget(DaisyKey.text(x+87,y+5,29,13,() -> copy,
                     () -> copying,DaisyGui.ON,DaisyGui.TEXT,this::toggleCopy));
-            copyKey.setTooltip(Tooltip.create(Component.literal(copying ? "Cancel copy" :
-                    "Copy this channel to another number on this face. The copy starts off.")));
+            copyKey.setTooltip(Tooltip.create(Component.translatable(copying ? "screen.daisychain.channel.copy_leave_help"
+                    : "screen.daisychain.channel.copy_help")));
         }
         if (copying) {
-            channelKey(x+118,y+5,25,"Esc",false,false,-4).setTooltip(Tooltip.create(Component.literal("Cancel copy")));
+            channelKey(x+118,y+5,25,"screen.daisychain.channel.copy_leave",false,false,-4).setTooltip(
+                    Tooltip.create(Component.translatable("screen.daisychain.channel.copy_leave_help")));
             return;
         }
         if (preview < 0) {
@@ -648,17 +654,19 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             nameEditor.visible = false;
         }
         if (preview >= 0) {
-            channelKey(x+7,y+40,64,"Add Extract",false,false,PullSideMenu.ADD_PULL+preview);
-            channelKey(x+73,y+40,70,"Add Insert",true,false,PullSideMenu.ADD_INSERT+preview);
-            channelKey(x+90,y+5,53,"Cancel",false,false,-1);
+            channelKey(x+7,y+40,64,"screen.daisychain.channel.add_extract",false,false,PullSideMenu.ADD_PULL+preview);
+            channelKey(x+73,y+40,70,"screen.daisychain.channel.add_insert",true,false,PullSideMenu.ADD_INSERT+preview);
+            channelKey(x+90,y+5,53,"screen.daisychain.channel.cancel",false,false,-1);
         } else {
             boolean enabled = face == null || (face.enabled() & (1<<selected)) != 0;
-            channelKey(x+7,y+40,42,"Extract",false,!insert,insert ? PullSideMenu.MODE : -2);
-            channelKey(x+51,y+40,47,"Insert",true,insert,insert ? -2 : PullSideMenu.MODE);
-            channelKey(x+101,y+40,42,enabled ? "On" : "Off",insert,enabled,PullSideMenu.TOGGLE);
-            if (face != null && face.paused()) resumeKey = channelKey(x+22,y+5,41,"Resume",false,false,PullSideMenu.RESUME);
-            Component delete = DaisyGui.styled("Del");
-            Component confirm = DaisyGui.styled("OK?");
+            channelKey(x+7,y+40,42,"screen.daisychain.channel.extract",false,!insert,insert ? PullSideMenu.MODE : -2);
+            channelKey(x+51,y+40,47,"screen.daisychain.channel.insert",true,insert,insert ? -2 : PullSideMenu.MODE);
+            channelKey(x+101,y+40,42,enabled ? "screen.daisychain.channel.on" : "screen.daisychain.channel.off",
+                    insert,enabled,PullSideMenu.TOGGLE);
+            if (face != null && face.paused()) resumeKey = channelKey(x+22,y+5,41,"screen.daisychain.channel.resume",
+                    false,false,PullSideMenu.RESUME);
+            Component delete = Component.translatable("screen.daisychain.channel.delete");
+            Component confirm = Component.translatable("screen.daisychain.channel.delete_confirm");
             deleteKey = addRenderableWidget(DaisyKey.text(x+118,y+5,25,13,() -> deleteConfirm.armed() ? confirm : delete,
                     deleteConfirm::armed,DaisyGui.PULL_TINT,DaisyGui.PULL_INK,this::deleteChannel));
         }
@@ -676,8 +684,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         sendMenuButton(id);
     }
 
-    private DaisyKey channelKey(int x,int y,int width,String text,boolean input,boolean on,int action) {
-        Component label = DaisyGui.styled(text);
+    private DaisyKey channelKey(int x,int y,int width,String textKey,boolean input,boolean on,int action) {
+        Component label = Component.translatable(textKey);
         DaisyKey key = addRenderableWidget(DaisyKey.text(x,y,width,13,() -> label,() -> on,
                 input ? DaisyGui.INSERT_TINT : DaisyGui.PULL_TINT,
                 input ? DaisyGui.INSERT_INK : DaisyGui.PULL_INK,() -> {
@@ -691,9 +699,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                     }
                 }));
         if (action >= PullSideMenu.ADD_PULL && action < PullSideMenu.TOGGLE) {
-            key.setTooltip(Tooltip.create(Component.literal("New channels start off. Filters are optional.")));
-        } else if (action == PullSideMenu.MODE || action == PullSideMenu.TOGGLE) {
-            key.setTooltip(Tooltip.create(Component.literal("Changing direction turns this channel off. Only matching channel numbers connect.")));
+            key.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.channel.add_help")));
+        } else if (action == PullSideMenu.MODE) {
+            key.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.channel.direction_help")));
+        } else if (action == PullSideMenu.TOGGLE) {
+            key.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.channel.toggle_help")));
         }
         return key;
     }
@@ -1606,9 +1616,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             var pipe = root();
             var face = pipe == null ? null : pipe.channels(side);
             boolean last = face == null || Integer.bitCount(face.present()) == 1;
-            String action = last ? "delete the last channel and disconnect this side" : "delete this channel";
-            deleteKey.setTooltip(Tooltip.create(Component.literal((deleteConfirm.armed() ? "Click again to "
-                    : "Click to ") + action)));
+            deleteKey.setTooltip(Tooltip.create(Component.translatable(deleteConfirm.armed()
+                    ? last ? "screen.daisychain.channel.delete_last_again" : "screen.daisychain.channel.delete_again"
+                    : last ? "screen.daisychain.channel.delete_last_help" : "screen.daisychain.channel.delete_help")));
         }
     }
 
@@ -1706,8 +1716,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 boolean input = face == null ? insert : (face.inserts() & (1<<i)) != 0;
                 boolean enabled = face == null || (face.enabled() & (1<<i)) != 0;
                 String label = pipe == null || !present ? "" : pipe.channelName(side,i);
-                MutableComponent tip = Component.literal("Channel "+(i+1)+" · "+(!present ? "Unused"
-                        : (input ? "Insert" : "Extract")+(enabled ? "" : " · Off")));
+                MutableComponent tip = !present ? Component.translatable("screen.daisychain.channel.hover_unused",i+1)
+                        : Component.translatable(enabled ? "screen.daisychain.channel.hover"
+                                : "screen.daisychain.channel.hover_off",i+1,Component.translatable(input
+                                ? "screen.daisychain.channel.insert" : "screen.daisychain.channel.extract"));
                 if (!label.isEmpty()) tip.append("\n").append(Component.literal(label).withStyle(ChatFormatting.GRAY));
                 // Leave all eight numbers visible, even on the smallest window.
                 graphics.renderTooltip(font,font.split(tip,Math.min(160,mouseX-16)),mouseX,panelY+54);
@@ -1901,7 +1913,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             drawEntry(graphics);
         } else if (advanced) {
             DaisyGui.panel(graphics, drawerX(), panelY, drawerWidth, drawerHeight);
-            if (overview) DaisyGui.text(graphics,font,DaisyGui.styled("All channels"),drawerX()+7,panelY+8,DaisyGui.TEXT);
+            if (overview) DaisyGui.text(graphics,font,Component.translatable("screen.daisychain.channel.overview"),drawerX()+7,panelY+8,DaisyGui.TEXT);
             else drawDrawerLabels(graphics);
         }
         // Header (caps on y 8): mode tag, the block on this side, its name.
@@ -1963,13 +1975,16 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         int y = panelY + CHANNEL_HEADER;
         var data = root();
         var face = data == null ? null : data.channels(side);
-        String name = preview >= 0 ? "Add " + (preview+1) + "?" : (face != null && face.paused() ? "#" : "Channel ") + (menu.channel()+1);
+        Component name = preview >= 0 ? Component.translatable("screen.daisychain.channel.add",preview+1)
+                : Component.translatable(face != null && face.paused() ? "screen.daisychain.channel.number_short"
+                        : "screen.daisychain.channel.number",menu.channel()+1);
         if (copying) {
-            name = "Copy #" + (menu.channel()+1);
+            name = Component.translatable("screen.daisychain.channel.copy_from",menu.channel()+1);
             boolean same = copyTarget == menu.channel();
-            String message = copyTarget < 0 ? "Pick a target number" : same ? "Pick a different number"
-                    : "Click "+(copyTarget+1)+" again to replace";
-            DaisyGui.text(graphics,font,DaisyGui.styled(message),x,panelY+43,copyTarget < 0 ? DaisyGui.TEXT : DaisyGui.WARN_TEXT);
+            Component message = copyTarget < 0 ? Component.translatable("screen.daisychain.channel.copy_pick")
+                    : same ? Component.translatable("screen.daisychain.channel.copy_same")
+                    : Component.translatable("screen.daisychain.channel.copy_replace",copyTarget+1);
+            DaisyGui.text(graphics,font,message,x,panelY+43,copyTarget < 0 ? DaisyGui.TEXT : DaisyGui.WARN_TEXT);
             if (copyTarget >= 0 && !same) DaisyGui.hline(graphics,x+copyTarget*17,panelY+37,16,DaisyGui.WARN);
         }
         if (naming()) {
@@ -1977,7 +1992,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             DaisyGui.round(graphics,x,panelY+5,right,panelY+18,DaisyGui.FIELD_HOVER,1);
             graphics.fill(x+1,panelY+6,right-1,panelY+17,DaisyGui.SLOT);
         } else {
-            DaisyGui.text(graphics,font,DaisyGui.styled(name),x,panelY+9,DaisyGui.TEXT);
+            DaisyGui.text(graphics,font,name,x,panelY+9,DaisyGui.TEXT);
         }
         for (int i=0; i<8; i++) {
             if (face == null ? i != 0 : (face.enabled() & (1<<i)) == 0) continue;

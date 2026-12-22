@@ -5,6 +5,7 @@ import com.daisychain.block.Distribution;
 import com.daisychain.block.PipeKind;
 import com.daisychain.block.RedstoneMode;
 import com.daisychain.config.DaisychainClientConfig;
+import com.daisychain.menu.PullSideMenu;
 import com.daisychain.network.SideStatus;
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.google.gson.JsonObject;
@@ -155,6 +156,24 @@ public final class TextTests {
         }
         built.stream().filter(key -> !texts.containsKey(key)).forEach(missing::add);
         helper.assertTrue(missing.isEmpty(), "No text for " + missing);
+        helper.succeed();
+    }
+
+    /** The channel texts of the side screen take exactly the values it hands them (PullSideScreen, drawDrawerLabels). */
+    @GameTest(template = EMPTY)
+    public static void channelTextsTakeTheirValues(GameTestHelper helper) throws IOException {
+        Map<String, Integer> values = Map.of("number", 1, "number_short", 1, "add", 1, "copy_from", 1, "copy_replace", 1,
+                "hover", 2, "hover_off", 2, "hover_unused", 1);
+        String prefix = "screen.daisychain.channel.";
+        texts().forEach((key, text) -> {
+            if (key.startsWith(prefix)) {
+                int expected = values.getOrDefault(key.substring(prefix.length()), 0);
+                helper.assertTrue(places(text) == expected, key + " takes " + places(text) + " values, not " + expected);
+            }
+        });
+        for (PullSideMenu.OverviewStatus status : PullSideMenu.OverviewStatus.values()) {
+            helper.assertTrue(texts().containsKey(status.key), "No text for " + status);
+        }
         helper.succeed();
     }
 
