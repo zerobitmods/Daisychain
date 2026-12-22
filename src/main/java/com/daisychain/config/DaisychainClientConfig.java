@@ -111,7 +111,7 @@ public final class DaisychainClientConfig {
         value.set(rgb < 0 ? "" : String.format("#%06x", rgb & 0xFFFFFF));
     }
 
-    /** Writes the file once for all colours set. NeoForge also reports a config change per save, which reloads all chunks. */
+    /** Writes the file, once for all colours set: NeoForge reports every save as a change, which reloads all chunks. */
     public static void savePipeColours() {
         if (SPEC.isLoaded()) {
             SPEC.save();

@@ -37,8 +37,9 @@ public final class ThroughWallLines {
         if (net.neoforged.fml.ModList.get().isLoaded("iris")) { // step P51
             try {
                 com.daisychain.compat.iris.IrisCompat.lines(PIPELINE);
-            } catch (LinkageError | RuntimeException e) { // an Iris without this call must not stop the game from starting
-                Daisychain.LOGGER.warn("Daisychain: this Iris doesn't take our outlines; they may look wrong with shaders", e);
+            } catch (LinkageError | RuntimeException e) { // an Iris without this call must not stop the game's start
+                Daisychain.LOGGER.warn("Daisychain: this Iris doesn't take our outlines; they may look wrong with "
+                        + "shaders", e);
             }
         }
     }

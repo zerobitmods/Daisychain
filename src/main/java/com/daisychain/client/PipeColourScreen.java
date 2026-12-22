@@ -103,7 +103,7 @@ public final class PipeColourScreen extends Screen {
 
     @Override
     protected void init() {
-        // Narrower than the screen (320 is the least Minecraft goes to): the 3D view on the left is cut, never the controls.
+        // In a narrower window (Minecraft goes down to 320) the 3D view on the left is cut, never the controls.
         left = width < W ? width - W : (width - W) / 2;
         top = (height - H) / 2;
         int[] tabX = {8, 50, 92};

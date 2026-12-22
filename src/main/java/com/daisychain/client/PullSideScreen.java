@@ -200,8 +200,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private final ConfirmClick clearConfirm = new ConfirmClick();
     private final ConfirmClick deleteConfirm = new ConfirmClick();
     /**
-     * Ticks to wait for the server's answer to a channel key. Those keys work on whatever channel the server has selected,
-     * so a second click before the answer would delete, toggle or turn round the wrong thing. The answer ends the wait.
+     * Ticks to wait for the server's answer to a channel key. Those keys work on whatever channel the server has
+     * selected, so a second click before the answer would delete, toggle or turn round the wrong thing. The answer ends
+     * the wait.
      */
     private int channelWait;
     /**
@@ -623,8 +624,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             Component copy = Component.translatable("screen.daisychain.channel.copy");
             copyKey = addRenderableWidget(DaisyKey.text(x+87,y+5,29,13,() -> copy,
                     () -> copying,DaisyGui.ON,DaisyGui.TEXT,this::toggleCopy));
-            copyKey.setTooltip(Tooltip.create(Component.translatable(copying ? "screen.daisychain.channel.copy_leave_help"
-                    : "screen.daisychain.channel.copy_help")));
+            copyKey.setTooltip(Tooltip.create(Component.translatable(copying
+                    ? "screen.daisychain.channel.copy_leave_help" : "screen.daisychain.channel.copy_help")));
         }
         if (copying) {
             channelKey(x+118,y+5,25,"screen.daisychain.channel.copy_leave",false,false,-4).setTooltip(
@@ -654,8 +655,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                     false,false,PullSideMenu.RESUME);
             Component delete = Component.translatable("screen.daisychain.channel.delete");
             Component confirm = Component.translatable("screen.daisychain.channel.delete_confirm");
-            deleteKey = addRenderableWidget(DaisyKey.text(x+118,y+5,25,13,() -> deleteConfirm.armed() ? confirm : delete,
-                    deleteConfirm::armed,DaisyGui.PULL_TINT,DaisyGui.PULL_INK,this::deleteChannel));
+            deleteKey = addRenderableWidget(DaisyKey.text(x+118,y+5,25,13,
+                    () -> deleteConfirm.armed() ? confirm : delete,deleteConfirm::armed,
+                    DaisyGui.PULL_TINT,DaisyGui.PULL_INK,this::deleteChannel));
         }
     }
 
@@ -930,7 +932,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         return insert ? PipeDataBlockEntity.SETTING_INSERT_DENY : PipeDataBlockEntity.SETTING_FILTER_DENY;
     }
 
-    /** Whitelist (false) or Blacklist, following a just-clicked value. An entry's own amounts only apply in Whitelist. */
+    /** True in Blacklist mode (following a just-clicked value). An entry's own amounts only apply in Whitelist. */
     private boolean filterDenies() {
         PipeDataBlockEntity data = data();
         return data != null && numberValue(data, filterSetting()) == 1;
@@ -1152,7 +1154,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             }
             next = wanted <= fastest ? 0 : (int) Math.min(slowest, wanted);
         } else {
-            next = stepped(setting == PipeDataBlockEntity.SETTING_BATCH, current, tierAmount(data), direction, big, jump);
+            next = stepped(setting == PipeDataBlockEntity.SETTING_BATCH, current, tierAmount(data), direction, big,
+                    jump);
         }
         if (next == current) {
             return;
@@ -1160,7 +1163,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         sendNumber(setting, next);
     }
 
-    /** One click or wheel notch on an amount, of the side or of a filter entry. max: the upgrade's amount (for Batch). */
+    /** One click or wheel notch on an amount of the side or a filter entry. max: the upgrade's amount (for Batch). */
     private int stepped(boolean batch, int current, int max, int direction, boolean big, boolean jump) {
         PipeKind kind = menu.resourceKind();
         int step = big ? kind.bigStep() : kind.smallStep();
@@ -1370,8 +1373,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private void showResource(int resource) {
         finishEditingFirst();
         sendMenuButton(PullSideMenu.BUTTON_SHOW_RESOURCE + resource);
-        // Until the answer is here the screen still shows the old resource, but the server already works on the new one:
-        // a Clear armed for the old filter, or a number scrolled on its open entry, would land in the new one.
+        // Until the answer is here the screen shows the old resource, but the server already works on the new one: a
+        // Clear armed for the old filter, or a number scrolled on its open entry, would land in the new one.
         disarmKeys();
         if (openEntry >= 0 && resource != menu.resource()) {
             openEntry = -1;
@@ -1426,8 +1429,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             rebuildWidgets();
             return;
         }
-        // Not while a name or number is being typed: the rebuild would drop the text and send the next keys to the screen
-        // (E closes it). The states still differ after Enter or Esc, so it happens then.
+        // Not while a name or number is being typed: the rebuild would drop the text and send the next keys to the
+        // screen (E closes it). The states still differ after Enter or Esc, so it happens then.
         if (advanced && openEntry < 0 && !naming() && editingSetting < 0 && shownChannels != channelState()) {
             cancelCopy();
             channelWait = 0;
@@ -1530,8 +1533,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                             numberValue(data, PipeDataBlockEntity.SETTING_PRIORITY)),
                     Component.translatable("screen.daisychain.priority_key_hint")));
         } else {
+            String mode = redstoneMode(data).getSerializedName();
             sideKey.setTooltip(keyTooltip(Component.translatable("screen.daisychain.redstone",
-                            Component.translatable("screen.daisychain.redstone." + redstoneMode(data).getSerializedName())),
+                            Component.translatable("screen.daisychain.redstone." + mode)),
                     Component.translatable("screen.daisychain.key_hint_cycle")));
         }
         // Simple view: a dot on the Advanced key when something only Advanced shows is in use (spec).
@@ -1889,7 +1893,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             drawEntry(graphics);
         } else if (advanced) {
             DaisyGui.panel(graphics, drawerX(), panelY, drawerWidth, drawerHeight);
-            if (overview) DaisyGui.text(graphics,font,Component.translatable("screen.daisychain.channel.overview"),drawerX()+7,panelY+8,DaisyGui.TEXT);
+            if (overview) DaisyGui.text(graphics,font,Component.translatable("screen.daisychain.channel.overview"),
+                    drawerX()+7,panelY+8,DaisyGui.TEXT);
             else drawDrawerLabels(graphics);
         }
         // Header (caps on y 8): mode tag, the block on this side, its name.
@@ -2611,7 +2616,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             return styled;
         }
         String dots = "...";
-        return DaisyGui.styled(font.plainSubstrByWidth(text.getString(), Math.max(0, maxWidth - font.width(dots))) + dots);
+        int room = Math.max(0, maxWidth - font.width(dots));
+        return DaisyGui.styled(font.plainSubstrByWidth(text.getString(), room) + dots);
     }
 
     /** The parts of the entry drawer that aren't widgets (drawn under them). */

@@ -133,7 +133,8 @@ final class PipePreview {
     }
 
     /**
-     * Draws a block's model at the pose's origin, full-bright; a pipe always without its cover. tint maps a tint index to 0xAARRGGBB; null uses the
+     * Draws a block's model at the pose's origin, full-bright; a pipe always without its cover.
+     * tint maps a tint index to 0xAARRGGBB; null uses the
      * block's own tint sources (pipes included: their ring and body colours are tint sources since P16). level and pos
      * are what the model and tint sources look at (BlockAndTintGetter.EMPTY / BlockPos.ZERO for a block not in the
      * world).
@@ -167,8 +168,8 @@ final class PipePreview {
     }
 
     /**
-     * A block whose model has no faces (chest, shulker box, sign...): its look comes from a special renderer, the one the
-     * game uses for a block carried by an enderman. Queued here, drawn by the scene's renderer.
+     * A block whose model has no faces (chest, shulker box, sign...): its look comes from a special renderer, the one
+     * the game uses for a block carried by an enderman. Queued here, drawn by the scene's renderer.
      */
     private static void special(Minecraft minecraft, BlockState state, PoseStack pose) {
         BlockModelRenderState model = new BlockModelRenderState();

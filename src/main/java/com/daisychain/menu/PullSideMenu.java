@@ -111,7 +111,9 @@ public final class PullSideMenu extends AbstractContainerMenu {
     public int channel() { return channel; }
 
     public enum OverviewStatus {
-        ON("screen.daisychain.channel.on"), OFF("screen.daisychain.channel.off"), PAUSED("screen.daisychain.channel.paused");
+        ON("screen.daisychain.channel.on"),
+        OFF("screen.daisychain.channel.off"),
+        PAUSED("screen.daisychain.channel.paused");
 
         /** Language key. */
         public final String key;

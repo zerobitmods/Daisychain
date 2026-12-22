@@ -192,9 +192,9 @@ public final class PipeColors {
     private static volatile boolean warnedAboutCover;
 
     /**
-     * A cover block's own colour (0xRRGGBB) for a tint index, white = untinted. A modded colour source may read its block's
-     * properties from the world, but a pipe stands there: then the cover is drawn untinted. Without the catch the game
-     * crashes each time it draws that chunk.
+     * A cover block's own colour (0xRRGGBB) for a tint index, white = untinted. A modded colour source may read its
+     * block's properties from the world, but a pipe stands there: then the cover is drawn untinted. Without the catch
+     * the game crashes each time it draws that chunk.
      */
     static int coverColor(BlockState cover, BlockAndTintGetter level, BlockPos pos, int tintIndex) {
         try {
@@ -203,7 +203,8 @@ public final class PipeColors {
         } catch (RuntimeException e) {
             if (!warnedAboutCover) {
                 warnedAboutCover = true;
-                Daisychain.LOGGER.warn("Daisychain: the colours of facade cover {} failed; it is drawn untinted", cover, e);
+                Daisychain.LOGGER.warn("Daisychain: the colours of facade cover {} failed; it is drawn untinted",
+                        cover, e);
             }
             return 0xFFFFFF;
         }
@@ -213,7 +214,8 @@ public final class PipeColors {
         if (tintIndex >= PipeBlockModel.COVER_TINT_OFFSET) {
             // Step 126/129: a cover quad's tint (grass, leaves, water...) is the cover block's own colour.
             BlockState cover = level == null || pos == null ? null : PipeBlockModel.coverOf(level, pos, state);
-            return cover == null ? 0xFFFFFF : coverColor(cover, level, pos, tintIndex - PipeBlockModel.COVER_TINT_OFFSET);
+            return cover == null ? 0xFFFFFF
+                    : coverColor(cover, level, pos, tintIndex - PipeBlockModel.COVER_TINT_OFFSET);
         }
         if (BasePipeBlock.kindOf(state).isRedstone()) {
             // Step 161: body, line and rings (0-11, the line colour like the other pipes).

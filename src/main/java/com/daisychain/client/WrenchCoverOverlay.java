@@ -120,7 +120,7 @@ public final class WrenchCoverOverlay {
      * pixel cracks showed the sky through the floor. Overlapping by 1/256 block (1/16 of a texture pixel) closes them.
      */
     private static final float FACE_OVERLAP = 1.0F / 256.0F;
-    /** How far a cover's faces may reach out of its block and still be drawn at the edge of the screen (bushy leaves). */
+    /** How far a cover's faces may reach out of its block and still be drawn at the screen's edge (bushy leaves). */
     private static final double CULL_MARGIN = 0.5;
     private static RenderType neighborFaces;
     private static RenderType faded;
@@ -165,8 +165,9 @@ public final class WrenchCoverOverlay {
                 com.daisychain.compat.iris.IrisCompat.translucentBlocks(FADED_PIPELINE);
                 com.daisychain.compat.iris.IrisCompat.cutoutBlocks(DEPTH_PIPELINE);
                 com.daisychain.compat.iris.IrisCompat.cutoutBlocks(NEIGHBOR_PIPELINE);
-            } catch (LinkageError | RuntimeException e) { // an Iris without these calls must not stop the game from starting
-                LOGGER.warn("Daisychain: this Iris doesn't take the wrench view; covers may look wrong with shaders", e);
+            } catch (LinkageError | RuntimeException e) { // an Iris without these calls must not stop the game's start
+                LOGGER.warn("Daisychain: this Iris doesn't take the wrench view; covers may look wrong with "
+                        + "shaders", e);
             }
         }
     }
