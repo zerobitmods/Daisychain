@@ -8,6 +8,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
+import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
@@ -23,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @EventBusSubscriber(modid = Daisychain.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class FluidTestHandlers {
     private static final Map<BlockPos, IFluidHandler> AT = new ConcurrentHashMap<>();
+    /** Signs can offer energy too (another mod's battery). */
+    private static final Map<BlockPos, IEnergyStorage> ENERGY_AT = new ConcurrentHashMap<>();
 
     private FluidTestHandlers() {
     }
@@ -34,6 +37,12 @@ public final class FluidTestHandlers {
 
     static void remove(BlockPos pos) {
         AT.remove(pos);
+        ENERGY_AT.remove(pos);
+    }
+
+    /** The sign at pos (absolute) offers this energy storage. */
+    static void putEnergy(BlockPos pos, IEnergyStorage storage) {
+        ENERGY_AT.put(pos.immutable(), storage);
     }
 
     @SubscribeEvent
@@ -43,6 +52,8 @@ public final class FluidTestHandlers {
         }
         event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, BlockEntityType.SIGN,
                 (sign, side) -> AT.get(sign.getBlockPos()));
+        event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, BlockEntityType.SIGN,
+                (sign, side) -> ENERGY_AT.get(sign.getBlockPos()));
     }
 
     /** A tank that gives what it holds but never takes anything back (like a machine's output tank). */

@@ -40,12 +40,30 @@ public final class SwitchableInventory {
         OPEN.put(pos.immutable(), handler);
     }
 
+    private static final java.util.Set<BlockPos> BROKEN = ConcurrentHashMap.newKeySet();
+
+    /** While on, looking up the inventory of the table at pos (absolute) throws: another mod's broken provider. */
+    static void breakLookup(BlockPos pos, boolean on) {
+        if (on) {
+            BROKEN.add(pos.immutable());
+        } else {
+            BROKEN.remove(pos);
+        }
+    }
+
+    private static IItemHandler lookUp(BlockPos pos) {
+        if (BROKEN.contains(pos)) {
+            throw new IllegalStateException("test block: its capability lookup throws");
+        }
+        return OPEN.get(pos);
+    }
+
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
         if (FMLEnvironment.production) {
             return;
         }
         event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, BlockEntityType.ENCHANTING_TABLE,
-                (table, side) -> OPEN.get(table.getBlockPos()));
+                (table, side) -> lookUp(table.getBlockPos()));
     }
 }

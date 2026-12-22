@@ -203,8 +203,8 @@ final class FluidTransfer {
      * 0 = off) and the destination's own Max stock (0 = off). NO_LIMIT if neither is set; 0 or less when full;
      * CANT_COUNT when it has too many tanks to count. Remembers on the destination whether its Max stock had to skip it.
      */
-    private static long roomFor(Extractor extractor, PipeNetwork.Endpoint destination, IFluidHandler target,
-                                FluidStack offer, int fill, int maxCounted) {
+    private static long roomFor(ServerLevel level, Extractor extractor, PipeNetwork.Endpoint destination,
+                                IFluidHandler target, FluidStack offer, int fill, int maxCounted) {
         int stock = destination.maxStockForFluid(offer);
         int limit;
         if (fill > 0 && stock > 0) {
@@ -216,7 +216,13 @@ final class FluidTransfer {
         } else {
             return NO_LIMIT;
         }
-        long room = roomBelow(extractor, target, offer.getFluid(), limit, maxCounted);
+        long room;
+        try {
+            room = roomBelow(extractor, target, offer.getFluid(), limit, maxCounted);
+        } catch (RuntimeException e) {
+            HandlerFailures.destination(level, destination, "fluid", e); // threw while it was only being counted
+            return 0;
+        }
         if (stock > 0) {
             destination.setStockSkipped(RESOURCE, room == CANT_COUNT);
         }
@@ -268,7 +274,7 @@ final class FluidTransfer {
                 continue;
             }
             int want = remaining;
-            long room = roomFor(extractor, destination, target, offer, fill, maxCounted);
+            long room = roomFor(level, extractor, destination, target, offer, fill, maxCounted);
             if (room != NO_LIMIT) {
                 if (room <= 0) {
                     continue; // already holds enough (or can't be counted)
@@ -338,7 +344,7 @@ final class FluidTransfer {
                     if (target == null) {
                         continue;
                     }
-                    long room = roomFor(extractor, destination, target, offer, fill, maxCounted);
+                    long room = roomFor(level, extractor, destination, target, offer, fill, maxCounted);
                     if (room != NO_LIMIT) {
                         if (room <= 0) {
                             continue; // already holds enough (or can't be counted); its share goes to the others

@@ -657,7 +657,12 @@ public final class PipeNetwork {
             if (c.item == null) {
                 c.item = BlockCapabilityCache.create(Capabilities.ItemHandler.BLOCK, level, targetPos, side.getOpposite());
             }
-            return c.item.getCapability();
+            try {
+                return c.item.getCapability();
+            } catch (RuntimeException e) {
+                HandlerFailures.destination(level, this, "items", e); // the block's own lookup code threw
+                return null;
+            }
         }
 
         /** The target's energy storage (energy pipes), cached. Null if it has none or its chunk isn't loaded. */
@@ -671,7 +676,12 @@ public final class PipeNetwork {
                 c.energy = BlockCapabilityCache.create(Capabilities.EnergyStorage.BLOCK, level, targetPos,
                         side.getOpposite());
             }
-            return c.energy.getCapability();
+            try {
+                return c.energy.getCapability();
+            } catch (RuntimeException e) {
+                HandlerFailures.destination(level, this, "energy", e);
+                return null;
+            }
         }
 
         /**
@@ -701,7 +711,12 @@ public final class PipeNetwork {
                 c.fluid = BlockCapabilityCache.create(Capabilities.FluidHandler.BLOCK, level, targetPos,
                         side.getOpposite());
             }
-            return c.fluid.getCapability();
+            try {
+                return c.fluid.getCapability();
+            } catch (RuntimeException e) {
+                HandlerFailures.destination(level, this, "fluid", e);
+                return null;
+            }
         }
     }
 
