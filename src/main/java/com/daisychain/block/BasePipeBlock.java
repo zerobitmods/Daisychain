@@ -429,7 +429,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 openScreen(state, level, pos, player, hit);
                 return InteractionResult.SUCCESS;
             }
-            if (level instanceof ServerLevel serverLevel && mayChange(serverLevel, pos, player)) { // review R12
+            if (level instanceof ServerLevel serverLevel && mayEditHere(serverLevel, pos, player)) { // review R12
                 cycleSide(serverLevel, pos, state, targetedSide(state, pos, hit), player, false);
             }
             return InteractionResult.SUCCESS;
@@ -439,7 +439,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         // Step 95: not when the click is on a pull cap (sneak-clicking a pull cap with a pipe places it there).
         if (hand == InteractionHand.MAIN_HAND && player.isSecondaryUseActive() && EnergyPipeBlock.canSwap(state, stack)
                 && !isPullCapHit(state, pos, hit)) {
-            if (level instanceof ServerLevel serverLevel) {
+            if (level instanceof ServerLevel serverLevel && mayEditHere(serverLevel, pos, player)) {
                 EnergyPipeBlock.swapInPlace(serverLevel, pos, state, player, stack);
             }
             return InteractionResult.SUCCESS;
@@ -448,10 +448,12 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         // Step 130: sneak + right-click covers the linked pipes of the same type (FacadeMassApply). Sneak-clicks reach
         // this method through DaisychainEvents.onRightClickBlock.
         if (stack.getItem() instanceof FacadeItem && hand == InteractionHand.MAIN_HAND) {
-            if (level instanceof ServerLevel serverLevel && mayChange(serverLevel, pos, player)) {
+            if (level instanceof ServerLevel serverLevel) {
                 if (player.isSecondaryUseActive()) {
-                    FacadeMassApply.apply(serverLevel, pos, player, stack);
-                } else {
+                    if (mayChange(serverLevel, pos, player)) { // FacadeMassApply asks claims itself, for every pipe
+                        FacadeMassApply.apply(serverLevel, pos, player, stack);
+                    }
+                } else if (mayEditHere(serverLevel, pos, player)) {
                     applyFacade(serverLevel, pos, player, stack);
                 }
             }
@@ -461,7 +463,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             if (kind().isRedstone()) {
                 return InteractionResult.SUCCESS; // step 161: redstone pipes take no upgrades
             }
-            if (level instanceof ServerLevel serverLevel && mayChange(serverLevel, pos, player)) { // review R12
+            if (level instanceof ServerLevel serverLevel && mayEditHere(serverLevel, pos, player)) { // review R12
                 installUpgrade(serverLevel, pos, state, targetedSide(state, pos, hit), player, stack, upgrade);
             }
             return InteractionResult.SUCCESS;
@@ -473,14 +475,14 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             if (data != null && data.hasCover()) {
                 // Step 125: a cover comes off first (into the hand), wherever the pipe is clicked; an upgrade under
                 // it comes out on the next click.
-                if (level instanceof ServerLevel serverLevel && mayChange(serverLevel, pos, player)) {
+                if (level instanceof ServerLevel serverLevel && mayEditHere(serverLevel, pos, player)) {
                     removeCover(serverLevel, pos, player);
                 }
                 return InteractionResult.SUCCESS;
             }
             Direction side = targetedSide(state, pos, hit);
             if (data != null && data.upgradeLevel(side) > 0) {
-                if (level instanceof ServerLevel serverLevel && mayChange(serverLevel, pos, player)) { // review R12
+                if (level instanceof ServerLevel serverLevel && mayEditHere(serverLevel, pos, player)) { // review R12
                     removeUpgrade(serverLevel, pos, side, player);
                 }
                 return InteractionResult.SUCCESS;
@@ -532,8 +534,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             // Step P67: a claim can let a player click (interact) but not change (build) here. Every edit from the
             // screens is checked for build rights, so say so now and open nothing, rather than a screen whose
             // edits all do nothing. (The client-only "Pipe sides" screen may still show; it can't change anything.)
-            if (!ClaimCheck.mayChange(serverLevel, pos, clicker)) {
-                ClaimCheck.tellRefused(clicker);
+            if (!mayEditHere(serverLevel, pos, clicker)) {
                 return;
             }
             // Review R3: the server ran this click (no claim mod or spawn protection stopped it), so the packets of
@@ -1404,6 +1405,18 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
      */
     static boolean mayChange(ServerLevel level, BlockPos pos, Player player) {
         return player.mayBuild() && level.mayInteract(player, pos);
+    }
+
+    /**
+     * May this player change the pipe they just clicked? A claim can allow the click (use) but not changes (build), so it
+     * is asked about changes too; a refusal says so.
+     */
+    private static boolean mayEditHere(ServerLevel level, BlockPos pos, Player player) {
+        if (ClaimCheck.mayChange(level, pos, player)) {
+            return true;
+        }
+        ClaimCheck.tellRefused(player);
+        return false;
     }
 
     /**
