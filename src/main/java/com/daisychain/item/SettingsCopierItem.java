@@ -294,6 +294,7 @@ public final class SettingsCopierItem extends Item {
         int withoutUpgrade = 0;
         Item missingItem = null;
         Item[] missing = new Item[1];
+        NetworkManager.get(level).beginPaste(); // the network wakes its pulls once, not once per side
         for (int i = 0; i < count; i++) {
             BlockPos pipePos = BlockPos.of(targetPipes.getLong(i));
             if (!(level.getBlockState(pipePos).getBlock() instanceof BasePipeBlock)) {
@@ -309,6 +310,7 @@ public final class SettingsCopierItem extends Item {
                 session.record(change, level.dimension(), copied.pipe(), maxSides());
             }
         }
+        NetworkManager.get(level).endPaste();
         session.newAction(); // a network paste is complete: the next paste starts its own batch
         highlight(player, PasteHighlightPayload.PASTED, targetPipes, targetSides);
         CopierSessions.Batch batch = session.find(0);
@@ -401,6 +403,7 @@ public final class SettingsCopierItem extends Item {
         int skipped = 0;
         int keptUpgrade = 0;
         Item missingItem = null;
+        NetworkManager.get(level).beginPaste(); // the network wakes its pulls once, not once per side
         for (int i = batch.changes.size() - 1; i >= 0; i--) {
             CopierSessions.SideChange change = batch.changes.get(i);
             BlockPos pos = change.pos();
@@ -449,6 +452,7 @@ public final class SettingsCopierItem extends Item {
                     change.beforeUpgrade(), change.after(), change.parked()));
         }
         java.util.Collections.reverse(undone.changes); // keep the paste's own order for redo
+        NetworkManager.get(level).endPaste();
         if (!undone.changes.isEmpty()) {
             session.pushRedo(undone);
         }
@@ -494,6 +498,7 @@ public final class SettingsCopierItem extends Item {
         int skipped = 0;
         int withoutUpgrade = 0;
         Item missingItem = null;
+        NetworkManager.get(level).beginPaste(); // the network wakes its pulls once, not once per side
         for (CopierSessions.SideChange change : batch.changes) {
             BlockPos pos = change.pos();
             if (!level.isLoaded(pos) || !ClaimCheck.mayChange(level, pos, player)) { // step 133: claims
@@ -536,6 +541,7 @@ public final class SettingsCopierItem extends Item {
             pipes.add(pos.asLong());
             sides.add(change.side());
         }
+        NetworkManager.get(level).endPaste();
         if (!redone.changes.isEmpty()) {
             session.pushHistory(redone, maxSides());
         }
