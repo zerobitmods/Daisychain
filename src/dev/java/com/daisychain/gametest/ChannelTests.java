@@ -254,7 +254,8 @@ public final class ChannelTests {
         h.assertTrue(menu.clickMenuButton(player,PullSideMenu.BUTTON_CLEAR_FILTER)
                 && !pipe.hasFilterEntries(EAST,true,PipeKind.ITEMS),"Could not clear an Insert filter");
         h.assertTrue(pipe.channels(EAST).mixed(),"Clear filter unexpectedly switched off Insert");
-        h.assertTrue(menu.overviewStatus(pipe,0).text.equals("On") && menu.overviewStatus(pipe,1).text.equals("On"),
+        h.assertTrue(menu.overviewStatus(pipe,0)==PullSideMenu.OverviewStatus.ON
+                && menu.overviewStatus(pipe,1)==PullSideMenu.OverviewStatus.ON,
                 "Unfiltered Mixed rows must show On");
         pipe.channels(EAST).togglePause();
         h.assertTrue(menu.overviewStatus(pipe,0)==PullSideMenu.OverviewStatus.PAUSED,"Paused row must show Paused");
