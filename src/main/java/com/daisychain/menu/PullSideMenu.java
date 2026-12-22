@@ -502,7 +502,14 @@ public final class PullSideMenu extends AbstractContainerMenu {
         return rightKind && player.distanceToSqr(Vec3.atCenterOf(pos)) <= MAX_DISTANCE_SQR;
     }
 
-    /** Recheck claims on server edits, without firing a protection event on every menu tick. */
+    /** Game time up to which the claim's last "yes" counts (see mayEdit). */
+    private long claimOkUntil = Long.MIN_VALUE;
+
+    /**
+     * Recheck claims on server edits, without firing a protection event on every menu tick. A "yes" counts for a second:
+     * asking saves the whole pipe and shows every other mod a "block placed" event, and holding a key or scrolling over a
+     * number sends an edit per tick. A "no" is never remembered.
+     */
     public boolean mayEdit(Player player) {
         if (!(player.level() instanceof ServerLevel level)) {
             return true; // client prediction
@@ -510,10 +517,15 @@ public final class PullSideMenu extends AbstractContainerMenu {
         if (data == null || !stillValid(player)) {
             return false;
         }
+        long now = level.getGameTime();
+        if (now < claimOkUntil) {
+            return true;
+        }
         if (!com.daisychain.block.ClaimCheck.mayChange(level, pos, player)) {
             com.daisychain.block.ClaimCheck.tellRefused(player); // say why the edit did nothing
             return false;
         }
+        claimOkUntil = now + 20;
         return true;
     }
 
@@ -533,7 +545,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
      */
     @Override
     public void clicked(int slotId, int button, ContainerInput clickType, Player player) {
-        if (!mayEdit(player)) {
+        if (!onlyOwnItems(slotId, clickType) && !mayEdit(player)) {
             return;
         }
         if (isFilterSlot(slotId)) {
@@ -543,6 +555,16 @@ public final class PullSideMenu extends AbstractContainerMenu {
             return;
         }
         super.clicked(slotId, button, clickType, player);
+    }
+
+    /**
+     * True for a click that can't reach the pipe: on the player's own slots or outside the window, and not of a kind that
+     * moves or collects items across slots (shift-click, dragging, double-click).
+     */
+    private static boolean onlyOwnItems(int slotId, ContainerInput clickType) {
+        return (slotId >= INVENTORY_START || slotId == SLOT_CLICKED_OUTSIDE)
+                && (clickType == ContainerInput.PICKUP || clickType == ContainerInput.SWAP || clickType == ContainerInput.THROW
+                || clickType == ContainerInput.CLONE);
     }
 
     private void clickFilterSlot(Slot slot, int button, ContainerInput clickType, Player player) {
