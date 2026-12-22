@@ -179,15 +179,6 @@ public final class NetworkManager {
         return targetCaps[face.get3DDataValue()].containsKey(target.asLong());
     }
 
-    /** Step F48 (port of 119), for tests and debugging: destination cache sets held (in use or waiting to be dropped). */
-    public int targetCapsCount() {
-        int total = 0;
-        for (Long2ObjectOpenHashMap<PipeNetwork.TargetCaps> map : targetCaps) {
-            total += map.size();
-        }
-        return total;
-    }
-
     public static NetworkManager get(ServerLevel level) {
         return MANAGERS.computeIfAbsent(level, NetworkManager::new);
     }

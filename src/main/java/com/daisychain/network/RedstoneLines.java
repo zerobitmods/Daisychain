@@ -484,16 +484,4 @@ public final class RedstoneLines {
         }
         return line;
     }
-
-    // ---------------------------------------------------------------- for /daisychain stats and tests
-
-    public int lineCount() {
-        int count = 0;
-        for (Line line : new java.util.HashSet<>(lineByPipe.values())) {
-            if (line.valid) {
-                count++;
-            }
-        }
-        return count;
-    }
 }

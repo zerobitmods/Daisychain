@@ -266,11 +266,6 @@ public final class PipeNetwork {
         return pipeTiers != null;
     }
 
-    /** The tier of the pipe at this index (energy networks only). */
-    int pipeTier(int index) {
-        return pipeTiers[index];
-    }
-
     /**
      * Step 84 (zerobit): route speed. For a pull side on the pipe at from, writes into out (one entry per endpoint, by
      * Endpoint.index) the tier of the best route to that endpoint: the highest tier T such that the endpoint's pipe can
@@ -374,10 +369,6 @@ public final class PipeNetwork {
 
     public boolean isComplete() {
         return missingChunks.isEmpty();
-    }
-
-    public boolean isValid() {
-        return valid;
     }
 
     public long buildNanos() {
