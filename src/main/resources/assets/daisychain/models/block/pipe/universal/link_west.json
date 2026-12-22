@@ -1,1 +1,1 @@
-{"parent":"daisychain:shared/pipe/end_west","textures":{"particle":"daisychain:block/universal_pipe","tube":"daisychain:block/universal_pipe_straight","shade":"daisychain:block/universal_pipe_shade","band_straight":"daisychain:block/universal_pipe_band_straight"}}
+{"parent":"daisychain:shared/pipe/end_west","textures":{"particle":"daisychain:block/universal_pipe_straight","tube":"daisychain:block/universal_pipe_straight","shade":"daisychain:block/universal_pipe_shade","band_straight":"daisychain:block/universal_pipe_band_straight"}}
