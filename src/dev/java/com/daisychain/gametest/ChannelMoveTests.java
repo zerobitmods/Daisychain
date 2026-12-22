@@ -311,4 +311,51 @@ public final class ChannelMoveTests {
             helper.succeed();
         });
     }
+
+    // ---------------------------------------------------------------- spread over the interval
+
+    /**
+     * Nine channel faces woken together (one network, just built) don't stay on the same tick for good: they spread over
+     * the interval, as ordinary sides do. Before, all nine ran on one tick in 20.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 120)
+    public static void channelFacesSpreadOverTheInterval(GameTestHelper helper) {
+        Set<Long> ticks = new TreeSet<>();
+        long from = helper.getLevel().getGameTime() + 40;
+        for (int x = 0; x < 9; x++) {
+            ItemStackHandler source = new ItemStackHandler(1) {
+                @Override
+                public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                    long now = helper.getLevel().getGameTime();
+                    if (now >= from) {
+                        ticks.add(now % 20);
+                    }
+                    return super.extractItem(slot, amount, simulate);
+                }
+            };
+            source.setStackInSlot(0, new ItemStack(Items.STONE, 64));
+            table(helper, new BlockPos(x, 1, 1), source);
+            barrel(helper, new BlockPos(x, 1, 3));
+        }
+        for (int x = 0; x < 9; x++) {
+            helper.setBlock(new BlockPos(x, 1, 2), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        }
+        for (int x = 0; x < 9; x++) {
+            BlockPos at = helper.absolutePos(new BlockPos(x, 1, 2));
+            BasePipeBlock.refreshArms(helper.getLevel(), at);
+            BasePipeBlock.setPullSidesForTest(helper.getLevel(), at, 1 << Direction.NORTH.get3DDataValue());
+            BasePipeBlock.ensureData(helper.getLevel(), at);
+            PipeDataBlockEntity pipe = (PipeDataBlockEntity) helper.getLevel().getBlockEntity(at);
+            pipe.configureChannel(Direction.NORTH, 1, false, true, false);
+            pipe.configureChannel(Direction.NORTH, 0, false, false, false);
+            pipe.configureChannel(Direction.SOUTH, 1, true, true, false);
+        }
+        helper.runAfterDelay(100, () -> {
+            for (int x = 0; x < 9; x++) {
+                SwitchableInventory.set(helper.absolutePos(new BlockPos(x, 1, 1)), false);
+            }
+            helper.assertTrue(ticks.size() >= 3, "Nine faces with a 20 tick interval ran on these ticks of 20: " + ticks);
+            helper.succeed();
+        });
+    }
 }
