@@ -140,6 +140,22 @@ public final class StuckTests {
                 .thenSucceed();
     }
 
+    /**
+     * A pull side facing air, on a pipe with nowhere to send, has nothing to be stuck with. It sleeps from its first run
+     * on, so a waiting time noted in that run would list it for good.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 80)
+    public static void pullSideFacingAirIsNotStuck(GameTestHelper helper) {
+        helper.setBlock(new BlockPos(2, 1, 2), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        BlockPos pipe = helper.absolutePos(new BlockPos(2, 1, 2));
+        BasePipeBlock.refreshArms(helper.getLevel(), pipe);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pipe, 1 << Direction.WEST.get3DDataValue());
+        helper.runAfterDelay(40, () -> {
+            helper.assertFalse(listed(helper, pipe, 20), "A pull side with no block next to it is listed as stuck");
+            helper.succeed();
+        });
+    }
+
     private static boolean listed(GameTestHelper helper, BlockPos pipe, long minTicks) {
         return NetworkManager.get(helper.getLevel()).stuckSides(minTicks).stream()
                 .anyMatch(s -> s.pos().equals(pipe) && s.side() == Direction.WEST);
