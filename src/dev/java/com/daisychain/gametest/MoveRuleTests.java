@@ -405,6 +405,57 @@ public final class MoveRuleTests {
         });
     }
 
+    // ---------------------------------------------------------------- how often blocks are asked
+
+    /** The most calls counting got within one tick (one transfer per tick at most here), noted every tick. */
+    private static int[] mostCallsInATick(GameTestHelper helper, TestInventories.Counting counting) {
+        int[] most = {0};
+        helper.onEachTick(() -> {
+            most[0] = Math.max(most[0], counting.calls);
+            counting.calls = 0;
+        });
+        return most;
+    }
+
+    /**
+     * 27 stacks of cobblestone and twelve full destinations: once every one has refused cobblestone, the other 26 stacks
+     * don't go round them all again in the same transfer. The last destination's 27 slots are asked once each.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 80)
+    public static void fullDestinationsAreAskedOncePerItem(GameTestHelper helper) {
+        Container source = barrel(helper, SOURCE);
+        for (int i = 0; i < source.getContainerSize(); i++) {
+            source.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+        }
+        barrel(helper, new BlockPos(2, 2, 2));
+        for (int x = 2; x <= 6; x++) {
+            barrel(helper, new BlockPos(x, 1, 1));
+            barrel(helper, new BlockPos(x, 1, 3));
+        }
+        for (BlockPos pos : BlockPos.betweenClosed(new BlockPos(2, 1, 1), new BlockPos(6, 2, 3))) {
+            if (helper.getLevel().getBlockEntity(helper.absolutePos(pos)) instanceof Container full) {
+                for (int i = 0; i < full.getContainerSize(); i++) {
+                    full.setItem(i, new ItemStack(Items.DIRT, 64));
+                }
+            }
+        }
+        BlockPos last = new BlockPos(7, 1, 2);
+        TestInventories.Counting counting = new TestInventories.Counting(27);
+        for (int i = 0; i < 27; i++) {
+            counting.setStackInSlot(i, new ItemStack(Items.DIRT, 64));
+        }
+        table(helper, last, counting);
+        sendTo(pipes(helper, ModBlocks.ITEM_PIPE.get(), 6, 5), Distribution.NEAREST);
+        int[] most = mostCallsInATick(helper, counting);
+        helper.runAfterDelay(60, () -> {
+            SwitchableInventory.set(helper.absolutePos(last), false);
+            helper.assertTrue(most[0] > 0, "Setup: the last destination was never asked");
+            helper.assertTrue(most[0] <= 27, "The last destination's 27 slots were asked " + most[0]
+                    + " times in one transfer");
+            helper.succeed();
+        });
+    }
+
     // ---------------------------------------------------------------- a source whose lookup throws
 
     /**

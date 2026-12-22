@@ -126,6 +126,8 @@ final class ItemTransfer {
             extractor.resetEntryCounts();
         }
         int moved = 0;
+        // An item every destination has just refused (whatever the count): other slots holding it needn't ask them again.
+        ItemStack nobodyTakes = null;
         int slot = start;
         int scanned = 0;
 
@@ -143,6 +145,11 @@ final class ItemTransfer {
             ItemStack offer = offerFrom(source, slot, overrides ? tierLeft : Math.min(tierLeft, sideLeft));
             extractor.calls++;
             if (offer.isEmpty() || (filter != null && !filter.test(offer, deny))) {
+                scanned++;
+                continue;
+            }
+            if (nobodyTakes != null && ItemStack.isSameItemSameComponents(nobodyTakes, offer)) {
+                noteGives(extractor, source, slot);
                 scanned++;
                 continue;
             }
@@ -220,6 +227,9 @@ final class ItemTransfer {
             }
             if (extractor.itemScans[sideIndex] != null) {
                 break; // finish this slot's destination sweep next time
+            }
+            if (movedFromSlot == 0 && resume == null && extractor.calls < maxCalls) {
+                nobodyTakes = offer; // every destination was asked, not just the ones a resumed or cut sweep got to
             }
             if (tierLeft > 0 && (sideLeft > 0 || overrides)) {
                 scanned++;
