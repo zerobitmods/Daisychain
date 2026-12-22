@@ -244,4 +244,32 @@ public final class ChannelMoveTests {
             helper.succeed();
         });
     }
+
+    // ---------------------------------------------------------------- nothing next to the face
+
+    /**
+     * A channel face with no block next to it says so and sleeps; a chest placed there is used at once, however long
+     * Send every is. Before, the face kept looking on its own schedule, so the chest waited up to a whole Send every.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 120)
+    public static void channelFaceWakesWhenABlockIsPlaced(GameTestHelper helper) {
+        barrel(helper, PIPE.east());
+        PipeDataBlockEntity pipe = pipe(helper, ModBlocks.ITEM_PIPE.get());
+        onlyChannelOne(pipe);
+        pipe.channels(WEST).rule(1).applySetting(WEST, PipeDataBlockEntity.SETTING_INTERVAL, 1_200, PipeKind.ITEMS);
+        helper.runAfterDelay(40, () -> {
+            BlockPos at = helper.absolutePos(PIPE);
+            int channel = manager(helper).sideStatus(at, WEST, PipeKind.ITEMS, 1);
+            int side = manager(helper).sideStatus(at, WEST, -1);
+            helper.assertTrue(channel == SideStatus.NO_SOURCE && side == SideStatus.NO_SOURCE,
+                    "Status with nothing there: channel " + channel + ", side " + side);
+            helper.assertFalse(stuck(helper, 0), "A face with nothing to pull from is listed as stuck");
+            barrel(helper, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 64));
+        });
+        helper.runAfterDelay(70, () -> {
+            Container far = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(PIPE.east()));
+            helper.assertTrue(far.countItem(Items.STONE) > 0, "Nothing arrived 30 ticks after the barrel was placed");
+            helper.succeed();
+        });
+    }
 }
