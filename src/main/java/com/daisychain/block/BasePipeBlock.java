@@ -390,6 +390,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 BlockPos neighbor = context.getClickedPos().relative(direction);
                 if (level.isLoaded(neighbor) && !mayJoin(level, neighbor, level.getBlockState(neighbor),
                         direction.getOpposite(), player)) {
+                    ClaimCheck.tellRefused(player); // say why the pipe didn't go down
                     return null;
                 }
             }
@@ -788,6 +789,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         BlockState neighborState = level.getBlockState(neighborPos);
         boolean neighborIsPipe = linksWith(neighborState);
         if (neighborIsPipe && player != null && !ClaimCheck.mayChange(level, neighborPos, player)) {
+            ClaimCheck.tellRefused(player);
             return; // a mirrored link edit must be allowed at both ends before either end changes
         }
         boolean neighborIsInventory = !neighborIsPipe && connectsToBlock(level, neighborPos, neighborState, side);
