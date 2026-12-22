@@ -1,7 +1,7 @@
 package com.daisychain.gametest;
 
 import com.daisychain.Daisychain;
-import com.daisychain.network.NetworkManager;
+import com.daisychain.network.NetworkTestAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -60,7 +60,7 @@ public final class FluidTestHandlers {
                 (sign, side) -> AT.get(sign.getBlockPos()));
         event.registerBlockEntity(Capabilities.Energy.BLOCK, BlockEntityType.SIGN, (sign, side) -> {
             EnergyHandler handler = ENERGY_AT.get(sign.getBlockPos());
-            if (handler != null && NetworkManager.groupOpenForTest()) {
+            if (handler != null && NetworkTestAccess.groupOpen()) {
                 energyLookupsInGroup++; // step P62: another mod's capability code ran inside the shared root
             }
             return handler;

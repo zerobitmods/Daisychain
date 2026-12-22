@@ -71,7 +71,7 @@ public final class NetworkManager {
     /** For each chunk: networks that have pipes in it or stop at its edge waiting for it to load. */
     private final Long2ObjectOpenHashMap<ReferenceArrayList<PipeNetwork>> networksByChunk = new Long2ObjectOpenHashMap<>();
     /** Pipes with at least one pulling side, registered by their block entity. */
-    private final Long2ObjectOpenHashMap<Extractor> extractorsByPos = new Long2ObjectOpenHashMap<>();
+    final Long2ObjectOpenHashMap<Extractor> extractorsByPos = new Long2ObjectOpenHashMap<>();
     private final ObjectArrayList<Extractor> extractors = new ObjectArrayList<>();
     /** Step 111: block entities next to our pipes whose capability changes we listen to, by chunk, then position. */
     private final Long2ObjectOpenHashMap<Long2ObjectOpenHashMap<NeighborWatch>> watchesByChunk = new Long2ObjectOpenHashMap<>();
@@ -98,7 +98,7 @@ public final class NetworkManager {
      * rebuilds (see PipeNetwork.TargetCaps). Unused ones are dropped by sweepTargetCaps.
      */
     @SuppressWarnings("unchecked")
-    private final Long2ObjectOpenHashMap<PipeNetwork.TargetCaps>[] targetCaps = new Long2ObjectOpenHashMap[6];
+    final Long2ObjectOpenHashMap<PipeNetwork.TargetCaps>[] targetCaps = new Long2ObjectOpenHashMap[6];
     /** Caches whose last network let go; sweepTargetCaps drops them if nobody took them back within a few seconds. */
     private final ObjectArrayList<PipeNetwork.TargetCaps> releasedCaps = new ObjectArrayList<>();
     private final LongArrayList releasedKeys = new LongArrayList();
@@ -179,54 +179,8 @@ public final class NetworkManager {
         }
     }
 
-    /** Step 119, for tests: true while caches for that face of that block are held (in use or waiting to be dropped). */
-    public boolean holdsTargetCaps(BlockPos target, Direction face) {
-        return targetCaps[face.get3DDataValue()].containsKey(target.asLong());
-    }
-
     public static NetworkManager get(ServerLevel level) {
         return MANAGERS.computeIfAbsent(level, NetworkManager::new);
-    }
-
-    /**
-     * Step P61, for the tests: the pipe at pos never shares a root across transfers (so a test can run the same layout
-     * both ways side by side).
-     */
-    public static void setGroupingOffForTest(ServerLevel level, BlockPos pos, boolean off) {
-        Extractor extractor = get(level).extractorsByPos.get(pos.asLong());
-        if (extractor == null) {
-            throw new IllegalStateException("No pulling pipe at " + pos);
-        }
-        extractor.groupingOff = off;
-    }
-
-    /**
-     * Step P61, for the tests: the next move in a shared root into the block at pos (absolute) throws right after the
-     * block took the items, as if the game's own code had thrown there.
-     */
-    public static void failNextGroupedMoveIntoForTest(@Nullable BlockPos pos) {
-        failGroupedMoveIntoForTest(pos, 0);
-    }
-
-    /** Step P61, for the tests: like failNextGroupedMoveIntoForTest, after letting skip grouped moves into pos through. */
-    public static void failGroupedMoveIntoForTest(@Nullable BlockPos pos, int skip) {
-        MoveBatch.failInto = pos;
-        MoveBatch.failSkip = skip;
-    }
-
-    /** Step P61, for the tests: whether the failure set by failNextGroupedMoveIntoForTest hasn't happened yet. */
-    public static boolean groupedFailPendingForTest() {
-        return MoveBatch.failInto != null;
-    }
-
-    /** Step P61, for the tests: ends the pause on shared roots that a failed group starts, so later tests can group. */
-    public static void endGroupPauseForTest() {
-        MoveBatch.MOVES.groupOffUntil = 0L;
-    }
-
-    /** Step P61, for the tests: whether the pipes' shared root is open right now. */
-    public static boolean groupOpenForTest() {
-        return MoveBatch.MOVES.groupOpen();
     }
 
     /** Like get, but never creates a manager (used during unload/shutdown). */
@@ -395,12 +349,6 @@ public final class NetworkManager {
             return SideStatus.NO_DESTINATION;
         }
         return sawItems ? SideStatus.WAITING : SideStatus.NOTHING_TO_PULL;
-    }
-
-    /** Step P58: how many transfers of the pipe at pos were rolled back whole for a leak (-1: not a pull pipe). */
-    public int undoneBatches(BlockPos pos) {
-        Extractor extractor = extractorsByPos.get(pos.asLong());
-        return extractor == null ? -1 : extractor.undoneBatches;
     }
 
     /**
@@ -748,11 +696,6 @@ public final class NetworkManager {
 
     public int extractorCount() {
         return extractors.size();
-    }
-
-    /** True if the pipe at pos has registered pull sides (game tests, step 161). */
-    public boolean hasExtractor(BlockPos pos) {
-        return extractorsByPos.containsKey(pos.asLong());
     }
 
     // ---------------------------------------------------------------- lag finder (step 116)

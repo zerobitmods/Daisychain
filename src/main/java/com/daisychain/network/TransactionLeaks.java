@@ -10,26 +10,18 @@ import net.neoforged.neoforge.transfer.transaction.TransactionContext;
  */
 public final class TransactionLeaks {
     /** Step P56: transactions found still open after a transfer, closed by NetworkManager.finishBatch (for the tests). */
-    private static int afterTransfer;
+    static int afterTransfer;
     /** Step P56: transactions the tick's backstop had to close: none should ever get that far (for the tests). */
-    private static int afterTick;
+    static int afterTick;
 
     /** Step P57: transactions found open before a move and closed (MoveBatch.openRoot), for the tests. */
-    private static int beforeMove;
+    static int beforeMove;
 
     private TransactionLeaks() {
     }
 
-    public static int closedBeforeMove() {
-        return beforeMove;
-    }
-
     /** Step P58: destination leaks caught in a move nested in a batch, for the tests. */
-    private static int nestedDestinationLeaks;
-
-    public static int nestedDestinationLeaks() {
-        return nestedDestinationLeaks;
-    }
+    static int nestedDestinationLeaks;
 
     static void countNestedDestinationLeak() {
         nestedDestinationLeaks++;
@@ -37,27 +29,6 @@ public final class TransactionLeaks {
 
     static void countBeforeMove() {
         beforeMove++;
-    }
-
-    /** Step P61, for the tests: shared group roots opened, committed and rolled back since the server started. */
-    public static int groupsOpened() {
-        return MoveBatch.groupsOpened;
-    }
-
-    public static int groupsCommitted() {
-        return MoveBatch.groupsCommitted;
-    }
-
-    public static int groupsRolledBack() {
-        return MoveBatch.groupsRolledBack;
-    }
-
-    public static int closedAfterTransfer() {
-        return afterTransfer;
-    }
-
-    public static int closedAfterTick() {
-        return afterTick;
     }
 
     static void countAfterTransfer() {

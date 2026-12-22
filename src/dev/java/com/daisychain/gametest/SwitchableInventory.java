@@ -1,6 +1,6 @@
 package com.daisychain.gametest;
 
-import com.daisychain.network.NetworkManager;
+import com.daisychain.network.NetworkTestAccess;
 import com.daisychain.Daisychain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -65,7 +65,7 @@ public final class SwitchableInventory {
         event.registerBlockEntity(Capabilities.Item.BLOCK, BlockEntityType.ENCHANTING_TABLE,
                 (table, side) -> {
                     asked++;
-                    if (NetworkManager.groupOpenForTest()) {
+                    if (NetworkTestAccess.groupOpen()) {
                         askedInGroup++; // step P61: another mod's capability code ran inside the shared root
                     }
                     if (BROKEN.contains(table.getBlockPos())) {

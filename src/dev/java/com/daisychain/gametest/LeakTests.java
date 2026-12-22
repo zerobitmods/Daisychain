@@ -5,7 +5,7 @@ import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.command.StressTestEnergy;
 import com.daisychain.network.NetworkManager;
-import com.daisychain.network.TransactionLeaks;
+import com.daisychain.network.NetworkTestAccess;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -89,8 +89,8 @@ public final class LeakTests {
         if (Transaction.getLifecycle() != Transaction.Lifecycle.NONE) {
             helper.fail("A transaction was left open on the server thread: " + Transaction.getLifecycle());
         }
-        if (TransactionLeaks.closedAfterTick() != 0) {
-            helper.fail("The pipes' tick backstop closed " + TransactionLeaks.closedAfterTick()
+        if (NetworkTestAccess.closedAfterTick() != 0) {
+            helper.fail("The pipes' tick backstop closed " + NetworkTestAccess.closedAfterTick()
                     + " transaction(s) a transfer didn't");
         }
     }
@@ -516,7 +516,7 @@ public final class LeakTests {
      */
     @GameTest(template = EMPTY, timeoutTicks = 200)
     public static void nestedLeakIntoSharedStoreNeverDuplicates(GameTestHelper helper) {
-        int nestedBefore = TransactionLeaks.nestedDestinationLeaks();
+        int nestedBefore = NetworkTestAccess.nestedDestinationLeaks();
         LeakyHandlers.SharedStore store = LeakyHandlers.sharedStore(helper.absolutePos(SOURCE), helper.absolutePos(BAD), 64);
         BlockPos hopper = new BlockPos(2, 1, 3);
         helper.setBlock(SOURCE, Blocks.COMMAND_BLOCK.defaultBlockState());
@@ -538,7 +538,7 @@ public final class LeakTests {
         });
         helper.succeedWhen(() -> {
             helper.assertTrue(store.bugs > 0, "The leaky face was never tried");
-            helper.assertTrue(TransactionLeaks.nestedDestinationLeaks() > nestedBefore,
+            helper.assertTrue(NetworkTestAccess.nestedDestinationLeaks() > nestedBefore,
                     "The leaky face was never tried in a move nested in the batch");
             helper.assertTrue(cobble(helper, hopper) == 64, "The hopper has " + cobble(helper, hopper) + " cobblestone");
             helper.assertTrue(cobble(helper, NORMAL) == 61, "The normal chest has " + cobble(helper, NORMAL));
@@ -556,7 +556,7 @@ public final class LeakTests {
         long stock = 10_000_000L;
         LeakyHandlers.EnergySource source = LeakyHandlers.energySource(helper.absolutePos(SOURCE), stock, false);
         LeakyHandlers.GetterLeaker leaker = LeakyHandlers.getterLeaker(helper.absolutePos(NORMAL));
-        int beforeMoveBefore = TransactionLeaks.closedBeforeMove();
+        int beforeMoveBefore = NetworkTestAccess.closedBeforeMove();
         helper.setBlock(SOURCE, Blocks.CALIBRATED_SCULK_SENSOR.defaultBlockState());
         helper.setBlock(NORMAL, Blocks.ENDER_CHEST.defaultBlockState()); // farther: read after the lectern's move
         line(helper, ModBlocks.energyPipes()[0], Blocks.LECTERN);
@@ -579,9 +579,10 @@ public final class LeakTests {
         });
         helper.succeedWhen(() -> {
             helper.assertTrue(leaker.bugs > 0, "The leaky getter was never read");
-            helper.assertTrue(NetworkManager.get(helper.getLevel()).undoneBatches(helper.absolutePos(new BlockPos(2, 1, 2))) > 0,
+            helper.assertTrue(NetworkTestAccess.undoneBatches(NetworkManager.get(helper.getLevel()),
+                    helper.absolutePos(new BlockPos(2, 1, 2))) > 0,
                     "This pipe's batch was never rolled back whole");
-            helper.assertTrue(TransactionLeaks.closedBeforeMove() > beforeMoveBefore,
+            helper.assertTrue(NetworkTestAccess.closedBeforeMove() > beforeMoveBefore,
                     "No leaked root was found and closed before a move");
             helper.assertTrue(fedBefore[0] >= 0 && StressTestEnergy.received(helper.getLevel().getBlockEntity(
                     helper.absolutePos(BAD))) > fedBefore[0], "The lectern got nothing");
@@ -619,7 +620,8 @@ public final class LeakTests {
         helper.runAfterDelay(60, () -> fedAt[0] = DrainingSink.of(helper.getLevel().getBlockEntity(helper.absolutePos(BAD))).received);
         helper.succeedWhen(() -> {
             helper.assertTrue(leaker.bugs > 0, "The leaky getter was never read inside a batch");
-            helper.assertTrue(NetworkManager.get(helper.getLevel()).undoneBatches(helper.absolutePos(new BlockPos(2, 1, 2))) > 0,
+            helper.assertTrue(NetworkTestAccess.undoneBatches(NetworkManager.get(helper.getLevel()),
+                    helper.absolutePos(new BlockPos(2, 1, 2))) > 0,
                     "This pipe's batch was never rolled back whole");
             long fed = DrainingSink.of(helper.getLevel().getBlockEntity(helper.absolutePos(BAD))).received;
             helper.assertTrue(fedAt[0] >= 0 && fed > fedAt[0], "The bell stopped getting FE");
@@ -635,7 +637,7 @@ public final class LeakTests {
     public static void commitCallbackLeakNeverJams(GameTestHelper helper) {
         int bugsBefore = LeakyHandlers.COMMIT_LEAKER.bugs;
         int heldBefore = LeakyHandlers.COMMIT_LEAKER.held;
-        int closedBefore = TransactionLeaks.closedAfterTransfer();
+        int closedBefore = NetworkTestAccess.closedAfterTransfer();
         chestWithCobble(helper, SOURCE);
         line(helper, ModBlocks.ITEM_PIPE.get(), Blocks.VAULT);
         helper.onEachTick(() -> {
@@ -647,7 +649,7 @@ public final class LeakTests {
         });
         helper.succeedWhen(() -> {
             helper.assertTrue(LeakyHandlers.COMMIT_LEAKER.bugs > bugsBefore, "The vault's commit callback never ran");
-            helper.assertTrue(TransactionLeaks.closedAfterTransfer() > closedBefore,
+            helper.assertTrue(NetworkTestAccess.closedAfterTransfer() > closedBefore,
                     "No transfer closed what the vault left open");
             helper.assertTrue(count(helper, SOURCE) == 0, "The source still has " + count(helper, SOURCE));
             LeakyHandlers.off(helper.absolutePos(BAD));

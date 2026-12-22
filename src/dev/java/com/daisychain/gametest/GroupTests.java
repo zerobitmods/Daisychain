@@ -6,7 +6,7 @@ import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.config.DaisychainConfig;
 import com.daisychain.network.NetworkManager;
-import com.daisychain.network.TransactionLeaks;
+import com.daisychain.network.NetworkTestAccess;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -52,7 +52,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupAbort", timeoutTicks = 200)
     public static void failedMoveUndoesTheWholeGroup(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
+        NetworkTestAccess.endGroupPause();
         Container firstSource = chest(helper, new BlockPos(1, 1, 1));
         fill(firstSource);
         Container firstDestination = chest(helper, new BlockPos(5, 1, 1));
@@ -64,14 +64,14 @@ public final class GroupTests {
         Container secondDestination = chest(helper, failing);
         line(helper, new BlockPos(2, 1, 3), 3);
         pull(helper, new BlockPos(2, 1, 3), DIAMOND);
-        NetworkManager.failNextGroupedMoveIntoForTest(helper.absolutePos(failing));
+        NetworkTestAccess.failNextGroupedMoveInto(helper.absolutePos(failing));
         long[] failedAt = {-1};
         int[] openedAtFailure = {0};
         int[] firstBefore = {0};
         int[] secondBefore = {0};
         int[] firstAtFailure = {0};
         helper.onEachTick(() -> {
-            helper.assertFalse(NetworkManager.groupOpenForTest(), "A shared root was left open after the tick");
+            helper.assertFalse(NetworkTestAccess.groupOpen(), "A shared root was left open after the tick");
             int a = total(firstSource);
             int b = total(firstDestination);
             int c = total(secondSource);
@@ -79,9 +79,9 @@ public final class GroupTests {
             helper.assertTrue(a + b == TOTAL && c + d == TOTAL && itemsOnGround(helper) == 0, "The chests hold " + a
                     + " + " + b + " and " + c + " + " + d + " items, " + itemsOnGround(helper)
                     + " lie on the ground (should be " + TOTAL + " each)");
-            if (failedAt[0] < 0 && !NetworkManager.groupedFailPendingForTest()) {
+            if (failedAt[0] < 0 && !NetworkTestAccess.groupedFailPending()) {
                 failedAt[0] = helper.getTick();
-                openedAtFailure[0] = TransactionLeaks.groupsOpened();
+                openedAtFailure[0] = NetworkTestAccess.groupsOpened();
                 firstAtFailure[0] = b;
                 helper.assertTrue(b == firstBefore[0] && d == secondBefore[0], "In the tick of the failure the first"
                         + " pipe's destination went from " + firstBefore[0] + " to " + b + " items and the failing chest"
@@ -94,9 +94,9 @@ public final class GroupTests {
             helper.assertTrue(failedAt[0] >= 0, "The failure hasn't happened yet");
             helper.assertTrue(helper.getTick() >= failedAt[0] + 20, "Still watching the pause");
             helper.assertTrue(total(firstDestination) > firstAtFailure[0], "The first pipe stopped moving after the failure");
-            helper.assertTrue(TransactionLeaks.groupsOpened() == openedAtFailure[0],
+            helper.assertTrue(NetworkTestAccess.groupsOpened() == openedAtFailure[0],
                     "A shared root was opened during the pause after the failure");
-            NetworkManager.endGroupPauseForTest();
+            NetworkTestAccess.endGroupPause();
         });
     }
 
@@ -108,7 +108,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupStop", timeoutTicks = 100)
     public static void transferStopsAfterARolledBackGroup(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
+        NetworkTestAccess.endGroupPause();
         Container source = chest(helper, SOURCE);
         fill(source);
         BlockPos nearPos = new BlockPos(2, 1, 1); // beside the pulling pipe: first in nearest-first order
@@ -116,14 +116,14 @@ public final class GroupTests {
         Container far = chest(helper, ONE);
         line(helper, SOURCE.east(), 3);
         pull(helper, SOURCE.east(), NETHER_STAR);
-        NetworkManager.failNextGroupedMoveIntoForTest(helper.absolutePos(nearPos));
+        NetworkTestAccess.failNextGroupedMoveInto(helper.absolutePos(nearPos));
         long[] failedAt = {-1};
         helper.onEachTick(() -> {
             int s = total(source);
             int a = total(near);
             int b = total(far);
             helper.assertTrue(s + a + b == TOTAL && itemsOnGround(helper) == 0, "Items were made or lost");
-            if (failedAt[0] < 0 && !NetworkManager.groupedFailPendingForTest()) {
+            if (failedAt[0] < 0 && !NetworkTestAccess.groupedFailPending()) {
                 failedAt[0] = helper.getTick();
                 helper.assertTrue(s == TOTAL, "In the tick of the failure the near chest got " + a + " and the far"
                         + " chest " + b + " (the transfer should stop when its shared root is rolled back)");
@@ -132,7 +132,7 @@ public final class GroupTests {
         helper.succeedWhen(() -> {
             helper.assertTrue(failedAt[0] >= 0, "The failure hasn't happened yet");
             helper.assertTrue(total(source) == 0, "The source still holds " + total(source));
-            NetworkManager.endGroupPauseForTest();
+            NetworkTestAccess.endGroupPause();
         });
     }
 
@@ -144,7 +144,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupStopRoundRobin", timeoutTicks = 100)
     public static void roundRobinStopsAfterARolledBackGroup(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
+        NetworkTestAccess.endGroupPause();
         Container source = chest(helper, SOURCE);
         source.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
         source.setItem(1, new ItemStack(Items.COBBLESTONE, 64));
@@ -163,14 +163,14 @@ public final class GroupTests {
         PipeDataBlockEntity middle = data(helper, new BlockPos(3, 1, 2));
         middle.applySetting(Direction.NORTH, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ITEMS);
         middle.applySetting(Direction.SOUTH, PipeDataBlockEntity.SETTING_PRIORITY, 1, PipeKind.ITEMS);
-        NetworkManager.failGroupedMoveIntoForTest(helper.absolutePos(failingPos), 1); // its first move goes through
+        NetworkTestAccess.failGroupedMoveInto(helper.absolutePos(failingPos), 1); // its first move goes through
         int start = total(nearlyFull);
         long[] failedAt = {-1};
         helper.onEachTick(() -> {
             int s = total(source);
             helper.assertTrue(s + total(nearlyFull) - start + total(failing) + total(last) == 128
                     && itemsOnGround(helper) == 0, "Items were made or lost");
-            if (failedAt[0] < 0 && !NetworkManager.groupedFailPendingForTest()) {
+            if (failedAt[0] < 0 && !NetworkTestAccess.groupedFailPending()) {
                 failedAt[0] = helper.getTick();
                 // (The near chest's 2 may stay: the failing chest's first capability read committed the root.)
                 helper.assertTrue(total(failing) == 0 && total(last) == 0, "In the tick of the failure the chests got " + (total(nearlyFull) - start)
@@ -181,7 +181,7 @@ public final class GroupTests {
         helper.succeedWhen(() -> {
             helper.assertTrue(failedAt[0] >= 0, "The failure hasn't happened yet");
             helper.assertTrue(helper.getTick() >= failedAt[0] + 5, "Still watching");
-            NetworkManager.endGroupPauseForTest();
+            NetworkTestAccess.endGroupPause();
         });
     }
 
@@ -191,18 +191,19 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupSame", timeoutTicks = 200)
     public static void groupedMovesEndLikeUngrouped(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
-        int opened = TransactionLeaks.groupsOpened();
+        NetworkTestAccess.endGroupPause();
+        int opened = NetworkTestAccess.groupsOpened();
         Container[] grouped = mixedNetwork(helper, 1);
         Container[] plain = mixedNetwork(helper, 3);
-        NetworkManager.setGroupingOffForTest(helper.getLevel(), helper.absolutePos(new BlockPos(2, 1, 3)), true);
+        NetworkTestAccess.setGroupingOff(NetworkManager.get(helper.getLevel()),
+                helper.absolutePos(new BlockPos(2, 1, 3)), true);
         int start = sum(grouped);
         int sourceStart = total(grouped[0]);
         helper.runAfterDelay(120, () -> {
             helper.assertTrue(itemsOnGround(helper) == 0, "Items were dropped at the pipes");
             helper.assertTrue(sum(grouped) == start && sum(plain) == start,
                     "The networks hold " + sum(grouped) + " and " + sum(plain) + " items (should be " + start + ")");
-            helper.assertTrue(TransactionLeaks.groupsOpened() > opened, "No shared root was opened");
+            helper.assertTrue(NetworkTestAccess.groupsOpened() > opened, "No shared root was opened");
             helper.assertTrue(total(grouped[0]) < sourceStart, "Nothing moved");
             String[] names = {"source", "chest", "barrel"};
             for (int c = 0; c < 3; c++) {
@@ -223,10 +224,10 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupConfig", timeoutTicks = 100)
     public static void configSwitchTurnsSharingOff(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
+        NetworkTestAccess.endGroupPause();
         boolean before = DaisychainConfig.GROUP_VANILLA_MOVES.get();
         DaisychainConfig.GROUP_VANILLA_MOVES.set(false);
-        int opened = TransactionLeaks.groupsOpened();
+        int opened = NetworkTestAccess.groupsOpened();
         Container source = chest(helper, SOURCE);
         fill(source);
         Container one = chest(helper, ONE);
@@ -234,7 +235,7 @@ public final class GroupTests {
         pull(helper, SOURCE.east(), NETHER_STAR);
         helper.runAfterDelay(60, () -> {
             DaisychainConfig.GROUP_VANILLA_MOVES.set(before);
-            int o = TransactionLeaks.groupsOpened() - opened;
+            int o = NetworkTestAccess.groupsOpened() - opened;
             helper.assertTrue(total(one) == TOTAL, "The destination holds " + total(one) + " (should be " + TOTAL + ")");
             helper.assertTrue(o == 0, o + " shared roots opened with sharing turned off in the config");
             helper.succeed();
@@ -244,7 +245,7 @@ public final class GroupTests {
     /** A mixed chest-to-standard route must keep working when sharing changes on the same cached storage. */
     @GameTest(template = EMPTY, batch = "standardHandlerSwitch", timeoutTicks = 140)
     public static void standardStorageSwitchKeepsMixedRouteWorking(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
+        NetworkTestAccess.endGroupPause();
         Container source = chest(helper, SOURCE);
         var target = new ItemStacksResourceHandler(32);
         table(helper, ONE, target);
@@ -254,7 +255,7 @@ public final class GroupTests {
         // pipes left by earlier batches (26.1 keeps finished test areas, so their networks keep moving) sometimes
         // open groups during this test. standardHandlerTrustFollowsConfigAndIdentity checks that the switch makes this
         // storage untrusted.
-        int committed = TransactionLeaks.groupsCommitted();
+        int committed = NetworkTestAccess.groupsCommitted();
         boolean before = DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.get();
         DaisychainConfig.GROUP_STANDARD_ITEM_MOVES.set(false);
         source.setItem(0, new ItemStack(Items.DIRT, 64));
@@ -268,7 +269,8 @@ public final class GroupTests {
             SwitchableInventory.set(helper.absolutePos(ONE), false);
             helper.assertTrue(total(source) == 0, "Enabling sharing stopped the route");
             assertStorage(helper, target, 64, 17);
-            helper.assertTrue(TransactionLeaks.groupsCommitted() > committed, "Mixed route never shared a transaction");
+            helper.assertTrue(NetworkTestAccess.groupsCommitted() > committed,
+                    "Mixed route never shared a transaction");
             helper.succeed();
         });
     }
@@ -276,7 +278,7 @@ public final class GroupTests {
     /** A failure after the second insert must also undo the first move in the group. */
     @GameTest(template = EMPTY, batch = "standardHandlerRollback", timeoutTicks = 320)
     public static void standardStorageRollsBackAndRetries(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
+        NetworkTestAccess.endGroupPause();
         var source = new ItemStacksResourceHandler(1024);
         var target = new ItemStacksResourceHandler(1024);
         source.set(0, ItemResource.of(Items.DIRT), 64);
@@ -285,22 +287,23 @@ public final class GroupTests {
         table(helper, ONE, target);
         line(helper, SOURCE.east(), 3);
         pull(helper, SOURCE.east(), NETHER_STAR);
-        int aborted = TransactionLeaks.groupsRolledBack();
-        NetworkManager.failGroupedMoveIntoForTest(helper.absolutePos(ONE), 1);
-        helper.onEachTick(() -> helper.assertFalse(NetworkManager.groupOpenForTest(),
+        int aborted = NetworkTestAccess.groupsRolledBack();
+        NetworkTestAccess.failGroupedMoveInto(helper.absolutePos(ONE), 1);
+        helper.onEachTick(() -> helper.assertFalse(NetworkTestAccess.groupOpen(),
                 "Shared transaction outlived the tick"));
         helper.runAfterDelay(40, () -> {
-            boolean pending = NetworkManager.groupedFailPendingForTest();
-            NetworkManager.failNextGroupedMoveIntoForTest(null);
+            boolean pending = NetworkTestAccess.groupedFailPending();
+            NetworkTestAccess.failNextGroupedMoveInto(null);
             helper.assertFalse(pending, "The forced failure never ran");
-            helper.assertTrue(TransactionLeaks.groupsRolledBack() > aborted, "The shared transaction did not roll back");
+            helper.assertTrue(NetworkTestAccess.groupsRolledBack() > aborted,
+                    "The shared transaction did not roll back");
             assertStorage(helper, source, 64, 17);
             assertStorage(helper, target, 0, 0);
         });
         // A throwing destination is skipped for 200 ticks. Its large source can take several more
         // bounded scans to wrap back to the two original slots.
         helper.runAfterDelay(290, () -> {
-            NetworkManager.endGroupPauseForTest();
+            NetworkTestAccess.endGroupPause();
             SwitchableInventory.set(helper.absolutePos(SOURCE), false);
             SwitchableInventory.set(helper.absolutePos(ONE), false);
             assertStorage(helper, source, 0, 0);
@@ -330,10 +333,10 @@ public final class GroupTests {
     /** Thirteen stacks from chest to chest take one or a few shared roots instead of one root per stack. */
     @GameTest(template = EMPTY, batch = "groupCount", timeoutTicks = 100)
     public static void movesShareRoots(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
-        int opened = TransactionLeaks.groupsOpened();
-        int committed = TransactionLeaks.groupsCommitted();
-        int rolledBack = TransactionLeaks.groupsRolledBack();
+        NetworkTestAccess.endGroupPause();
+        int opened = NetworkTestAccess.groupsOpened();
+        int committed = NetworkTestAccess.groupsCommitted();
+        int rolledBack = NetworkTestAccess.groupsRolledBack();
         Container source = chest(helper, SOURCE);
         fill(source);
         Container one = chest(helper, ONE);
@@ -341,9 +344,9 @@ public final class GroupTests {
         pull(helper, SOURCE.east(), NETHER_STAR);
         helper.succeedWhen(() -> {
             helper.assertTrue(total(one) == TOTAL, "The destination holds " + total(one) + " (should be " + TOTAL + ")");
-            int o = TransactionLeaks.groupsOpened() - opened;
-            int c = TransactionLeaks.groupsCommitted() - committed;
-            int r = TransactionLeaks.groupsRolledBack() - rolledBack;
+            int o = NetworkTestAccess.groupsOpened() - opened;
+            int c = NetworkTestAccess.groupsCommitted() - committed;
+            int r = NetworkTestAccess.groupsRolledBack() - rolledBack;
             helper.assertTrue(o >= 1 && o <= 4, STACKS + " stacks took " + o + " shared roots (should be 1 to 4)");
             helper.assertTrue(c == o && r == 0, o + " shared roots opened, " + c + " committed, " + r + " rolled back");
         });
@@ -356,8 +359,8 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupIsolation", timeoutTicks = 100)
     public static void otherStorageNeverSeesASharedRoot(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
-        int opened = TransactionLeaks.groupsOpened();
+        NetworkTestAccess.endGroupPause();
+        int opened = NetworkTestAccess.groupsOpened();
         Container source = chest(helper, new BlockPos(1, 1, 0));
         fill(source);
         Container one = chest(helper, new BlockPos(5, 1, 0));
@@ -388,7 +391,7 @@ public final class GroupTests {
                     + two.askedInGroup + " and " + three.askedInGroup + " times while a shared root was open");
             helper.assertTrue(two.total() == TOTAL && total(one) == TOTAL && total(last) == TOTAL,
                     "The destinations hold " + total(one) + ", " + two.total() + " and " + total(last));
-            helper.assertTrue(TransactionLeaks.groupsOpened() > opened, "No shared root was opened");
+            helper.assertTrue(NetworkTestAccess.groupsOpened() > opened, "No shared root was opened");
         });
     }
 
@@ -401,8 +404,8 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupProviders", timeoutTicks = 100)
     public static void otherModsCapabilityCodeNeverRunsInASharedRoot(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
-        int opened = TransactionLeaks.groupsOpened();
+        NetworkTestAccess.endGroupPause();
+        int opened = NetworkTestAccess.groupsOpened();
         Container source = chest(helper, new BlockPos(1, 1, 0));
         fill(source);
         Container sink = chest(helper, new BlockPos(5, 1, 0));
@@ -446,8 +449,8 @@ public final class GroupTests {
             helper.assertTrue(inGroup == 0, "The tables' capability code ran " + inGroup + " of " + all
                     + " times inside a shared root");
             helper.assertTrue(all >= 60, "The tables' capabilities were looked up only " + all + " times");
-            helper.assertTrue(TransactionLeaks.groupsOpened() - opened >= 50, "Only " + (TransactionLeaks.groupsOpened()
-                    - opened) + " shared roots were opened");
+            helper.assertTrue(NetworkTestAccess.groupsOpened() - opened >= 50,
+                    "Only " + (NetworkTestAccess.groupsOpened() - opened) + " shared roots were opened");
             helper.succeed();
         });
     }
@@ -460,7 +463,7 @@ public final class GroupTests {
      */
     @GameTest(template = EMPTY, batch = "groupUniversal", timeoutTicks = 100)
     public static void universalPipesShareRoots(GameTestHelper helper) {
-        NetworkManager.endGroupPauseForTest();
+        NetworkTestAccess.endGroupPause();
         Container[] sources = new Container[3];
         Container[] sinks = new Container[3];
         for (int n = 0; n < 3; n++) {
@@ -486,7 +489,7 @@ public final class GroupTests {
         // Keep in the battery: the energy turn reads how much it holds before moving anything.
         data(helper, new BlockPos(2, 3, 2)).applySetting(Direction.WEST, PipeDataBlockEntity.SETTING_KEEP, 1_000,
                 PipeKind.ENERGY_RES);
-        int opened = TransactionLeaks.groupsOpened();
+        int opened = NetworkTestAccess.groupsOpened();
         int lookups = FluidTestHandlers.energyLookupsInGroup;
         int[] stacks = {0};
         helper.onEachTick(() -> {
@@ -499,7 +502,7 @@ public final class GroupTests {
         helper.runAfterDelay(40, () -> {
             FluidTestHandlers.remove(helper.absolutePos(tankPos));
             FluidTestHandlers.remove(helper.absolutePos(intoPos));
-            int roots = TransactionLeaks.groupsOpened() - opened;
+            int roots = NetworkTestAccess.groupsOpened() - opened;
             helper.assertTrue(stacks[0] >= 60, "Only " + stacks[0] + " stacks moved");
             helper.assertTrue(roots > 0 && roots * 2 <= stacks[0], stacks[0] + " stacks took " + roots
                     + " shared roots (should be about one per tick, not one per transfer)");
@@ -526,7 +529,7 @@ public final class GroupTests {
         }
 
         private void look() {
-            if (NetworkManager.groupOpenForTest()) {
+            if (NetworkTestAccess.groupOpen()) {
                 askedInGroup++;
             }
         }
@@ -565,7 +568,7 @@ public final class GroupTests {
         }
 
         private void look() {
-            if (NetworkManager.groupOpenForTest()) {
+            if (NetworkTestAccess.groupOpen()) {
                 askedInGroup++;
             }
         }
@@ -609,7 +612,7 @@ public final class GroupTests {
         }
 
         private void look() {
-            if (NetworkManager.groupOpenForTest()) {
+            if (NetworkTestAccess.groupOpen()) {
                 askedInGroup++;
             }
         }
