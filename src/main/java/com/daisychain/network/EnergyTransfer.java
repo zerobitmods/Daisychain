@@ -150,7 +150,7 @@ final class EnergyTransfer {
         if (target == null || target == source) {
             return 0;
         }
-        long room = roomFor(extractor, destination, target, fill);
+        long room = roomFor(level, extractor, destination, target, fill);
         if (room != NO_LIMIT) {
             if (room <= 0) {
                 return 0;
@@ -282,8 +282,8 @@ final class EnergyTransfer {
      * FE the destination may still receive: the lower of the pull side's Fill destination to (fill, 0 = off) and the
      * destination's own Max stock (0 = off), minus what it holds. NO_LIMIT if neither is set; 0 or less when full.
      */
-    private static long roomFor(Extractor extractor, PipeNetwork.Endpoint destination, EnergyHandler target,
-                                int fill) {
+    private static long roomFor(ServerLevel level, Extractor extractor, PipeNetwork.Endpoint destination,
+                                EnergyHandler target, int fill) {
         int stock = destination.maxStockForEnergy();
         int limit;
         if (fill > 0 && stock > 0) {
@@ -296,7 +296,12 @@ final class EnergyTransfer {
             return NO_LIMIT;
         }
         extractor.calls++;
-        return (long) limit - target.getAmountAsLong();
+        try {
+            return (long) limit - target.getAmountAsLong();
+        } catch (RuntimeException e) {
+            HandlerFailures.destination(level, destination, "energy", e); // threw while it was only being read
+            return 0;
+        }
     }
 
     /**
@@ -354,7 +359,7 @@ final class EnergyTransfer {
                     if (target == null || target == source) {
                         continue;
                     }
-                    long room = roomFor(extractor, destination, target, fill);
+                    long room = roomFor(level, extractor, destination, target, fill);
                     if (room != NO_LIMIT) {
                         if (room <= 0) {
                             continue; // already holds enough; its share goes to the others

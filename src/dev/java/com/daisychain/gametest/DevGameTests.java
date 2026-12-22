@@ -63,6 +63,7 @@ public final class DevGameTests {
             MenuEditTests.class,
             LiveSettingsTests.class,
             MissingEntryTests.class,
+            MoveRuleTests.class,
             MultiblockSourceTests.class,
             NeverConnectTests.class,
             PipeColourTests.class,

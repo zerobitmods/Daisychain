@@ -1,0 +1,264 @@
+package com.daisychain.gametest;
+
+import com.daisychain.block.BasePipeBlock;
+import com.daisychain.block.Distribution;
+import com.daisychain.block.PipeDataBlockEntity;
+import com.daisychain.block.PipeKind;
+import com.daisychain.command.StressTestEnergy;
+import com.daisychain.filter.ItemFilter;
+import com.daisychain.filter.MatchMode;
+import com.daisychain.network.NetworkManager;
+import com.daisychain.registry.ModBlocks;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.LayeredCauldronBlock;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
+
+/**
+ * How things move next to awkward blocks: handlers that throw while they are only being read, cauldrons (whole buckets
+ * only), and the counting behind Keep, Fill and Max stock.
+ * Layout: the source at (1,1,2), pipes from (2,1,2) eastwards, the first one pulling west.
+ */
+public final class MoveRuleTests {
+    private static final String EMPTY = "empty";
+    private static final Direction WEST = Direction.WEST;
+    private static final BlockPos SOURCE = new BlockPos(1, 1, 2);
+    private static final BlockPos FIRST = new BlockPos(2, 1, 2);
+    /** South of the middle pipe: nearer to the pull side than FAR. */
+    private static final BlockPos NEAR = new BlockPos(3, 1, 3);
+    private static final BlockPos FAR = new BlockPos(5, 1, 2);
+
+    private MoveRuleTests() {
+    }
+
+    /** Pipes from (2,1,2) to (last,1,2), the first pulling west with this upgrade. Place the blocks next to them first. */
+    private static PipeDataBlockEntity pipes(GameTestHelper helper, Block pipe, int last, int upgrade) {
+        for (int x = 2; x <= last; x++) {
+            helper.setBlock(new BlockPos(x, 1, 2), pipe.defaultBlockState());
+        }
+        for (int x = 2; x <= last; x++) {
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(x, 1, 2)));
+        }
+        BlockPos pull = helper.absolutePos(FIRST);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), pull, 1 << WEST.get3DDataValue());
+        PipeDataBlockEntity data = (PipeDataBlockEntity) helper.getLevel().getBlockEntity(pull);
+        data.setUpgradeLevel(WEST, upgrade);
+        return data;
+    }
+
+    private static PipeDataBlockEntity settings(GameTestHelper helper, BlockPos pipe) {
+        BlockPos at = helper.absolutePos(pipe);
+        BasePipeBlock.ensureData(helper.getLevel(), at);
+        return (PipeDataBlockEntity) helper.getLevel().getBlockEntity(at);
+    }
+
+    private static void table(GameTestHelper helper, BlockPos pos, ResourceHandler<ItemResource> handler) {
+        SwitchableInventory.setHandler(helper.absolutePos(pos), handler);
+        helper.setBlock(pos, Blocks.ENCHANTING_TABLE.defaultBlockState());
+    }
+
+    /** One tank of this size holding this much water. */
+    private static class Water extends FluidStacksResourceHandler {
+        Water(int capacity, int amount) {
+            super(1, capacity);
+            if (amount > 0) {
+                set(0, FluidResource.of(new FluidStack(Fluids.WATER, 1)), amount);
+            }
+        }
+
+        int amount() {
+            return getAmountAsInt(0);
+        }
+    }
+
+    private static void tank(GameTestHelper helper, BlockPos pos, Water tank) {
+        FluidTestHandlers.put(helper.absolutePos(pos), tank);
+        helper.setBlock(pos, Blocks.OAK_SIGN.defaultBlockState());
+    }
+
+    private static Container barrel(GameTestHelper helper, BlockPos pos) {
+        helper.setBlock(pos, Blocks.BARREL.defaultBlockState());
+        return (Container) helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+    }
+
+    private static int cobble(GameTestHelper helper, BlockPos pos) {
+        return ((Container) helper.getLevel().getBlockEntity(helper.absolutePos(pos))).countItem(Items.COBBLESTONE);
+    }
+
+    private static int total(ItemStacksResourceHandler inventory) {
+        int total = 0;
+        for (int i = 0; i < inventory.size(); i++) {
+            total += inventory.getAmountAsInt(i);
+        }
+        return total;
+    }
+
+    private static ItemStacksResourceHandler stacks(int slots, ItemStack... contents) {
+        ItemStacksResourceHandler handler = new ItemStacksResourceHandler(slots);
+        for (int i = 0; i < contents.length; i++) {
+            handler.set(i, ItemResource.of(contents[i]), contents[i].getCount());
+        }
+        return handler;
+    }
+
+    // ---------------------------------------------------------------- handlers that throw while they are read
+
+    /** An inventory that throws as soon as anyone asks how big it is. */
+    private static final class ThrowsWhenRead extends ItemStacksResourceHandler {
+        int asked;
+
+        ThrowsWhenRead() {
+            super(1);
+        }
+
+        @Override
+        public int size() {
+            asked++;
+            throw new IllegalStateException("test handler: throws when read");
+        }
+    }
+
+    /**
+     * The nearest destination throws on a plain size(): it is left alone and the chest behind it still gets the
+     * items. Before, the exception ended the side's whole run every time, so nothing behind it got anything.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void destinationThatThrowsWhenReadIsSkipped(GameTestHelper helper) {
+        throwsWhenRead(helper, 0);
+    }
+
+    /** The same while it is counted for Fill destination to. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void destinationThatThrowsWhenCountedIsSkipped(GameTestHelper helper) {
+        throwsWhenRead(helper, 1_000);
+    }
+
+    private static void throwsWhenRead(GameTestHelper helper, int fill) {
+        ThrowsWhenRead bad = new ThrowsWhenRead();
+        table(helper, NEAR, bad);
+        barrel(helper, SOURCE).setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+        barrel(helper, FAR);
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.NEAREST.ordinal(), PipeKind.ITEMS);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, fill, PipeKind.ITEMS);
+        helper.succeedWhen(() -> {
+            helper.assertTrue(bad.asked > 0, "The throwing destination was never tried");
+            helper.assertTrue(cobble(helper, FAR) == 64, "The far barrel has " + cobble(helper, FAR));
+            SwitchableInventory.set(helper.absolutePos(NEAR), false);
+        });
+    }
+
+    /** The nearest block's capability lookup itself throws (its mod's provider, not its handler). */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void destinationWhoseLookupThrowsIsSkipped(GameTestHelper helper) {
+        table(helper, NEAR, new ItemStacksResourceHandler(1));
+        Container source = barrel(helper, SOURCE);
+        barrel(helper, FAR);
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.NEAREST.ordinal(), PipeKind.ITEMS);
+        BlockPos near = helper.absolutePos(NEAR);
+        // Nothing to send yet, so no transfer has looked the destinations up; the arms are drawn already.
+        helper.runAfterDelay(5, () -> {
+            SwitchableInventory.breakLookup(near, true);
+            source.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+        });
+        helper.runAfterDelay(60, () -> {
+            SwitchableInventory.breakLookup(near, false);
+            SwitchableInventory.set(near, false);
+            helper.assertTrue(cobble(helper, FAR) == 64, "The far barrel has " + cobble(helper, FAR));
+            helper.succeed();
+        });
+    }
+
+    /** A tank that throws while it is counted for Fill destination to. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void tankThatThrowsWhenCountedIsSkipped(GameTestHelper helper) {
+        Water source = new Water(4_000, 4_000);
+        Water far = new Water(64_000, 0);
+        tank(helper, SOURCE, source);
+        tank(helper, NEAR, new Water(64_000, 0) {
+            @Override
+            public FluidResource getResource(int index) {
+                throw new IllegalStateException("test tank: throws when read");
+            }
+        });
+        tank(helper, FAR, far);
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.FLUID_PIPE.get(), 4, 5);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.NEAREST.ordinal(), PipeKind.FLUIDS);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, 50_000, PipeKind.FLUIDS);
+        helper.runAfterDelay(60, () -> {
+            for (BlockPos pos : new BlockPos[]{SOURCE, NEAR, FAR}) {
+                FluidTestHandlers.remove(helper.absolutePos(pos));
+            }
+            helper.assertTrue(far.amount() == 4_000, "The far tank got " + far.amount());
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Energy pushed into a pull side, split between a sink and a battery that throws while it is counted: the battery is
+     * left alone and the push still goes through. Before, every push on such a line was refused.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 60)
+    public static void pushGoesPastABatteryThatThrows(GameTestHelper helper) {
+        helper.setBlock(SOURCE, Blocks.STONE.defaultBlockState());
+        helper.setBlock(NEAR, Blocks.LECTERN.defaultBlockState()); // counting dev sink
+        FluidTestHandlers.putEnergy(helper.absolutePos(FAR), new BatteryThatThrows());
+        helper.setBlock(FAR, Blocks.OAK_SIGN.defaultBlockState());
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.energyPipes()[0], 4, 0);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, 1_000_000, PipeKind.ENERGY_RES);
+        helper.runAfterDelay(10, () -> {
+            int taken;
+            try (Transaction transaction = Transaction.openRoot()) {
+                taken = NetworkManager.get(helper.getLevel()).receivePushedEnergy(helper.absolutePos(FIRST), WEST, 1_000,
+                        transaction);
+                transaction.commit();
+            }
+            FluidTestHandlers.remove(helper.absolutePos(FAR));
+            long got = StressTestEnergy.received(helper.getLevel().getBlockEntity(helper.absolutePos(NEAR)));
+            helper.assertTrue(taken == 1_000 && got == taken, "The pushing block was told " + taken
+                    + " FE were taken, the sink got " + got + " (should be 1000)");
+            helper.succeed();
+        });
+    }
+
+    /** Takes energy, but throws when asked how much it holds. */
+    private static final class BatteryThatThrows implements EnergyHandler {
+        @Override
+        public long getAmountAsLong() {
+            throw new IllegalStateException("test battery: throws when read");
+        }
+
+        @Override
+        public long getCapacityAsLong() {
+            return 1_000_000;
+        }
+
+        @Override
+        public int insert(int amount, TransactionContext transaction) {
+            return amount;
+        }
+
+        @Override
+        public int extract(int amount, TransactionContext transaction) {
+            return 0;
+        }
+    }
+}

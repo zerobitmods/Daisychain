@@ -718,9 +718,14 @@ public final class PipeNetwork {
                 return c.item.getCapability();
             }
             MoveBatch.flushGroup(); // step P61: a read that asks the block's mod again runs with no shared root open
-            ResourceHandler<ItemResource> handler = c.item.getCapability();
-            c.itemMayAsk = false;
-            return handler;
+            try {
+                ResourceHandler<ItemResource> handler = c.item.getCapability();
+                c.itemMayAsk = false;
+                return handler;
+            } catch (RuntimeException e) {
+                HandlerFailures.destination(level, this, "items", e); // the block's own lookup code threw
+                return null;
+            }
         }
 
         /** The target's energy storage (energy pipes), cached. Null if it has none or its chunk isn't loaded. */
@@ -734,7 +739,12 @@ public final class PipeNetwork {
                 c.energy = BlockCapabilityCache.create(Capabilities.Energy.BLOCK, level, targetPos,
                         side.getOpposite());
             }
-            return c.energy.getCapability(); // 26.1 step P9: used directly, no legacy view
+            try {
+                return c.energy.getCapability(); // 26.1 step P9: used directly, no legacy view
+            } catch (RuntimeException e) {
+                HandlerFailures.destination(level, this, "energy", e);
+                return null;
+            }
         }
 
         /**
@@ -764,7 +774,12 @@ public final class PipeNetwork {
                 c.fluid = BlockCapabilityCache.create(Capabilities.Fluid.BLOCK, level, targetPos,
                         side.getOpposite());
             }
-            return c.fluid.getCapability(); // 26.1 step P9: used directly, no legacy view
+            try {
+                return c.fluid.getCapability(); // 26.1 step P9: used directly, no legacy view
+            } catch (RuntimeException e) {
+                HandlerFailures.destination(level, this, "fluid", e);
+                return null;
+            }
         }
     }
 

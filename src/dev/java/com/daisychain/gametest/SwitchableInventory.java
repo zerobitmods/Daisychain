@@ -45,6 +45,17 @@ public final class SwitchableInventory {
         OPEN.put(pos.immutable(), handler);
     }
 
+    private static final java.util.Set<BlockPos> BROKEN = ConcurrentHashMap.newKeySet();
+
+    /** While on, looking up the inventory of the table at pos (absolute) throws: another mod's broken provider. */
+    static void breakLookup(BlockPos pos, boolean on) {
+        if (on) {
+            BROKEN.add(pos.immutable());
+        } else {
+            BROKEN.remove(pos);
+        }
+    }
+
     // Capability registration is a mod-bus event; FML sends it to the mod bus automatically.
     @SubscribeEvent
     public static void register(RegisterCapabilitiesEvent event) {
@@ -56,6 +67,9 @@ public final class SwitchableInventory {
                     asked++;
                     if (NetworkManager.groupOpenForTest()) {
                         askedInGroup++; // step P61: another mod's capability code ran inside the shared root
+                    }
+                    if (BROKEN.contains(table.getBlockPos())) {
+                        throw new IllegalStateException("test block: its capability lookup throws");
                     }
                     return OPEN.get(table.getBlockPos());
                 });
