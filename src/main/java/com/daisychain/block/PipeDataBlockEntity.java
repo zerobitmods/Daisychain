@@ -95,6 +95,29 @@ public final class PipeDataBlockEntity extends BlockEntity {
     /** Saved / synced names of the per-resource sub-tags in a Settings Copier (items, fluids, energy, chemicals). */
     private static final String[] RESOURCE_KEYS = {"Items", "Fluids", "Energy", "Chemicals"};
 
+    /**
+     * What a pipe keeps per side per resource, almost 1 KB. Most pipes and numbered channels (each is a block entity of
+     * its own) set none of it, so they all read NONE and get their own with the first write.
+     */
+    private static final class Values {
+        final int[] batch = new int[SLOTS];
+        final int[] keep = new int[SLOTS];
+        final int[] fill = new int[SLOTS];
+        final int[] maxStock = new int[SLOTS];
+        /** Step 123: Send every, in ticks (0 = follow the upgrade). */
+        final int[] interval = new int[SLOTS];
+        /** Insert filters, created when first edited. Saved to disk, not synced (like pull filters). */
+        final ItemFilter[] insertFilters = new ItemFilter[SLOTS];
+        /**
+         * Pull filters, created when first edited. Saved to disk but NOT sent in block updates (rendering doesn't need
+         * them); an open Pull side screen gets them through its slots instead. Null = no filter.
+         */
+        final ItemFilter[] filters = new ItemFilter[SLOTS];
+    }
+
+    /** Shared by every pipe without numbers and filters. Never written: that would show on all of them. */
+    private static final Values NONE = new Values();
+
     private byte extractMask;
     private byte disconnectMask;
     /** Step 163: redstone pipe sides wrenched to Output toward a block they don't connect to on their own. */
@@ -110,25 +133,14 @@ public final class PipeDataBlockEntity extends BlockEntity {
     private final int[] priority = new int[6];
     /** One bit per side per resource (bit = resource * 6 + side): the filter denies its listed entries. Synced. */
     private int filterDenyBits;
-    private final int[] batch = new int[SLOTS];
-    private final int[] keep = new int[SLOTS];
-    private final int[] fill = new int[SLOTS];
-    private final int[] maxStock = new int[SLOTS];
-    /** Step 123: Send every, in ticks (0 = follow the upgrade). */
-    private final int[] interval = new int[SLOTS];
+    /** The numbers and filters. Read through this, write ONLY through own(): most pipes share NONE. */
+    private Values v = NONE;
     /** Like filterDenyBits, for insert filters. */
     private int insertDenyBits;
     /** One bit per side per resource (step 33a): this pull side doesn't pull that resource. Synced. */
     private int pullOffBits;
     /** One bit per side per resource (step 33a): this insert side accepts none of that resource. Synced. */
     private int insertOffBits;
-    /** Insert filter per side per resource, created when first edited. Saved to disk, not synced (like pull filters). */
-    private final ItemFilter[] insertFilters = new ItemFilter[SLOTS];
-    /**
-     * Pull filter per side per resource, created when first edited. Saved to disk but NOT sent in block updates
-     * (rendering doesn't need them); an open Pull side screen gets them through its slots instead. Null = no filter.
-     */
-    private final ItemFilter[] filters = new ItemFilter[SLOTS];
     /**
      * Facades step 1 (step F53, port of 125, 2026-11-14): the block this pipe is covered with, or null. Looks only: it
      * never changes what the pipe connects to or moves. Saved and synced ("Cover"); keeps the block entity alive.
@@ -327,8 +339,8 @@ public final class PipeDataBlockEntity extends BlockEntity {
     void writeRule(CompoundTag tag, HolderLookup.Provider registry, boolean client) {
         saveSettings(tag);
         if (!client) {
-            saveFilters(tag,"Filters",filters,registry);
-            saveFilters(tag,"InsertFilters",insertFilters,registry);
+            saveFilters(tag,"Filters",v.filters,registry);
+            saveFilters(tag,"InsertFilters",v.insertFilters,registry);
         }
     }
 
@@ -362,10 +374,11 @@ public final class PipeDataBlockEntity extends BlockEntity {
     /**
      * Step 109: energy inputs of this pipe's pull sides (see EnergyInput), made when another block first asks. Forge
      * 1.20.1 hands capabilities out as LazyOptionals; a side's is invalidated when it stops being a pull side
-     * (refreshEnergyInputs) and all of them when the block entity goes away (invalidateCaps).
+     * (refreshEnergyInputs) and all of them when the block entity goes away (invalidateCaps). Null until a side is
+     * asked.
      */
-    @SuppressWarnings("unchecked")
-    private final LazyOptional<IEnergyStorage>[] energyInputs = new LazyOptional[6];
+    @Nullable
+    private LazyOptional<IEnergyStorage>[] energyInputs;
 
     /**
      * Step F68 (port of 141): what every other side of an energy or universal pipe shows, NoEnergy (takes and gives
@@ -381,9 +394,13 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * (it takes pushed energy and passes it straight on). Empty on every other side (step F68: getCapability shows
      * NoEnergy there).
      */
+    @SuppressWarnings("unchecked")
     private LazyOptional<IEnergyStorage> energyInputOptional(@Nullable Direction side) {
         if (side == null || isRemoved() || !offersEnergyInput(currentState(), side)) {
             return LazyOptional.empty();
+        }
+        if (energyInputs == null) {
+            energyInputs = new LazyOptional[6];
         }
         int i = side.get3DDataValue();
         LazyOptional<IEnergyStorage> input = energyInputs[i];
@@ -418,7 +435,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         for (Direction side : Direction.values()) {
             int i = side.get3DDataValue();
             boolean input = offersEnergyInput(newState, side);
-            if (energyInputs[i] != null && !input) {
+            if (!input && energyInputs != null && energyInputs[i] != null) {
                 energyInputs[i].invalidate();
                 energyInputs[i] = null;
             }
@@ -506,10 +523,12 @@ public final class PipeDataBlockEntity extends BlockEntity {
                 }
             }
         }
-        for (int i = 0; i < energyInputs.length; i++) {
-            if (energyInputs[i] != null) {
-                energyInputs[i].invalidate();
-                energyInputs[i] = null;
+        if (energyInputs != null) {
+            for (int i = 0; i < energyInputs.length; i++) {
+                if (energyInputs[i] != null) {
+                    energyInputs[i].invalidate();
+                    energyInputs[i] = null;
+                }
             }
         }
         if (noEnergy != null) {
@@ -631,16 +650,16 @@ public final class PipeDataBlockEntity extends BlockEntity {
     /** Max amount per transfer chosen for this side and resource; 0 = whatever the upgrade allows. */
     /** Step 123: the side's Send every for this resource, in ticks; 0 = as fast as the upgrade allows. */
     public int sendInterval(Direction side, int resource) {
-        return interval[slot(side, resource)];
+        return v.interval[slot(side, resource)];
     }
 
     public int batch(Direction side, int resource) {
-        return batch[slot(side, resource)];
+        return v.batch[slot(side, resource)];
     }
 
     /** Amount of each item / fluid (or energy) to leave in the source; 0 = off. */
     public int keepInSource(Direction side, int resource) {
-        return keep[slot(side, resource)];
+        return v.keep[slot(side, resource)];
     }
 
     /** True for settings that belong to insert sides (the rest belong to pull sides). */
@@ -667,7 +686,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
 
     /** Insert side Max stock for this resource (0 = off). */
     public int maxStock(Direction side, int resource) {
-        return maxStock[slot(side, resource)];
+        return v.maxStock[slot(side, resource)];
     }
 
     /** Insert side priority (shared by every resource): higher gets things first; 0 by default. */
@@ -682,7 +701,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
     /** The insert filter object (may be empty), or null if this side never had one. Read when a network is built. */
     @Nullable
     public ItemFilter insertFilter(Direction side, int resource) {
-        return insertFilters[slot(side, resource)];
+        return v.insertFilters[slot(side, resource)];
     }
 
     /** True if any side has an insert setting, so the pipe must keep its block entity. */
@@ -696,7 +715,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
             }
         }
         for (int i = 0; i < SLOTS; i++) {
-            if (maxStock[i] != 0 || (insertFilters[i] != null && insertFilters[i].isActive())) {
+            if (v.maxStock[i] != 0 || (v.insertFilters[i] != null && v.insertFilters[i].isActive())) {
                 return true;
             }
         }
@@ -705,7 +724,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
 
     /** Destinations stop receiving an item / fluid (or energy) once they hold this much of it; 0 = off. */
     public int fillDestinationTo(Direction side, int resource) {
-        return fill[slot(side, resource)];
+        return v.fill[slot(side, resource)];
     }
 
     public boolean allowsSelfFeed(Direction side) {
@@ -763,15 +782,15 @@ public final class PipeDataBlockEntity extends BlockEntity {
             }
             case SETTING_BATCH -> {
                 if (value < 0 || value > units.maxBatch()) return;
-                batch[r] = value;
+                own().batch[r] = value;
             }
             case SETTING_KEEP -> {
                 if (value < 0 || value > units.maxStock()) return;
-                keep[r] = value;
+                own().keep[r] = value;
             }
             case SETTING_FILL -> {
                 if (value < 0 || value > units.maxStock()) return;
-                fill[r] = value;
+                own().fill[r] = value;
             }
             case SETTING_PRIORITY -> {
                 if (value < MIN_PRIORITY || value > MAX_PRIORITY) return;
@@ -783,7 +802,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
             }
             case SETTING_MAX_STOCK -> {
                 if (value < 0 || value > units.maxStock()) return;
-                maxStock[r] = value;
+                own().maxStock[r] = value;
             }
             case SETTING_PULL_OFF -> {
                 if (value != 0 && value != 1) return;
@@ -799,7 +818,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
             }
             case SETTING_INTERVAL -> {
                 if (value < 0 || value > MAX_SEND_INTERVAL) return;
-                interval[r] = value;
+                own().interval[r] = value;
             }
             default -> {
                 return;
@@ -835,24 +854,42 @@ public final class PipeDataBlockEntity extends BlockEntity {
     /** The side's filter if it has at least one entry, else null (everything passes). Server: used every transfer. */
     @Nullable
     public ItemFilter activeFilter(Direction side, int resource) {
-        ItemFilter filter = filters[slot(side, resource)];
+        ItemFilter filter = v.filters[slot(side, resource)];
         return filter != null && filter.isActive() ? filter : null;
     }
 
-    /** Pull filters or insert filters. Every filter-editing method below takes which one. */
-    private ItemFilter[] filterArray(boolean insert) {
-        return insert ? insertFilters : filters;
+    /** The values to write to: this pipe's own, made on the first write. */
+    private Values own() {
+        if (v == NONE) {
+            v = new Values();
+        }
+        return v;
+    }
+
+    /** One side's pull or insert filter, or null. Every filter-editing method below takes which one. */
+    @Nullable
+    private ItemFilter filterOf(Direction side, boolean insert, int resource) {
+        return (insert ? v.insertFilters : v.filters)[slot(side, resource)];
+    }
+
+    private ItemFilter filterOrNew(Direction side, boolean insert, int resource) {
+        ItemFilter filter = filterOf(side, insert, resource);
+        if (filter == null) {
+            filter = new ItemFilter();
+            (insert ? own().insertFilters : own().filters)[slot(side, resource)] = filter;
+        }
+        return filter;
     }
 
     /** What the side's filter slot shows (a copy that also says how it matches), or empty. */
     public ItemStack filterEntry(Direction side, int slot, boolean insert, int resource) {
-        ItemFilter filter = filterArray(insert)[slot(side, resource)];
+        ItemFilter filter = filterOf(side, insert, resource);
         return filter == null ? ItemStack.EMPTY : filter.display(slot);
     }
 
     /** True if the side's pull filter (or insert filter) for this resource has at least one entry. */
     public boolean hasFilterEntries(Direction side, boolean insert, int resource) {
-        ItemFilter filter = filterArray(insert)[slot(side, resource)];
+        ItemFilter filter = filterOf(side, insert, resource);
         return filter != null && filter.isActive();
     }
 
@@ -870,15 +907,10 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (!stack.isEmpty() && (!units.hasFilter() || ItemFilter.unitsOf(stack) != units)) {
             return;
         }
-        ItemFilter[] array = filterArray(insert);
-        int i = slot(side, resource);
-        if (array[i] == null) {
-            if (stack.isEmpty()) {
-                return;
-            }
-            array[i] = new ItemFilter();
+        if (stack.isEmpty() && filterOf(side, insert, resource) == null) {
+            return;
         }
-        if (array[i].set(slot, stack, world.registryAccess())) {
+        if (filterOrNew(side, insert, resource).set(slot, stack, world.registryAccess())) {
             onFilterChanged(insert);
         }
     }
@@ -897,7 +929,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (!com.daisychain.network.Loaded.isLoaded(world, neighbor)) {
             return 0;
         }
-        ItemFilter current = filterArray(insert)[slot(side, resource)];
+        ItemFilter current = filterOf(side, insert, resource);
         if (current != null && current.isFull()) {
             return 0; // nothing could be added: don't read the block
         }
@@ -937,12 +969,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (found.isEmpty()) {
             return 0;
         }
-        ItemFilter[] array = filterArray(insert);
-        int i = slot(side, resource);
-        if (array[i] == null) {
-            array[i] = new ItemFilter();
-        }
-        ItemFilter filter = array[i];
+        ItemFilter filter = filterOrNew(side, insert, resource);
         int added = 0;
         int free = 0;
         for (ItemStack entry : found) {
@@ -971,7 +998,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (!carries(resource)) {
             return;
         }
-        ItemFilter filter = filterArray(insert)[slot(side, resource)];
+        ItemFilter filter = filterOf(side, insert, resource);
         if (filter != null && filter.setMatch(slot, mode, tag)) {
             onFilterChanged(insert);
         }
@@ -985,7 +1012,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (!carries(resource)) {
             return;
         }
-        ItemFilter filter = filterArray(insert)[slot(side, resource)];
+        ItemFilter filter = filterOf(side, insert, resource);
         if (filter != null && filter.setNumber(slot, which, value)) {
             onFilterChanged(insert);
         }
@@ -996,7 +1023,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (!carries(resource)) {
             return;
         }
-        ItemFilter filter = filterArray(insert)[slot(side, resource)];
+        ItemFilter filter = filterOf(side, insert, resource);
         if (filter != null && filter.isActive()) {
             filter.clear();
             onFilterChanged(insert);
@@ -1038,8 +1065,8 @@ public final class PipeDataBlockEntity extends BlockEntity {
             }
         }
         for (int i = 0; i < SLOTS; i++) {
-            if (batch[i] != 0 || keep[i] != 0 || fill[i] != 0 || interval[i] != 0
-                    || (filters[i] != null && filters[i].isActive())) {
+            if (v.batch[i] != 0 || v.keep[i] != 0 || v.fill[i] != 0 || v.interval[i] != 0
+                    || (v.filters[i] != null && v.filters[i].isActive())) {
                 return true;
             }
         }
@@ -1097,15 +1124,15 @@ public final class PipeDataBlockEntity extends BlockEntity {
             part.putBoolean("Off", insert ? !acceptsResource(side, resource) : !pullsResource(side, resource));
             if (insert) {
                 part.putBoolean("Deny", insertFilterDenies(side, resource));
-                part.putInt("MaxStock", maxStock[r]);
-                filter = insertFilters[r];
+                part.putInt("MaxStock", v.maxStock[r]);
+                filter = v.insertFilters[r];
             } else {
                 part.putBoolean("Deny", filterDenies(side, resource));
-                part.putInt("Batch", batch[r]);
-                part.putInt("Keep", keep[r]);
-                part.putInt("Fill", fill[r]);
-                part.putInt("Interval", interval[r]);
-                filter = filters[r];
+                part.putInt("Batch", v.batch[r]);
+                part.putInt("Keep", v.keep[r]);
+                part.putInt("Fill", v.fill[r]);
+                part.putInt("Interval", v.interval[r]);
+                filter = v.filters[r];
             }
             if (filter != null && filter.isActive()) {
                 part.put("Filter", filter.save(registries));
@@ -1204,6 +1231,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
                     ? newDistribution : 0);
             selfFeedMask = (byte) (tag.getBoolean("SendBack") ? selfFeedMask | bit : selfFeedMask & ~bit);
         }
+        Values mine = own();
         PipeKind kind = kind();
         for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
             if (!kind.carries(resource)) {
@@ -1223,17 +1251,17 @@ public final class PipeDataBlockEntity extends BlockEntity {
             boolean off = part.getBoolean("Off") || (!insert && copiedBeforeChemicals(tag, resource, kind));
             if (insert) {
                 insertOffBits = off ? insertOffBits | (1 << r) : insertOffBits & ~(1 << r);
-                maxStock[r] = inRange(part.getInt("MaxStock"), units.maxStock());
+                mine.maxStock[r] = inRange(part.getInt("MaxStock"), units.maxStock());
                 insertDenyBits = deny ? insertDenyBits | (1 << r) : insertDenyBits & ~(1 << r);
-                insertFilters[r] = pasted;
+                mine.insertFilters[r] = pasted;
             } else {
                 pullOffBits = off ? pullOffBits | (1 << r) : pullOffBits & ~(1 << r);
                 filterDenyBits = deny ? filterDenyBits | (1 << r) : filterDenyBits & ~(1 << r);
-                batch[r] = inRange(part.getInt("Batch"), units.maxBatch());
-                keep[r] = inRange(part.getInt("Keep"), units.maxStock());
-                fill[r] = inRange(part.getInt("Fill"), units.maxStock());
-                interval[r] = inRange(part.getInt("Interval"), MAX_SEND_INTERVAL); // copies before step 123: 0
-                filters[r] = pasted;
+                mine.batch[r] = inRange(part.getInt("Batch"), units.maxBatch());
+                mine.keep[r] = inRange(part.getInt("Keep"), units.maxStock());
+                mine.fill[r] = inRange(part.getInt("Fill"), units.maxStock());
+                mine.interval[r] = inRange(part.getInt("Interval"), MAX_SEND_INTERVAL); // copies before step 123: 0
+                mine.filters[r] = pasted;
             }
         }
         setChanged();
@@ -1456,8 +1484,8 @@ public final class PipeDataBlockEntity extends BlockEntity {
         super.saveAdditional(tag);
         HolderLookup.Provider registries = null; // 1.20.1: item NBT needs no registry lookup
         saveSettings(tag);
-        saveFilters(tag, "Filters", filters, registries);
-        saveFilters(tag, "InsertFilters", insertFilters, registries);
+        saveFilters(tag, "Filters", v.filters, registries);
+        saveFilters(tag, "InsertFilters", v.insertFilters, registries);
         tag.putByte("PullFromInsert", pullFromInsertMask);
         saveChannels(tag,registries,false);
     }
@@ -1494,13 +1522,13 @@ public final class PipeDataBlockEntity extends BlockEntity {
         putByteIfSet(tag, "SelfFeed", selfFeedMask);
         putBytesIfSet(tag, "Upgrades", upgrades);
         putIntIfSet(tag, "FilterDeny", filterDenyBits);
-        putIntsIfSet(tag, "Batch", batch);
-        putIntsIfSet(tag, "Keep", keep);
-        putIntsIfSet(tag, "Fill", fill);
+        putIntsIfSet(tag, "Batch", v.batch);
+        putIntsIfSet(tag, "Keep", v.keep);
+        putIntsIfSet(tag, "Fill", v.fill);
         putIntsIfSet(tag, "Priority", priority);
         putIntIfSet(tag, "InsertDeny", insertDenyBits);
-        putIntsIfSet(tag, "MaxStock", maxStock);
-        putIntsIfSet(tag, "Interval", interval);
+        putIntsIfSet(tag, "MaxStock", v.maxStock);
+        putIntsIfSet(tag, "Interval", v.interval);
         putIntIfSet(tag, "PullOff", pullOffBits);
         putIntIfSet(tag, "InsertOff", insertOffBits);
         putBytesIfSet(tag, "InsertRedstone", insertRedstone);
@@ -1578,14 +1606,20 @@ public final class PipeDataBlockEntity extends BlockEntity {
             // so an update never changes what a working setup pulls; the player turns them on per side.
             pullOffBits |= 0b111111 << (PipeKind.CHEMICALS * 6);
         }
-        loadNumbers(tag.getIntArray("Batch"), batch, legacyResource, kind, true);
-        loadNumbers(tag.getIntArray("Keep"), keep, legacyResource, kind, false);
-        loadNumbers(tag.getIntArray("Fill"), fill, legacyResource, kind, false);
-        loadNumbers(tag.getIntArray("MaxStock"), maxStock, legacyResource, kind, false);
-        loadIntervals(tag.getIntArray("Interval"), interval, kind); // none before step 123
-        loadFilters(tag, "InsertFilters", insertFilters, legacyResource, kind, registries);
-        // Block updates to clients don't include filters, so a missing list just means "none here".
-        loadFilters(tag, "Filters", filters, legacyResource, kind, registries);
+        // Never the arrays there were: saved data that stayed in memory can hold those.
+        v = NONE;
+        if (tag.contains("Batch") || tag.contains("Keep") || tag.contains("Fill") || tag.contains("MaxStock")
+                || tag.contains("Interval") || tag.contains("InsertFilters") || tag.contains("Filters")) {
+            Values mine = own();
+            loadNumbers(tag.getIntArray("Batch"), mine.batch, legacyResource, kind, true);
+            loadNumbers(tag.getIntArray("Keep"), mine.keep, legacyResource, kind, false);
+            loadNumbers(tag.getIntArray("Fill"), mine.fill, legacyResource, kind, false);
+            loadNumbers(tag.getIntArray("MaxStock"), mine.maxStock, legacyResource, kind, false);
+            loadIntervals(tag.getIntArray("Interval"), mine.interval, kind); // none before step 123
+            loadFilters(tag, "InsertFilters", mine.insertFilters, legacyResource, kind, registries);
+            // Block updates to clients don't include filters, so a missing list just means "none here".
+            loadFilters(tag, "Filters", mine.filters, legacyResource, kind, registries);
+        }
         int previousMixed = mixedMask();
         faces = null;
         int expectedFaces = tag.getByte("ChannelMask") & 63;
@@ -1664,7 +1698,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * carry stay 0. An old 6-value array belongs to the pipe's own resource.
      */
     private static void loadNumbers(int[] from, int[] to, int legacyResource, PipeKind kind, boolean isBatch) {
-        // An in-memory NBT round trip can reuse the live array. Read each slot before overwriting it.
         boolean legacy = from.length == 6;
         for (int i = 0; i < SLOTS; i++) {
             int resource = i / 6;
@@ -1679,10 +1712,9 @@ public final class PipeDataBlockEntity extends BlockEntity {
         }
     }
 
-    /** Loads a filter list into the array (cleared first). */
+    /** Loads a filter list into the (new) array. */
     private static void loadFilters(CompoundTag tag, String key, ItemFilter[] array, int legacyResource,
                                     PipeKind kind, HolderLookup.Provider registries) {
-        java.util.Arrays.fill(array, null);
         ListTag list = tag.getList(key, Tag.TAG_COMPOUND);
         for (int k = 0; k < list.size(); k++) {
             CompoundTag entry = list.getCompound(k);
