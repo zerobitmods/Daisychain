@@ -1536,13 +1536,17 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             int pulls = pullMask(state);
             int mixed = mixedSides(level, pos, state, pulls);
             if (mixed == 0) return cachedShape(connectionMask(state), pulls, GHOST_ALL);
-            // Real arms retain their selection profile. Only missing arms get a wrench target.
+            // Real arms retain their selection profile. Only missing arms get a wrench target. Asked for several times
+            // a frame, so it is kept with the other Mixed outlines (bit 30: the one with wrench targets).
             int arms = connectionMask(state);
-            VoxelShape shape = outline(arms, pulls, insertMask(level, pos, state), 0, mixed);
-            for (int i = 0; i < 6; i++) {
-                if ((arms & (1 << i)) == 0) shape = Shapes.or(shape, ARMS[i]);
-            }
-            return shape;
+            int inserts = insertMask(level, pos, state);
+            return MIXED_OUTLINES.computeIfAbsent(1 << 30 | mixedKey(arms, pulls, inserts, 0, mixed), ignored -> {
+                VoxelShape shape = buildOutline(arms, pulls, inserts, 0, mixed);
+                for (int i = 0; i < 6; i++) {
+                    if ((arms & (1 << i)) == 0) shape = Shapes.or(shape, ARMS[i]);
+                }
+                return shape;
+            });
         }
         // Step 146: the outline follows the drawn pipe, notches
         // included. What things bump into (getCollisionShape) stays the plain boxes.
@@ -1654,11 +1658,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
 
     @Override
     protected boolean propagatesSkylightDown(BlockState state) {
-        return switch (state.getValue(COVER)) {
-            case SOLID -> false;
-            case CLEAR, GHOST -> true; // step 142: GHOST is CLEAR for light (super would read the full-block outline)
-            default -> super.propagatesSkylightDown(state);
-        };
+        // Not super: it works out the outline, and the game asks this for every state at startup, which made and kept
+        // outlines for all of them (12 MB). A bare pipe never fills its block, so the cover alone decides.
+        return state.getValue(COVER) != CoverShape.SOLID;
     }
 
     /** Smooth lighting: an opaque cover darkens corners next to it like a full block; pipes and glass don't. */
@@ -1896,10 +1898,14 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     private static final java.util.concurrent.ConcurrentMap<Integer, VoxelShape> MIXED_OUTLINES =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    private static int mixedKey(int arms, int pulls, int inserts, int caps, int mixed) {
+        return arms | pulls << 6 | inserts << 12 | caps << 18 | mixed << 24;
+    }
+
     private static VoxelShape outline(int arms, int pulls, int inserts, int caps, int mixed) {
         if (mixed != 0) {
-            int key = arms | pulls << 6 | inserts << 12 | caps << 18 | mixed << 24;
-            return MIXED_OUTLINES.computeIfAbsent(key, ignored -> buildOutline(arms, pulls, inserts, caps, mixed));
+            return MIXED_OUTLINES.computeIfAbsent(mixedKey(arms, pulls, inserts, caps, mixed),
+                    ignored -> buildOutline(arms, pulls, inserts, caps, mixed));
         }
         int index = arms | pulls << 6;
         VoxelShape[] row = OUTLINE_CACHE[index];
