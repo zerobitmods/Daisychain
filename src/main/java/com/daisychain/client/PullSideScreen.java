@@ -658,6 +658,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private void deleteChannel() {
         if (channelWait > 0) return;
         if (deleteConfirm.click()) sendChannelButton(PullSideMenu.DELETE);
+        else setFocused(null); // holding Enter or Space must not answer the question by itself
         refreshLabels();
     }
 
@@ -1349,6 +1350,8 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private void clearFilter() {
         if (clearConfirm.click()) {
             sendMenuButton(PullSideMenu.BUTTON_CLEAR_FILTER);
+        } else {
+            setFocused(null); // as in deleteChannel
         }
         refreshLabels();
     }
