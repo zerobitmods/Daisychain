@@ -144,9 +144,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
             return;
         }
         BlockState cover = coverOf(level, pos, state);
-        Integer mask = state.getValue(BasePipeBlock.HAS_DATA)
-                ? level.getModelData(pos).get(PipeDataBlockEntity.MIXED_MODEL) : null;
-        int mixed = mask == null ? 0 : mask & 63;
+        int mixed = mixedSides(level, pos, state);
         boolean glow = DaisychainClientConfig.energyGlow();
         if (cover != null && WrenchSeeThrough.drawSeeThrough(pos)) {
             // Step 129: wrench in hand: the pipe inside (no end caps; covered neighbors show their pipe too). The
@@ -165,6 +163,27 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
             // drawSeeThrough records the section, so it's redrawn with its caps when the wrench goes away.
             sides &= 0b111111;
         }
+        parts.add(plainPart(state, sides, mixed, glow));
+    }
+
+    /**
+     * For the 3D view of the Pipe sides screen: the pipe as the world draws it, but without its cover (opened with an
+     * empty hand, a covered pipe would only show a plain block) and without end caps toward covered neighbors: the view
+     * draws those uncovered too, so a cap would be a wall across the joint.
+     */
+    BlockStateModelPart previewPart(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        return plainPart(state, sideBits(level, pos, state) & 0b111111, mixedSides(level, pos, state),
+                DaisychainClientConfig.energyGlow());
+    }
+
+    private static int mixedSides(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        Integer mask = state.getValue(BasePipeBlock.HAS_DATA)
+                ? level.getModelData(pos).get(PipeDataBlockEntity.MIXED_MODEL) : null;
+        return mask == null ? 0 : mask & 63;
+    }
+
+    /** The pipe itself: sides as in {@link #sideBits}. */
+    private Part plainPart(BlockState state, int sides, int mixed, boolean glow) {
         long key = ((long) Block.getId(state) << 19) | (long) mixed << 13 | (glow ? 1L << 12 : 0L) | sides;
         Part part = cache.get(key);
         if (part == null) {
@@ -174,7 +193,7 @@ public final class PipeBlockModel implements DynamicBlockStateModel {
                 part = earlier;
             }
         }
-        parts.add(part);
+        return part;
     }
 
     /**

@@ -13,8 +13,10 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.BlockModelRenderState;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.block.model.BlockDisplayContext;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
@@ -48,6 +50,7 @@ import java.util.function.IntUnaryOperator;
 final class PipePreview {
     private static final Direction[] SIDES = Direction.values();
     private static final int FULL_BRIGHT = 15728880;
+    private static final BlockDisplayContext DISPLAY_CONTEXT = BlockDisplayContext.create();
 
     private PipePreview() {
     }
@@ -113,6 +116,9 @@ final class PipePreview {
             pose.translate(-0.5F, -0.5F, -0.5F);
             state.scene().blocks(pose, bufferSource);
             bufferSource.endBatch();
+            // Chests, signs and the like (see special) are only queued by then; draw them, as GuiEntityRenderer does.
+            Minecraft.getInstance().gameRenderer.getFeatureRenderDispatcher().renderAllFeatures();
+            bufferSource.endBatch();
 
             // Step 102: the line shader pulls every line toward the origin by 1/256 (made for the world, where the
             // origin is the camera). Here the origin is the texture's corner, so the outlines would sit a little up
@@ -127,7 +133,7 @@ final class PipePreview {
     }
 
     /**
-     * Draws a block's model at the pose's origin, full-bright. tint maps a tint index to 0xAARRGGBB; null uses the
+     * Draws a block's model at the pose's origin, full-bright; a pipe always without its cover. tint maps a tint index to 0xAARRGGBB; null uses the
      * block's own tint sources (pipes included: their ring and body colours are tint sources since P16). level and pos
      * are what the model and tint sources look at (BlockAndTintGetter.EMPTY / BlockPos.ZERO for a block not in the
      * world).
@@ -137,17 +143,38 @@ final class PipePreview {
         Minecraft minecraft = Minecraft.getInstance();
         BlockStateModel model = minecraft.getModelManager().getBlockStateModelSet().get(state);
         List<BlockStateModelPart> parts = new ArrayList<>();
-        model.collectParts(level, pos, state, RandomSource.create(42), parts);
+        if (model instanceof PipeBlockModel pipe) {
+            parts.add(pipe.previewPart(level, pos, state));
+        } else {
+            model.collectParts(level, pos, state, RandomSource.create(42), parts);
+        }
         List<BlockTintSource> sources = tint == null ? minecraft.getBlockColors().getTintSources(state) : List.of();
         QuadInstance instance = new QuadInstance();
         instance.setLightCoords(FULL_BRIGHT);
         instance.setOverlayCoords(OverlayTexture.NO_OVERLAY);
+        boolean empty = true;
         for (BlockStateModelPart part : parts) {
             for (Direction side : SIDES) {
+                empty &= part.getQuads(side).isEmpty();
                 quads(part.getQuads(side), state, level, pos, pose, buffers, tint, sources, instance);
             }
+            empty &= part.getQuads(null).isEmpty();
             quads(part.getQuads(null), state, level, pos, pose, buffers, tint, sources, instance);
         }
+        if (empty) {
+            special(minecraft, state, pose);
+        }
+    }
+
+    /**
+     * A block whose model has no faces (chest, shulker box, sign...): its look comes from a special renderer, the one the
+     * game uses for a block carried by an enderman. Queued here, drawn by the scene's renderer.
+     */
+    private static void special(Minecraft minecraft, BlockState state, PoseStack pose) {
+        BlockModelRenderState model = new BlockModelRenderState();
+        minecraft.getBlockModelResolver().update(model, state, DISPLAY_CONTEXT);
+        model.submitMultiLayer(pose, minecraft.gameRenderer.getFeatureRenderDispatcher().getSubmitNodeStorage(),
+                FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0);
     }
 
     private static void quads(List<BakedQuad> quads, BlockState state, BlockAndTintGetter level, BlockPos pos,
