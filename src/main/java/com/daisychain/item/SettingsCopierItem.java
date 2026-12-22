@@ -151,6 +151,10 @@ public final class SettingsCopierItem extends Item {
         if (copied == null) {
             return;
         }
+        if (!ClaimCheck.mayChange(level, pos, player)) { // a claim can allow the click but not changes
+            ClaimCheck.tellProtected(player);
+            return;
+        }
         boolean pullHere = BasePipeBlock.isPullSide(level, pos, state, side);
         boolean insertHere = !pullHere && BasePipeBlock.isInsertSide(level, pos, state, side);
         if (!pullHere && !insertHere) {
