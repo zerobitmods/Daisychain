@@ -1,4 +1,1 @@
-{
-  "parent": "daisychain:shared/block/pipe/fluid/end_north",
-  "render_type": "minecraft:cutout"
-}
+{"parent":"daisychain:shared/pipe/end_north","textures":{"particle":"daisychain:block/fluid_pipe","tube":"daisychain:block/fluid_pipe_straight","shade":"daisychain:block/fluid_pipe_shade","tubev":"daisychain:block/fluid_pipe_straight_v","band_straight":"daisychain:block/fluid_pipe_band_straight","band_straight_v":"daisychain:block/fluid_pipe_band_straight_v"}}

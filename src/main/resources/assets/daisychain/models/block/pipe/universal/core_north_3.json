@@ -1,4 +1,1 @@
-{
-  "parent": "daisychain:shared/block/pipe/universal/core_north_19",
-  "render_type": "minecraft:cutout"
-}
+{"parent":"daisychain:shared/pipe/core_north_3","textures":{"particle":"daisychain:block/universal_pipe","tube":"daisychain:block/universal_pipe_straight","core3":"daisychain:block/universal_pipe_core_3","flat":"daisychain:block/universal_pipe_flat","shade":"daisychain:block/universal_pipe_shade","band_core_3":"daisychain:block/universal_pipe_band_core_3"}}
