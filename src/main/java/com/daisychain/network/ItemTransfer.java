@@ -3,6 +3,7 @@ package com.daisychain.network;
 import com.daisychain.block.Distribution;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
+import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -317,23 +318,27 @@ final class ItemTransfer {
 
     /**
      * How many of this item may still leave the source without going below "keep". Counts the whole source once per
-     * kind of item per transfer (each slot looked at is one inventory call). If the source has more slots than
+     * transfer, every kind of item at once (each slot looked at is one inventory call). If the source has more slots than
      * maxCounted it can't be counted, so nothing is spared: the item is left alone rather than over-pulled.
      */
     private static int spareAboveKeep(Extractor extractor, ResourceHandler<ItemResource> source, int slots, Item item,
                                       int keep, int maxCounted) {
-        StockCounts counts = extractor.sourceCounts();
-        int cached = counts.find(null, item);
-        if (cached >= 0) {
-            return (int) Math.min(Integer.MAX_VALUE, counts.total(cached) - keep);
+        Reference2LongOpenHashMap<Item> totals = extractor.itemTotals();
+        if (!extractor.itemsCounted) {
+            if (slots > maxCounted) {
+                return 0;
+            }
+            for (int i = 0; i < slots; i++) {
+                ItemResource resource = source.getResource(i);
+                if (!resource.isEmpty()) {
+                    Item kind = resource.getItem();
+                    totals.put(kind, StockCounts.addAmount(totals.getLong(kind), source.getAmountAsLong(i)));
+                }
+            }
+            extractor.calls += slots;
+            extractor.itemsCounted = true;
         }
-        if (slots > maxCounted) {
-            return 0;
-        }
-        long total = countOf(source, slots, item);
-        extractor.calls += slots;
-        counts.remember(null, item, total, null);
-        return (int) Math.min(Integer.MAX_VALUE, total - keep);
+        return (int) Math.min(Integer.MAX_VALUE, totals.getLong(item) - keep);
     }
 
     /** How many of this item (any data) the handler holds: one look per slot, counted by the callers. */
@@ -400,7 +405,9 @@ final class ItemTransfer {
 
     /** Keeps the counted total right after items really left the source. */
     private static void takenFromSource(Extractor extractor, Item item, int amount) {
-        extractor.sourceCounts().adjust(null, item, -amount);
+        if (extractor.itemsCounted) {
+            extractor.itemTotals().addTo(item, -amount);
+        }
     }
 
     /**
