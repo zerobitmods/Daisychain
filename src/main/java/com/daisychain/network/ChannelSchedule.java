@@ -38,6 +38,18 @@ final class ChannelSchedule {
         int bit = 1 << slot;
         keepPaused = (e.keepPausedMask & sideBit) != 0 ? keepPaused | bit : keepPaused & ~bit;
         fillPaused = (e.fillPausedMask & sideBit) != 0 ? fillPaused | bit : fillPaused & ~bit;
+        // The side's own bits are channel 1's again: an ordinary side, which is channel 1, reads them.
+        loadNotices(e, slot / ChannelFace.LIMIT * ChannelFace.LIMIT, sideBit);
+    }
+
+    /** The side's channels changed: a deleted one takes its notices along. present: one bit per channel left. */
+    void keepNotices(int present) {
+        int left = 0;
+        for (int r = 0; r < PipeKind.RESOURCE_COUNT; r++) {
+            left |= present << (r * ChannelFace.LIMIT);
+        }
+        keepPaused &= left;
+        fillPaused &= left;
     }
 
     ChannelSchedule() {

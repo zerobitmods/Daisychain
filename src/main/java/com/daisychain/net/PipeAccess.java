@@ -45,7 +45,6 @@ public final class PipeAccess {
             return false;
         }
         if (!ClaimCheck.mayChange(level, pos, player)) {
-            GRANTS.remove(player.getUUID(), grant);
             ClaimCheck.tellRefused(player);
             return false;
         }

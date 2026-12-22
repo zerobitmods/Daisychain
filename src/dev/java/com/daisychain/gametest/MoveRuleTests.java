@@ -204,6 +204,31 @@ public final class MoveRuleTests {
         });
     }
 
+    /** The same block changes or its chunk loads: the pipe looks at its arms again, and the arm stays as it was. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void armNextToABrokenLookupStays(GameTestHelper helper) {
+        table(helper, NEAR, new ItemStackHandler(1));
+        pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
+        BlockPos near = helper.absolutePos(NEAR);
+        BlockPos pipe = near.relative(Direction.NORTH);
+        var level = helper.getLevel();
+        helper.runAfterDelay(5, () -> {
+            helper.assertTrue(level.getBlockState(pipe).getValue(BasePipeBlock.propertyFor(Direction.SOUTH))
+                    == com.daisychain.block.SideState.CONNECTED, "Setup: no arm toward the block");
+            SwitchableInventory.breakLookup(near, true);
+            BasePipeBlock.refreshArms(level, pipe);
+            level.scheduleTick(pipe, level.getBlockState(pipe).getBlock(), 1);
+        });
+        helper.runAfterDelay(20, () -> {
+            var arm = level.getBlockState(pipe).getValue(BasePipeBlock.propertyFor(Direction.SOUTH));
+            SwitchableInventory.breakLookup(near, false);
+            SwitchableInventory.set(near, false);
+            helper.assertTrue(arm == com.daisychain.block.SideState.CONNECTED,
+                    "The arm toward the broken block is " + arm);
+            helper.succeed();
+        });
+    }
+
     /** A tank that throws while it is counted for Fill destination to. */
     @GameTest(template = EMPTY, timeoutTicks = 100)
     public static void tankThatThrowsWhenCountedIsSkipped(GameTestHelper helper) {

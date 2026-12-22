@@ -1,6 +1,7 @@
 package com.daisychain.network;
 
 import com.daisychain.Daisychain;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 
@@ -10,9 +11,9 @@ import net.minecraft.server.level.ServerLevel;
  * has been put back by the caller. The first few are logged with the position, then logging stops. Chemicals have
  * their own version of this (Chemicals.handlerFailed, step 184). Server thread only.
  */
-final class HandlerFailures {
+public final class HandlerFailures {
     /** How long a destination whose handler threw is skipped (10 s). */
-    static final int QUARANTINE_TICKS = 200;
+    public static final int QUARANTINE_TICKS = 200;
     private static final int MAX_WARNINGS = 20;
     private static int warnings;
 
@@ -33,6 +34,11 @@ final class HandlerFailures {
     /** Step 217: a source threw while being given back what it had handed over; the rest goes to other destinations. */
     static void putBackSource(Extractor extractor, RuntimeException e) {
         warn("giving back to the block a pipe at " + extractor.pos.toShortString() + " pulled from", e);
+    }
+
+    /** A block next to a pipe threw when the pipe asked whether it takes items, fluids or energy (its arm). */
+    public static void asking(BlockPos block, RuntimeException e) {
+        warn("asking the block at " + block.toShortString() + " what it offers", e);
     }
 
     private static void warn(String what, RuntimeException e) {

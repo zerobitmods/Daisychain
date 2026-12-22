@@ -234,7 +234,8 @@ public final class ReviewLeftoverTests {
             cancelPlaceAt = at;
             helper.assertTrue(!PipeAccess.allowed(player, level, at), "A revoked claim still accepted the old grant");
             cancelPlaceAt = null;
-            PipeAccess.grant(player, at);
+            helper.assertTrue(PipeAccess.allowed(player, level, at),
+                    "The open screen stays dead after the claim gave in");
             helper.setBlock(pos, Blocks.AIR.defaultBlockState());
             helper.setBlock(pos, ModBlocks.ITEM_PIPE.get().defaultBlockState());
             helper.assertTrue(!PipeAccess.allowed(player, level, at), "A replacement inherited the old grant");

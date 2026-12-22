@@ -928,11 +928,20 @@ public final class NetworkManager {
         return lastSecondBudgetHits;
     }
 
-    /** A channel edit can remove the last blocked channel or restore an ordinary side.
-     * Only the edited side loses its previous waiting time, even though the network wakes. */
-    public void resetStuck(BlockPos pos, Direction side) {
+    /**
+     * The channels of a side changed (present: one bit per channel left). It can lose its last blocked channel or be an
+     * ordinary side again, so its waiting time starts over, and only its own: the network wakes, but other sides keep
+     * theirs. A deleted channel's notices go with it.
+     */
+    public void channelsChanged(BlockPos pos, Direction side, int present) {
         Extractor extractor = extractorsByPos.get(pos.asLong());
-        if (extractor != null) extractor.stuckSince[side.get3DDataValue()] = 0;
+        if (extractor != null) {
+            int i = side.get3DDataValue();
+            extractor.stuckSince[i] = 0;
+            if (extractor.schedules != null && extractor.schedules[i] != null) {
+                extractor.schedules[i].keepNotices(present);
+            }
+        }
     }
 
     /** Step 198: remembers since when a side has had something to send that went nowhere (for /daisychain stuck). */
