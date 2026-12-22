@@ -44,6 +44,7 @@ public final class DevGameTests {
             BigInventoryTests.class,
             ChannelBench.class,
             ChannelSideTests.class,
+            ChannelMoveTests.class,
             ChannelTests.class,
             ChunkTicketTests.class,
             ClaimEditTests.class,
