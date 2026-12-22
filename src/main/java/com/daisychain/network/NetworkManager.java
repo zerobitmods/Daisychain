@@ -11,6 +11,8 @@ import com.daisychain.config.DaisychainConfig;
 import com.daisychain.config.UpgradeSpeeds;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2BooleanMap;
+import it.unimi.dsi.fastutil.objects.Reference2BooleanOpenHashMap;
 import it.unimi.dsi.fastutil.bytes.ByteArrayList;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -95,6 +97,12 @@ public final class NetworkManager {
     private final LongArrayList releasedKeys = new LongArrayList();
     private final ByteArrayList releasedFaces = new ByteArrayList();
     private static final int CAPS_KEEP_TICKS = 100;
+    /**
+     * Between beginPaste and endPaste: the networks with changed insert settings, and whether a priority changed there.
+     * Null when no paste is running.
+     */
+    @Nullable
+    private Reference2BooleanOpenHashMap<PipeNetwork> pasted;
 
     private NetworkManager(ServerLevel level) {
         this.level = level;
@@ -761,6 +769,9 @@ public final class NetworkManager {
      * and go first next time, so every pipe still gets its turn, just slower.
      */
     public void tick() {
+        if (pasted != null) {
+            endPaste(); // only after a paste that failed halfway: its pulls must still wake
+        }
         if (!ticketCrossings.isEmpty()) {
             settleTicketCrossings(); // review R17: before any pipe moves anything this tick
         }
@@ -1743,11 +1754,9 @@ public final class NetworkManager {
         }
         boolean priorityChanged = false;
         boolean found = false;
-        for (int i = 0; i < network.endpoints.size(); i++) {
-            PipeNetwork.Endpoint endpoint = network.endpoints.get(i);
-            if (endpoint.extract() || !endpoint.pipePos().equals(pos)) {
-                continue;
-            }
+        long key = pos.asLong();
+        for (int k = network.insertFrom(key), end = network.insertTo(key); k < end; k++) {
+            PipeNetwork.Endpoint endpoint = network.insertAt(k);
             Direction side = endpoint.side();
             RedstoneMode mode = pipeData != null ? pipeData.insertRedstoneMode(side) : RedstoneMode.ALWAYS;
             if (mode != endpoint.redstoneMode()) {
@@ -1762,6 +1771,37 @@ public final class NetworkManager {
         if (!found) {
             return;
         }
+        if (pasted != null) {
+            pasted.put(network, priorityChanged | pasted.getBoolean(network)); // woken once, in endPaste
+        } else {
+            wakePulls(network, priorityChanged);
+        }
+    }
+
+    /**
+     * The Settings Copier is about to change many insert sides in one go. Every change wakes all pulling pipes of its
+     * network, so until endPaste the networks are only written down, and then each is woken once.
+     */
+    public void beginPaste() {
+        if (pasted == null) {
+            pasted = new Reference2BooleanOpenHashMap<>();
+        }
+    }
+
+    public void endPaste() {
+        Reference2BooleanOpenHashMap<PipeNetwork> changed = pasted;
+        pasted = null;
+        if (changed == null) {
+            return;
+        }
+        for (Reference2BooleanMap.Entry<PipeNetwork> entry : changed.reference2BooleanEntrySet()) {
+            if (entry.getKey().valid) { // a dropped network woke its pulls already
+                wakePulls(entry.getKey(), entry.getBooleanValue());
+            }
+        }
+    }
+
+    private static void wakePulls(PipeNetwork network, boolean priorityChanged) {
         for (int i = 0; i < network.boundExtractors.size(); i++) {
             Extractor extractor = network.boundExtractors.get(i);
             if (priorityChanged) {

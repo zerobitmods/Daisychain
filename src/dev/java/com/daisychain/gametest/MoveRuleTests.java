@@ -8,16 +8,23 @@ import com.daisychain.block.PipeKind;
 import com.daisychain.command.StressTestEnergy;
 import com.daisychain.filter.ItemFilter;
 import com.daisychain.filter.MatchMode;
+import com.daisychain.item.CopierSessions;
+import com.daisychain.item.SettingsCopierItem;
 import com.daisychain.network.NetworkManager;
 import com.daisychain.registry.ModBlocks;
+import com.daisychain.registry.ModItems;
+import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
@@ -25,12 +32,17 @@ import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.templates.FluidTank;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
+
+import java.util.UUID;
 
 /**
  * How things move next to awkward blocks: handlers that throw while they are only being read, sources that throw when
@@ -713,5 +725,87 @@ public final class MoveRuleTests {
             helper.assertTrue(cobble(helper, FAR) == 64, "The far barrel has " + cobble(helper, FAR));
             helper.succeed();
         });
+    }
+
+    // ---------------------------------------------------------------- pasted insert settings
+
+    /**
+     * The Settings Copier's network paste, its undo and its redo each wake the network's pulls, once the last side is
+     * done, and put the destinations in their new order. Both destinations refuse everything and the pull tries once a
+     * minute, so they are only asked right after a paste. The far one goes first by priority until the paste makes both
+     * the same.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 60)
+    public static void networkPasteWakesPullsInTheNewOrder(GameTestHelper helper) {
+        StringBuilder asked = new StringBuilder();
+        table(helper, NEAR, refusing(asked, "near "));
+        table(helper, FAR, refusing(asked, "far "));
+        barrel(helper, SOURCE).setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
+        sendTo(data, Distribution.NEAREST);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_INTERVAL, 1_200, PipeKind.ITEMS);
+        settings(helper, new BlockPos(4, 1, 2)).applySetting(Direction.EAST, PipeDataBlockEntity.SETTING_PRIORITY, 5,
+                PipeKind.ITEMS);
+        // A pipe of its own with an untouched insert side, to copy from.
+        BlockPos other = new BlockPos(7, 1, 4);
+        barrel(helper, other.east());
+        helper.setBlock(other, ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(other));
+
+        ServerPlayer player = FakePlayerFactory.get(helper.getLevel(),
+                new GameProfile(UUID.randomUUID(), "daisychain_test"));
+        player.getAbilities().mayBuild = true;
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SETTINGS_COPIER.get()));
+        helper.runAfterDelay(5, () -> {
+            askedInOrder(helper, asked, "far near ", "before the paste");
+            useCopier(helper, player, other, Direction.EAST);
+            player.setShiftKeyDown(true);
+            useCopier(helper, player, FIRST, null);
+            useCopier(helper, player, FIRST, null); // the second click confirms
+        });
+        helper.runAfterDelay(10, () -> {
+            askedInOrder(helper, asked, "near far ", "after the paste");
+            SettingsCopierItem.undo(player, 0);
+        });
+        helper.runAfterDelay(15, () -> {
+            askedInOrder(helper, asked, "far near ", "after the undo");
+            SettingsCopierItem.redo(player);
+        });
+        helper.runAfterDelay(20, () -> {
+            askedInOrder(helper, asked, "near far ", "after the redo");
+            CopierSessions.remove(player.getUUID());
+            SwitchableInventory.set(helper.absolutePos(NEAR), false);
+            SwitchableInventory.set(helper.absolutePos(FAR), false);
+            helper.succeed();
+        });
+    }
+
+    private static void askedInOrder(GameTestHelper helper, StringBuilder asked, String wanted, String when) {
+        helper.assertTrue(asked.toString().equals(wanted), "Asked " + when + ": " + asked);
+        asked.setLength(0);
+    }
+
+    /** Takes nothing, and writes down its name when asked (once, however many questions in a row). */
+    private static ItemStackHandler refusing(StringBuilder asked, String name) {
+        return new ItemStackHandler(1) {
+            @Override
+            public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+                if (!asked.toString().endsWith(name)) {
+                    asked.append(name);
+                }
+                return stack;
+            }
+        };
+    }
+
+    /** Clicks the end of one of the pipe's arms, or its center (side null). */
+    private static void useCopier(GameTestHelper helper, ServerPlayer player, BlockPos pipe, Direction side) {
+        BlockPos at = helper.absolutePos(pipe);
+        Vec3 hit = Vec3.atCenterOf(at);
+        if (side != null) {
+            hit = hit.add(0.45 * side.getStepX(), 0.45 * side.getStepY(), 0.45 * side.getStepZ());
+        }
+        ModItems.SETTINGS_COPIER.get().useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(hit, side == null ? Direction.UP : side, at, false)));
     }
 }
