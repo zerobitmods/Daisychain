@@ -343,4 +343,84 @@ public final class MoveRuleTests {
             helper.succeed();
         });
     }
+
+    // ---------------------------------------------------------------- cauldrons: whole buckets only
+
+    /** Robin out of a cauldron into two tanks: half a bucket each is no move at all, so one of them gets the bucket. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void robinEmptiesACauldron(GameTestHelper helper) {
+        helper.setBlock(SOURCE, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3));
+        FluidTank near = new FluidTank(8_000);
+        FluidTank far = new FluidTank(8_000);
+        tank(helper, NEAR, near);
+        tank(helper, FAR, far);
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.FLUID_PIPE.get(), 4, 0);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.ROUND_ROBIN.ordinal(),
+                PipeKind.FLUIDS);
+        helper.succeedWhen(() -> {
+            helper.assertBlockPresent(Blocks.CAULDRON, SOURCE);
+            helper.assertTrue(near.getFluidAmount() + far.getFluidAmount() == 1_000,
+                    "Near " + near.getFluidAmount() + " mB, far " + far.getFluidAmount() + " mB");
+            FluidTestHandlers.remove(helper.absolutePos(NEAR));
+            FluidTestHandlers.remove(helper.absolutePos(FAR));
+        });
+    }
+
+    /** Robin into more cauldrons than there are buckets in one transfer: each still gets filled in turn. */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void robinFillsManyCauldrons(GameTestHelper helper) {
+        FluidTank source = new FluidTank(64_000);
+        source.setFluid(new FluidStack(Fluids.WATER, 64_000));
+        tank(helper, SOURCE, source);
+        BlockPos[] cauldrons = new BlockPos[6];
+        for (int i = 0; i < 6; i++) {
+            cauldrons[i] = new BlockPos(2 + i / 2, 1, i % 2 == 0 ? 1 : 3);
+            helper.setBlock(cauldrons[i], Blocks.CAULDRON.defaultBlockState());
+        }
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.FLUID_PIPE.get(), 4, 0);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.ROUND_ROBIN.ordinal(),
+                PipeKind.FLUIDS);
+        helper.succeedWhen(() -> {
+            for (BlockPos cauldron : cauldrons) {
+                helper.assertBlockPresent(Blocks.WATER_CAULDRON, cauldron);
+            }
+            helper.assertTrue(source.getFluidAmount() == 58_000, "The source has " + source.getFluidAmount() + " mB");
+            FluidTestHandlers.remove(helper.absolutePos(SOURCE));
+        });
+    }
+
+    /** Nearest out of a cauldron, with less than a bucket of room in the first tank: the bucket goes to the next one. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void cauldronSkipsATankWithoutRoomForABucket(GameTestHelper helper) {
+        cauldronPastSmallRoom(helper, false);
+    }
+
+    /** The same when it is the first tank's Max stock that leaves less than a bucket of room. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void cauldronSkipsATankNearItsMaxStock(GameTestHelper helper) {
+        cauldronPastSmallRoom(helper, true);
+    }
+
+    private static void cauldronPastSmallRoom(GameTestHelper helper, boolean maxStock) {
+        helper.setBlock(SOURCE, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3));
+        FluidTank near = new FluidTank(maxStock ? 8_000 : 1_000);
+        near.setFluid(new FluidStack(Fluids.WATER, 400));
+        FluidTank far = new FluidTank(8_000);
+        tank(helper, NEAR, near);
+        tank(helper, FAR, far);
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.FLUID_PIPE.get(), 4, 0);
+        data.applySetting(WEST, PipeDataBlockEntity.SETTING_DISTRIBUTION, Distribution.NEAREST.ordinal(),
+                PipeKind.FLUIDS);
+        if (maxStock) {
+            settings(helper, new BlockPos(3, 1, 2)).applySetting(Direction.SOUTH, PipeDataBlockEntity.SETTING_MAX_STOCK,
+                    1_000, PipeKind.FLUIDS);
+        }
+        helper.succeedWhen(() -> {
+            helper.assertBlockPresent(Blocks.CAULDRON, SOURCE);
+            helper.assertTrue(near.getFluidAmount() == 400 && far.getFluidAmount() == 1_000,
+                    "Near " + near.getFluidAmount() + " mB, far " + far.getFluidAmount() + " mB");
+            FluidTestHandlers.remove(helper.absolutePos(NEAR));
+            FluidTestHandlers.remove(helper.absolutePos(FAR));
+        });
+    }
 }
