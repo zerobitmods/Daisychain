@@ -8,6 +8,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraftforge.energy.IEnergyStorage;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -51,7 +52,7 @@ final class EnergyTransfer {
         if (source == null) {
             return 0;
         }
-        setUpRoutes(extractor);
+        setUpRoutes(level, extractor);
         int limit = sideBatch > 0 ? Math.min(sideBatch, tierAmount) : tierAmount;
         if (keep > 0) {
             int stored = source.getEnergyStored();
@@ -74,18 +75,42 @@ final class EnergyTransfer {
                 maxCalls);
     }
 
+    /**
+     * Route caps for every (side's best tier, route tier) pair. A row is worked out from the config the first time a
+     * game tick needs it, so a config change applies from the next tick. Server thread only.
+     */
+    private static final int[][] ROUTE_CAPS = new int[6][6];
+    private static final long[] ROUTE_CAPS_TICK = new long[6];
+
+    static {
+        forgetRouteCaps();
+    }
+
+    /** When the server stops: the next world can have the same game time and another config. */
+    static void forgetRouteCaps() {
+        Arrays.fill(ROUTE_CAPS_TICK, Long.MIN_VALUE);
+    }
+
     /** Step 84: each destination gets at most what the route to it carries in this transfer (energy pipes only). */
-    private static void setUpRoutes(Extractor extractor) {
+    private static void setUpRoutes(ServerLevel level, Extractor extractor) {
         if (extractor.kind != PipeKind.ENERGY) {
             return;
         }
-        // Routes slower to refill than this side's interval carry proportionally less (all equal with the default
-        // config).
-        int sideInterval = UpgradeSpeeds.energyInterval(extractor.bestRouteTier);
-        for (int t = 0; t < extractor.tierCap.length; t++) {
-            long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval / Math.max(1, UpgradeSpeeds.energyInterval(t));
-            extractor.tierCap[t] = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, cap));
+        int best = extractor.bestRouteTier >= 0 && extractor.bestRouteTier < ROUTE_CAPS.length
+                ? extractor.bestRouteTier : 0;
+        int[] row = ROUTE_CAPS[best];
+        long now = level.getGameTime();
+        if (now != ROUTE_CAPS_TICK[best]) {
+            ROUTE_CAPS_TICK[best] = now;
+            // Routes slower to refill than this side's interval carry proportionally less (all equal with the default
+            // config).
+            int sideInterval = UpgradeSpeeds.energyInterval(best);
+            for (int t = 0; t < row.length; t++) {
+                long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval / Math.max(1, UpgradeSpeeds.energyInterval(t));
+                row[t] = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, cap));
+            }
         }
+        extractor.tierCap = row;
     }
 
     /**
@@ -101,7 +126,7 @@ final class EnergyTransfer {
         if (destinations.isEmpty() || amount <= 0) {
             return 0;
         }
-        setUpRoutes(extractor);
+        setUpRoutes(level, extractor);
         BlockPos sourcePos = extractor.pos.relative(side);
         if (simulate) {
             return simulatePush(level, extractor, side.get3DDataValue(), amount, destinations, sourcePos, allowSelfFeed, fill, maxCalls);
