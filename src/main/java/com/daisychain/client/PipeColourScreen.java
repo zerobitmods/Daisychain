@@ -19,6 +19,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.neoforged.neoforge.client.model.data.ModelData;
 
 import javax.annotation.Nullable;
 
@@ -397,7 +398,7 @@ public final class PipeColourScreen extends Screen {
                              int bodyTint, int lineTint) {
         pose.pushPose();
         pose.translate(dx, dy, dz);
-        PipePreview.render(state, pose, buffers, tint -> tint == PipeColors.BODY_TINT ? bodyTint
+        PipePreview.render(state, ModelData.EMPTY, pose, buffers, tint -> tint == PipeColors.BODY_TINT ? bodyTint
                 : tint == PipeColors.LINE_TINT ? lineTint : PipeColors.color(state, null, null, tint));
         pose.popPose();
     }
