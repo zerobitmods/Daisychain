@@ -44,8 +44,8 @@ final class ChannelSchedule {
     };
 
     /**
-     * What Extractor.keepPausedMask / fillPausedMask say for the side, one bit per channel and resource (as status). The
-     * transfer only knows the side's own bits, so a channel's are put there for its turn and taken back after it.
+     * What Extractor.keepPausedMask / fillPausedMask say for the side, one bit per channel and resource (as status).
+     * The transfer only knows the side's own bits, so a channel's are put there for its turn and taken back after it.
      */
     int keepPaused, fillPaused;
 
@@ -73,8 +73,9 @@ final class ChannelSchedule {
     }
 
     /**
-     * The pipe's redstone signal changed (rising: it came on). Channels that follow it drop their longer waits and may try
-     * again one interval after their last try, like an ordinary side, so a redstone clock still can't make them run faster.
+     * The pipe's redstone signal changed (rising: it came on). Channels that follow it drop their longer waits and may
+     * try again one interval after their last try, like an ordinary side, so a redstone clock still can't make them run
+     * faster.
      */
     void signalChanged(ChannelFace face, boolean rising, int tier) {
         for (int i=0; i<ChannelFace.LIMIT; i++) {
@@ -91,7 +92,8 @@ final class ChannelSchedule {
                     backoff[slot] = 0;
                 } else if (backoff[slot] > 1) {
                     // retry is the last try plus backoff intervals (runChannels).
-                    retry[slot] -= (long) NetworkManager.resourceInterval(rule, face.side, r, tier) * (backoff[slot] - 1);
+                    retry[slot] -= (long) NetworkManager.resourceInterval(rule, face.side, r, tier)
+                            * (backoff[slot] - 1);
                     backoff[slot] = 1;
                 }
             }

@@ -521,8 +521,8 @@ final class FluidTransfer {
     }
 
     /** Whether the source gives any of this fluid when asked for amount, with a take that is rolled back. One call. */
-    private static boolean stillGives(Extractor extractor, ResourceHandler<FluidResource> source, FluidResource resource,
-                                      int amount) {
+    private static boolean stillGives(Extractor extractor, ResourceHandler<FluidResource> source,
+                                      FluidResource resource, int amount) {
         extractor.calls++;
         Transaction trial = MoveBatch.MOVES.trial();
         boolean gives;

@@ -126,7 +126,8 @@ final class ItemTransfer {
             extractor.resetEntryCounts();
         }
         int moved = 0;
-        // An item every destination has just refused (whatever the count): other slots holding it needn't ask them again.
+        // An item every destination has just refused (whatever the count): other slots holding it needn't ask them
+        // again.
         ItemStack nobodyTakes = null;
         int slot = start;
         int scanned = 0;
@@ -308,8 +309,8 @@ final class ItemTransfer {
 
     /**
      * How many of this item may still leave the source without going below "keep". Counts the whole source once per
-     * transfer, every kind of item at once (each slot looked at is one inventory call). If the source has more slots than
-     * maxCounted it can't be counted, so nothing is spared: the item is left alone rather than over-pulled.
+     * transfer, every kind of item at once (each slot looked at is one inventory call). If the source has more slots
+     * than maxCounted it can't be counted, so nothing is spared: the item is left alone rather than over-pulled.
      */
     private static int spareAboveKeep(Extractor extractor, ResourceHandler<ItemResource> source, int slots, Item item,
                                       int keep, int maxCounted) {

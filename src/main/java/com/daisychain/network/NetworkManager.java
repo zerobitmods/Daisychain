@@ -1611,7 +1611,8 @@ public final class NetworkManager {
 
     /**
      * True (and the face sleeps) if a channel face that tried and moved nothing has no inventory, tank or battery next
-     * to it: like an ordinary side it costs nothing until a neighbor or its capability changes (Extractor.wakeIdleSides).
+     * to it: like an ordinary side it costs nothing until a neighbor or its capability changes
+     * (Extractor.wakeIdleSides).
      */
     private boolean sleepWithoutSource(Extractor e, ChannelFace face, ChannelSchedule schedule) {
         Direction direction = face.side;

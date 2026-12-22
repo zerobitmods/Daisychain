@@ -196,7 +196,8 @@ final class EnergyTransfer {
             // config).
             int sideInterval = UpgradeSpeeds.energyInterval(best);
             for (int t = 0; t < row.length; t++) {
-                long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval / Math.max(1, UpgradeSpeeds.energyInterval(t));
+                long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval
+                        / Math.max(1, UpgradeSpeeds.energyInterval(t));
                 row[t] = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, cap));
             }
         }

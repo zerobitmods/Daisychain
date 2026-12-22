@@ -43,8 +43,8 @@ public final class NetworkTestAccess {
     }
 
     /**
-     * The next move in a shared root into the block at pos (absolute) throws right after the block took the items, as if
-     * the game's own code had thrown there.
+     * The next move in a shared root into the block at pos (absolute) throws right after the block took the items, as
+     * if the game's own code had thrown there.
      */
     public static void failNextGroupedMoveInto(@Nullable BlockPos pos) {
         failGroupedMoveInto(pos, 0);
