@@ -1,1 +1,1 @@
-{"parent":"daisychain:shared/pipe/plug_down_south","textures":{"particle":"daisychain:block/fluid_pipe","tube":"daisychain:block/fluid_pipe_straight","band_straight":"daisychain:block/fluid_pipe_band_straight"}}
+{"parent":"daisychain:shared/pipe/plug_down_south","textures":{"particle":"daisychain:block/fluid_pipe_straight","tube":"daisychain:block/fluid_pipe_straight","band_straight":"daisychain:block/fluid_pipe_band_straight"}}
