@@ -99,15 +99,17 @@ public final class MoveRuleTests {
         return total;
     }
 
-    /** Picks up the cobblestone lying in this test's area (nothing is left for the next run) and counts it. */
-    private static int pickUp(GameTestHelper helper) {
+    /** Counts the cobblestone lying in this test's area; with pickUp, takes it away too (nothing left for the next run). */
+    private static int onTheGround(GameTestHelper helper, boolean pickUp) {
         AABB area = new AABB(helper.absolutePos(BlockPos.ZERO).getCenter(),
                 helper.absolutePos(new BlockPos(8, 3, 4)).getCenter()).inflate(1);
         int total = 0;
         for (ItemEntity entity : helper.getLevel().getEntitiesOfClass(ItemEntity.class, area)) {
             if (entity.getItem().is(Items.COBBLESTONE)) {
                 total += entity.getItem().getCount();
-                entity.discard();
+                if (pickUp) {
+                    entity.discard();
+                }
             }
         }
         return total;
@@ -294,15 +296,16 @@ public final class MoveRuleTests {
             }
         });
         pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5);
-        helper.runAfterDelay(60, () -> {
-            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
-            SwitchableInventory.set(helper.absolutePos(FAR), false);
+        // One try: the destination is left alone after it. Looked at right away, before the dropped items wander off.
+        helper.succeedWhen(() -> {
             int left = source.getStackInSlot(0).getCount();
             helper.assertTrue(left < 64, "Setup: nothing was ever taken out");
-            int dropped = pickUp(helper);
+            int dropped = onTheGround(helper, false);
             helper.assertTrue(left + dropped == 64, "Items: " + left + " in the source, " + dropped
                     + " on the ground (should be 64 together)");
-            helper.succeed();
+            onTheGround(helper, true);
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            SwitchableInventory.set(helper.absolutePos(FAR), false);
         });
     }
 
@@ -337,7 +340,7 @@ public final class MoveRuleTests {
             SwitchableInventory.set(helper.absolutePos(SOURCE), false);
             SwitchableInventory.set(helper.absolutePos(FAR), false);
             helper.assertTrue(total(taker) == 10, "Setup: the destination holds " + total(taker));
-            int dropped = pickUp(helper);
+            int dropped = onTheGround(helper, true);
             helper.assertTrue(total(source) + total(taker) + dropped == 64, "Items: " + total(source)
                     + " in the source, " + total(taker) + " in the destination, " + dropped + " on the ground");
             helper.succeed();
@@ -422,5 +425,39 @@ public final class MoveRuleTests {
             FluidTestHandlers.remove(helper.absolutePos(NEAR));
             FluidTestHandlers.remove(helper.absolutePos(FAR));
         });
+    }
+
+    // ---------------------------------------------------------------- Keep in source
+
+    /**
+     * Keep 64 on cobblestone, next to an entry for one named cobblestone with its own Keep 0. What the second entry sends
+     * counts too, so 64 stay behind. Before, the count missed it and the chest was emptied.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void keepCountsItemsAnotherEntrySent(GameTestHelper helper) {
+        ItemStack named = named(new ItemStack(Items.COBBLESTONE, 64));
+        ItemStackHandler source = stacks(5, new ItemStack(Items.COBBLESTONE, 64), named,
+                new ItemStack(Items.COBBLESTONE, 64), new ItemStack(Items.COBBLESTONE, 64),
+                new ItemStack(Items.COBBLESTONE, 44));
+        table(helper, SOURCE, source);
+        barrel(helper, FAR);
+        PipeDataBlockEntity data = pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 0);
+        data.setFilterEntry(WEST, 0, named, false, PipeKind.ITEMS);
+        data.setFilterMatch(WEST, 0, MatchMode.DATA, null, false, PipeKind.ITEMS);
+        data.setFilterNumber(WEST, 0, ItemFilter.KEEP, 0, false, PipeKind.ITEMS);
+        data.setFilterEntry(WEST, 1, new ItemStack(Items.COBBLESTONE), false, PipeKind.ITEMS);
+        data.setFilterNumber(WEST, 1, ItemFilter.KEEP, 64, false, PipeKind.ITEMS);
+        data.setUpgradeLevel(WEST, 5);
+        helper.runAfterDelay(60, () -> {
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            helper.assertTrue(cobble(helper, FAR) + total(source) == 300, "Lost items: " + cobble(helper, FAR)
+                    + " arrived, " + total(source) + " left");
+            helper.assertTrue(total(source) == 64, "The source keeps " + total(source) + " (should be 64)");
+            helper.succeed();
+        });
+    }
+
+    private static ItemStack named(ItemStack stack) {
+        return stack.setHoverName(net.minecraft.network.chat.Component.literal("Named"));
     }
 }
