@@ -36,4 +36,20 @@ public final class FilterLoadTests {
         }
         h.succeed();
     }
+
+    /** Help texts are looked up by resource ("_fluid", "_gas"): a missing one shows its key to the player. */
+    @GameTest(template = EMPTY)
+    public static void everyFluidTextHasAGasText(GameTestHelper h) throws java.io.IOException {
+        try (var in = com.daisychain.Daisychain.class.getResourceAsStream("/assets/daisychain/lang/en_us.json")) {
+            var texts = com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(in,
+                    java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            for (String key : texts.keySet()) {
+                if (key.endsWith("_fluid")) {
+                    String gas = key.substring(0, key.length() - "_fluid".length()) + "_gas";
+                    h.assertTrue(texts.has(gas), "No text for " + gas);
+                }
+            }
+        }
+        h.succeed();
+    }
 }
