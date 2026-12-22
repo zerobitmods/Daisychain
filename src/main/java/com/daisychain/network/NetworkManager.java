@@ -1525,6 +1525,12 @@ public final class NetworkManager {
         ChannelSchedule schedule = e.schedule(side);
         long next = transferChannels(e, face, schedule, now, maxSlots, maxCalls, maxBackoff);
 
+        // Not after a send, for a pipe its own transfer removed, or while a leaking source is held (step P58).
+        if (e.sideLastRun[side] != now && e.index >= 0 && e.sideHeldUntil[side] <= now
+                && sleepWithoutSource(e, face, schedule)) {
+            return Long.MAX_VALUE;
+        }
+
         // One entry per physical side. Preserve a blocked result while that channel backs off,
         // even if an empty sibling retries sooner. A successful channel wins across resources.
         int summary = SideStatus.STARTING;
@@ -1650,6 +1656,31 @@ public final class NetworkManager {
             }
         }
         return next;
+    }
+
+    /**
+     * True (and the face sleeps) if a channel face that moved nothing has no inventory, tank or battery next to it: like an
+     * ordinary side it costs nothing until a neighbor or its capability changes (Extractor.wakeIdleSides).
+     */
+    private boolean sleepWithoutSource(Extractor e, ChannelFace face, ChannelSchedule schedule) {
+        Direction direction = face.side;
+        int side = direction.get3DDataValue();
+        if (outOfBudget || !Loaded.isLoaded(level, e.pos.relative(direction)) || e.hasAnySource(level, direction)) {
+            e.idleMask &= ~(1 << side);
+            return false;
+        }
+        schedule.wake(); // no channel's retry may hold up the restart; a send's cooldown (lastSent) still counts
+        for (int r = 0; r < PipeKind.RESOURCE_COUNT; r++) {
+            for (int i = 0; i < ChannelFace.LIMIT; i++) {
+                if (face.allows(i, r, false)) {
+                    schedule.status[r * ChannelFace.LIMIT + i] = SideStatus.NO_SOURCE;
+                }
+            }
+        }
+        e.setStatus(side, SideStatus.NO_SOURCE);
+        e.stuckSince[side] = 0;
+        e.idleMask |= 1 << side;
+        return true;
     }
 
     /** Step 123: woken sides start at most this many ticks apart (see the offset in the side loop). */
