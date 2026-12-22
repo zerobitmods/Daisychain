@@ -6,6 +6,7 @@ import com.daisychain.filter.MatchMode;
 import com.daisychain.item.FacadeItem;
 import com.daisychain.item.UpgradeItem;
 import com.daisychain.network.EnergyInput;
+import com.daisychain.network.Loaded;
 import com.daisychain.network.NetworkManager;
 import com.daisychain.registry.ModItems;
 import com.daisychain.registry.ModBlockEntities;
@@ -1334,8 +1335,13 @@ public final class PipeDataBlockEntity extends BlockEntity {
                 if (!chunkUnloading) {
                     // Step P45: 26.1 runs no removal hook when a block goes with flags lacking 1 (another mod,
                     // /setblock strict). The settings going away still lands here, so the network is dropped. A plain
-                    // pipe has no block entity and stays a known gap until the network's next rebuild.
-                    manager.onPipeChanged(worldPosition);
+                    // pipe has no block entity and stays a known gap until the network's next rebuild. Not when the
+                    // same pipe is still there and only its settings went (a screen closed unused, a cover taken off):
+                    // the network is the same. The level already has the new block when it takes the old settings out.
+                    BlockState now = Loaded.stateIfLoaded(serverLevel, worldPosition);
+                    if (now == null || !now.is(getBlockState().getBlock())) {
+                        manager.onPipeChanged(worldPosition);
+                    }
                 }
             }
         }
