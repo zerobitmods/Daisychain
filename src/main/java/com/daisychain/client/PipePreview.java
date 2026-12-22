@@ -29,8 +29,9 @@ final class PipePreview {
     private PipePreview() {
     }
 
-    /** data: what the model needs to know about the block's place. tint: tint index -> 0xRRGGBB. Full-bright, no overlay. */
-    static void render(BlockState state, ModelData data, PoseStack pose, MultiBufferSource buffers, IntUnaryOperator tint) {
+    /** data: what the model reads about the block's place. tint: tint index -> 0xRRGGBB. Full-bright, no overlay. */
+    static void render(BlockState state, ModelData data, PoseStack pose, MultiBufferSource buffers,
+                       IntUnaryOperator tint) {
         BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
         RandomSource random = RandomSource.create(42);
         for (RenderType layer : model.getRenderTypes(state, random, data)) {
