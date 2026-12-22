@@ -499,10 +499,18 @@ public final class NetworkManager {
     }
 
     private static boolean mayPush(Extractor e, ChannelFace face, ChannelSchedule schedule, int i, long now) {
-        int k = PipeKind.ENERGY_RES*ChannelFace.LIMIT+i;
-        return face.allows(i,PipeKind.ENERGY_RES,false) && schedule.lastSent[k]
-                + resourceInterval(face.rule(i),face.side,PipeKind.ENERGY_RES,e.speedTier(e.data,face.side)) <= now
-                && schedule.permitted(e,face.rule(i).redstoneMode(face.side),k,true);
+        if (!face.allows(i, PipeKind.ENERGY_RES, false)) {
+            return false;
+        }
+        int k = PipeKind.ENERGY_RES * ChannelFace.LIMIT + i;
+        var rule = face.rule(i);
+        int tier = e.speedTier(e.data, face.side);
+        int delay = resourceInterval(rule, face.side, PipeKind.ENERGY_RES, tier);
+        // Several blocks can push in one tick, and energyAllowance already holds the side to its speed. Only a slower
+        // Send every, or a Batch, makes a channel wait after each send.
+        boolean waits = delay > UpgradeSpeeds.energyInterval(tier) || rule.batch(face.side, PipeKind.ENERGY_RES) > 0;
+        return (!waits || schedule.lastSent[k] + delay <= now)
+                && schedule.permitted(e, rule.redstoneMode(face.side), k, true);
     }
 
     /** Step 109: true if this pull side takes pushed energy right now (asked by pushing blocks before they push). */
