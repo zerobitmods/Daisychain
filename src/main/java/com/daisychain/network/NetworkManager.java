@@ -309,8 +309,9 @@ public final class NetworkManager {
                 if (data != null && data.channels(direction) != null) {
                     extractor.schedule(i).signalChanged(data.channels(direction), rising,
                             extractor.speedTier(data, direction));
-                    extractor.sideNextRun[i] = 0;
-                    next = 0;
+                    // Now, not 0: a signal change isn't a wake to spread out.
+                    extractor.sideNextRun[i] = Math.min(extractor.sideNextRun[i], now);
+                    next = Math.min(next, extractor.sideNextRun[i]);
                     continue;
                 }
                 if (rising && data != null && data.redstoneMode(direction) == RedstoneMode.PULSE) {
@@ -1364,9 +1365,19 @@ public final class NetworkManager {
             }
             ChannelFace face = data.channels(direction);
             if (face != null) {
+                boolean woken = extractor.sideNextRun[side] == 0;
+                int callsBefore = tickCalls;
                 long due = runChannels(extractor,face,now,maxSlots,maxCalls,maxBackoff);
                 if (extractor.index < 0) {
                     return; // the pipe was removed during its own transfer, as below
+                }
+                if (woken && outOfBudget && due != Long.MAX_VALUE) {
+                    due = 0; // still counts as woken: it gets its place in the interval on the run that really happens
+                } else if (woken && tickCalls != callsBefore && due != Long.MAX_VALUE && due > now + 1) {
+                    // Spread over the interval, as ordinary sides are below. Not when every channel was only cooling
+                    // down: that would hold up its next send.
+                    due += Math.floorMod(HashCommon.mix(extractor.pos.asLong() + side),
+                            (int) Math.min(due - now, MAX_SPREAD_TICKS));
                 }
                 extractor.sideNextRun[side] = due;
                 next = Math.min(next,due);
