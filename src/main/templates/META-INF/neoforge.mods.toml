@@ -13,7 +13,7 @@ displayURL="https://modrinth.com/mod/daisychain"
 logoFile="daisychain_logo.png"
 logoBlur=false
 description='''
-Fast, lag-friendly pipes for items, fluids and energy.
+Fast, lag-friendly pipes for items, fluids, energy, redstone signals and Mekanism chemicals.
 '''
 
 [[dependencies.${mod_id}]]

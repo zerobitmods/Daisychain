@@ -19,7 +19,10 @@ With them off, you change a side by clicking the pipe's own face on that side.
 
 ## What each sneak-click does
 
-It depends on what the side is touching:
+On a machine side with several channels, sneak and right-click to pause them all. Repeat to resume the
+enabled channels. To change just one channel, open [Advanced settings](side-settings.md).
+
+For ordinary sides, it depends on what the side is touching.
 
 | Side touches | Each click goes |
 | --- | --- |
