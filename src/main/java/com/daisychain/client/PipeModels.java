@@ -76,7 +76,7 @@ public final class PipeModels {
         }
     }
 
-    /** Models and textures were loaded again (a resource pack): the wrench view still holds places in the old texture map. */
+    /** Models and textures were loaded again (resource packs): the wrench view holds places in the old texture map. */
     @SubscribeEvent
     public static void onModelsLoaded(ModelEvent.BakingCompleted event) {
         WrenchCoverOverlay.start();

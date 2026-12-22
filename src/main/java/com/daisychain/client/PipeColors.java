@@ -137,9 +137,9 @@ public final class PipeColors {
     private static volatile boolean warnedAboutCover;
 
     /**
-     * A cover block's own colour for a tint index, -1 = untinted. A modded handler may read its block's properties from the
-     * world, but a pipe stands there, or get no world at all (item icons): then the cover is drawn untinted. Without the
-     * catch the game crashes each time it draws that chunk.
+     * A cover block's own colour for a tint index, -1 = untinted. A modded handler may read its block's properties from
+     * the world, but a pipe stands there, or get no world at all (item icons): then the cover is drawn untinted.
+     * Without the catch the game crashes each time it draws that chunk.
      */
     static int coverColor(BlockState cover, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, int tintIndex) {
         try {
@@ -147,7 +147,8 @@ public final class PipeColors {
         } catch (RuntimeException e) {
             if (!warnedAboutCover) {
                 warnedAboutCover = true;
-                Daisychain.LOGGER.warn("Daisychain: the colours of facade cover {} failed; it is drawn untinted", cover, e);
+                Daisychain.LOGGER.warn("Daisychain: the colours of facade cover {} failed; it is drawn untinted",
+                        cover, e);
             }
             return -1;
         }

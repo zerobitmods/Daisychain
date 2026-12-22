@@ -41,7 +41,8 @@ import java.util.stream.Stream;
 public final class TextTests {
     private static final String EMPTY = "empty";
     /** Texts of ours a key can start with. Block and item names are looked up by the game from their ids. */
-    private static final Pattern KEY = Pattern.compile("(screen|message|tooltip|jade|jei|hud|upgrade|key)\\.daisychain\\..*"
+    private static final Pattern KEY = Pattern.compile(
+            "(screen|message|tooltip|jade|jei|hud|upgrade|key)\\.daisychain\\..*"
             + "|daisychain\\.(configuration|guide)\\..*");
     /** What Minecraft's translated texts understand; anything else ("%d") makes it show the raw text. */
     private static final Pattern PLACE = Pattern.compile("%(?:\\d+\\$)?(.?)");
@@ -52,7 +53,8 @@ public final class TextTests {
     private static Map<String, String> texts() throws IOException {
         Map<String, String> texts = new HashMap<>();
         try (InputStream in = TextTests.class.getResourceAsStream("/assets/daisychain/lang/en_us.json")) {
-            JsonObject json = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+            InputStreamReader reader = new InputStreamReader(in, StandardCharsets.UTF_8);
+            JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
             json.entrySet().forEach(entry -> texts.put(entry.getKey(), entry.getValue().getAsString()));
         }
         return texts;
@@ -142,9 +144,10 @@ public final class TextTests {
             }
         }
         List<String> built = new ArrayList<>();
-        for (int status : new int[] {SideStatus.STARTING, SideStatus.MOVING, SideStatus.WAITING, SideStatus.NOTHING_TO_PULL,
+        int[] statuses = {SideStatus.STARTING, SideStatus.MOVING, SideStatus.WAITING, SideStatus.NOTHING_TO_PULL,
                 SideStatus.NO_SOURCE, SideStatus.NO_DESTINATION, SideStatus.REDSTONE_OFF, SideStatus.WAITING_FOR_PULSE,
-                SideStatus.SWITCHED_OFF, SideStatus.FACE_PAUSED, SideStatus.CHANNEL_OFF, SideStatus.NO_MATCHING_INSERT}) {
+                SideStatus.SWITCHED_OFF, SideStatus.FACE_PAUSED, SideStatus.CHANNEL_OFF, SideStatus.NO_MATCHING_INSERT};
+        for (int status : statuses) {
             built.add("screen.daisychain.status." + SideStatus.name(status));
             built.add("screen.daisychain.status." + SideStatus.name(status) + ".help");
         }
@@ -159,16 +162,17 @@ public final class TextTests {
         helper.succeed();
     }
 
-    /** The channel texts of the side screen take exactly the values it hands them (PullSideScreen, drawDrawerLabels). */
+    /** The channel texts of the side screen take exactly the values PullSideScreen hands them. */
     @GameTest(template = EMPTY)
     public static void channelTextsTakeTheirValues(GameTestHelper helper) throws IOException {
-        Map<String, Integer> values = Map.of("number", 1, "number_short", 1, "add", 1, "copy_from", 1, "copy_replace", 1,
-                "hover", 2, "hover_off", 2, "hover_unused", 1);
+        Map<String, Integer> values = Map.of("number", 1, "number_short", 1, "add", 1, "copy_from", 1,
+                "copy_replace", 1, "hover", 2, "hover_off", 2, "hover_unused", 1);
         String prefix = "screen.daisychain.channel.";
         texts().forEach((key, text) -> {
             if (key.startsWith(prefix)) {
                 int expected = values.getOrDefault(key.substring(prefix.length()), 0);
-                helper.assertTrue(places(text) == expected, key + " takes " + places(text) + " values, not " + expected);
+                helper.assertTrue(places(text) == expected,
+                        key + " takes " + places(text) + " values, not " + expected);
             }
         });
         for (PullSideMenu.OverviewStatus status : PullSideMenu.OverviewStatus.values()) {

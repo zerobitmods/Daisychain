@@ -16,7 +16,7 @@ public final class ScreenTests {
     private ScreenTests() {
     }
 
-    /** Clear filter and Del: a double-click only asks, a second click a moment later confirms, and 3 seconds is the limit. */
+    /** Clear filter and Del: a double-click only asks, a second click a moment later confirms, for 3 seconds. */
     @GameTest(template = EMPTY)
     public static void confirmNeedsASecondLook(GameTestHelper helper) {
         ConfirmClick key = new ConfirmClick();

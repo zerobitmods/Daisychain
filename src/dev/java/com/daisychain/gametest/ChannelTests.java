@@ -276,9 +276,9 @@ public final class ChannelTests {
     }
 
     /**
-     * The channel keys carry no channel number: the server applies them to the channel it has selected. Two Dels without
-     * the screen catching up take two channels, and two clicks on Insert end on Extract again. That is why the side
-     * screen lets no second channel key through before the answer to the first (PullSideScreen.channelWait).
+     * The channel keys carry no channel number: the server applies them to the channel it has selected. Two Dels
+     * without the screen catching up take two channels, and two clicks on Insert end on Extract again. That is why the
+     * side screen lets no second channel key through before the answer to the first (PullSideScreen.channelWait).
      */
     @GameTest(template="empty")
     public static void channelKeysWorkOnTheSelection(GameTestHelper h) throws ReflectiveOperationException {
@@ -287,9 +287,11 @@ public final class ChannelTests {
         pipe.configureChannel(WEST,2,false,true,false);
         var player = editor(h,pipe.getBlockPos());
         var menu = firstMenu(player,pipe,WEST,false);
-        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.SELECT+2) && menu.channel() == 2,"Could not select channel 3");
+        h.assertTrue(menu.clickMenuButton(player,PullSideMenu.SELECT+2) && menu.channel() == 2,
+                "Could not select channel 3");
         h.assertTrue(menu.clickMenuButton(player,PullSideMenu.MODE) && menu.clickMenuButton(player,PullSideMenu.MODE)
-                && !menu.isInsert() && (pipe.channels(WEST).enabled() & 4) == 0,"Mode is a toggle that turns the channel off");
+                && !menu.isInsert() && (pipe.channels(WEST).enabled() & 4) == 0,
+                "Mode is a toggle that turns the channel off");
         h.assertTrue(menu.clickMenuButton(player,PullSideMenu.DELETE) && pipe.channels(WEST).present() == 3,
                 "Del must take channel 3 only");
         h.assertTrue(menu.clickMenuButton(player,PullSideMenu.DELETE) && pipe.channels(WEST).present() == 2,

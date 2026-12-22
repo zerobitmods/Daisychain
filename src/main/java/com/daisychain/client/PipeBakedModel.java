@@ -61,7 +61,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * see-through: the pipe's own quads (cutout layer) plus the cover's quads faded to {@link #FADE_ALPHA}.
  * Step 129c: the faded cover is no longer in the chunk mesh (translucent chunk faces write depth and are sorted per
  * section, so overlapping faded faces hid each other and flickered). {@link WrenchCoverOverlay} draws it from its own
- * buffer with depth writing off. Pipe faces on the block surface sit 1/8 pixel inside so they don't flicker against the faded cover.
+ * buffer with depth writing off. Pipe faces on the block surface sit 1/8 pixel inside so they don't flicker against
+ * the faded cover.
  * Under an opaque cover the light inside the block is 0, so the pipe's quads get the brightest light of the six
  * neighbors baked in as a floor (NeoForge keeps the brighter of baked and world light). These quads are cached
  * separately and dropped when the wrench goes away. Tinted cover quads always carry {@link #COVER_TINT_OFFSET}, so

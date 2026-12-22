@@ -416,10 +416,10 @@ public final class WrenchCoverOverlay {
 
     /**
      * Step F67 (port of 140): one quad, written one vertex at a time with the plain 14-argument vertex call, which
-     * carries the color (and its alpha) as given: position through the pose, the quad's own vertex color times r/g/b, its
-     * alpha scaled down to fade (0-255), its texture coordinates, and the brighter of its baked light and the given
-     * light. Like putBulkData reading the vertex alpha (normals from the face, not
-     * baked per-vertex normals), without depending on how a renderer mod replaced that.
+     * carries the color (and its alpha) as given: position through the pose, the quad's own vertex color times r/g/b,
+     * its alpha scaled down to fade (0-255), its texture coordinates, and the brighter of its baked light and the given
+     * light. Like putBulkData reading the vertex alpha (normals from the face, not baked per-vertex normals), without
+     * depending on how a renderer mod replaced that.
      */
     private static void writeQuad(VertexConsumer out, PoseStack.Pose pose, BakedQuad quad, float r, float g, float b,
                                   int fade, int light) {
