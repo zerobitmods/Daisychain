@@ -482,7 +482,9 @@ public final class PipeSidesScreen extends Screen {
         PoseStack pose = graphics.pose();
         pose.pushPose();
         pose.translate(left + VIEW_WIDTH / 2.0F, top + VIEW_HEIGHT / 2.0F, VIEW_Z);
-        pose.scale(zoom, -zoom, zoom);
+        // Flipped as in GuiGraphics.renderItem: on 1.20.1 a negative scale turns the light upside down too.
+        pose.mulPoseMatrix(new Matrix4f().scaling(1.0F, -1.0F, 1.0F));
+        pose.scale(zoom, zoom, zoom);
         pose.mulPose(Axis.XP.rotationDegrees(pitch));
         pose.mulPose(Axis.YP.rotationDegrees(yawDegrees()));
         pose.translate(-0.5F, -0.5F, -0.5F);

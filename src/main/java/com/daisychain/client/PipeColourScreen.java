@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraftforge.client.model.data.ModelData;
+import org.joml.Matrix4f;
 
 import javax.annotation.Nullable;
 
@@ -382,7 +383,9 @@ public final class PipeColourScreen extends Screen {
         PoseStack pose = graphics.pose();
         pose.pushPose();
         pose.translate(x0 + VIEW_SIZE / 2.0F, y0 + VIEW_SIZE / 2.0F, 150.0F);
-        pose.scale(zoom, -zoom, zoom);
+        // Flipped as in GuiGraphics.renderItem: on 1.20.1 a negative scale turns the light upside down too.
+        pose.mulPoseMatrix(new Matrix4f().scaling(1.0F, -1.0F, 1.0F));
+        pose.scale(zoom, zoom, zoom);
         pose.mulPose(Axis.XP.rotationDegrees(pitch));
         pose.mulPose(Axis.YP.rotationDegrees(yaw));
         pose.translate(-0.5F, -0.5F, -0.5F);
