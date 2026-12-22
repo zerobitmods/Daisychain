@@ -190,4 +190,58 @@ public final class ChannelMoveTests {
             helper.succeed();
         });
     }
+
+    // ---------------------------------------------------------------- "can't count this" notices
+
+    /**
+     * Keep on one channel, Fill on the next, nothing on the third, with inventories too big to count on both sides: each
+     * channel's screen shows its own notice. Before, all of them shared one, so whichever ran last decided.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 80)
+    public static void keepAndFillNoticesBelongToTheirChannel(GameTestHelper helper) {
+        ItemStackHandler big = new ItemStackHandler(600);
+        big.setStackInSlot(0, new ItemStack(Items.STONE, 64));
+        big.setStackInSlot(1, new ItemStack(Items.STONE, 64));
+        table(helper, PIPE.west(), big);
+        table(helper, PIPE.east(), new ItemStackHandler(600));
+        PipeDataBlockEntity pipe = pipe(helper, ModBlocks.ITEM_PIPE.get());
+        for (int i = 1; i < 3; i++) {
+            pipe.configureChannel(WEST, i, false, true, false);
+            pipe.configureChannel(EAST, i, true, true, false);
+        }
+        pipe.channels(WEST).rule(0).applySetting(WEST, PipeDataBlockEntity.SETTING_KEEP, 64, PipeKind.ITEMS);
+        pipe.channels(WEST).rule(1).applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, 64, PipeKind.ITEMS);
+        BlockPos at = helper.absolutePos(PIPE);
+        helper.runAfterDelay(40, () -> {
+            StringBuilder shown = new StringBuilder();
+            for (int i = 0; i < 3; i++) {
+                shown.append(manager(helper).isKeepPaused(at, WEST, PipeKind.ITEMS, i) ? 'K' : '-')
+                        .append(manager(helper).isFillPaused(at, WEST, PipeKind.ITEMS, i) ? 'F' : '-').append(' ');
+            }
+            SwitchableInventory.set(helper.absolutePos(PIPE.west()), false);
+            SwitchableInventory.set(helper.absolutePos(PIPE.east()), false);
+            helper.assertTrue(shown.toString().equals("K- -F -- "), "Keep / Fill notices per channel: " + shown);
+            helper.succeed();
+        });
+    }
+
+    /** Max stock on the second insert channel of a face that also pulls: only that channel's screen shows the notice. */
+    @GameTest(template = EMPTY, timeoutTicks = 80)
+    public static void maxStockNoticeBelongsToItsChannel(GameTestHelper helper) {
+        barrel(helper, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 64));
+        table(helper, PIPE.east(), new ItemStackHandler(600));
+        PipeDataBlockEntity pipe = pipe(helper, ModBlocks.ITEM_PIPE.get());
+        pipe.configureChannel(WEST, 1, false, true, false);
+        pipe.configureChannel(EAST, 1, true, true, false);
+        pipe.configureChannel(EAST, 2, false, true, false);
+        pipe.channels(EAST).rule(1).applySetting(EAST, PipeDataBlockEntity.SETTING_MAX_STOCK, 10, PipeKind.ITEMS);
+        BlockPos at = helper.absolutePos(PIPE);
+        helper.runAfterDelay(40, () -> {
+            boolean first = manager(helper).isStockPaused(at, EAST, PipeKind.ITEMS, 0);
+            boolean second = manager(helper).isStockPaused(at, EAST, PipeKind.ITEMS, 1);
+            SwitchableInventory.set(helper.absolutePos(PIPE.east()), false);
+            helper.assertTrue(!first && second, "Max stock notice: " + first + " without a limit, " + second + " with one");
+            helper.succeed();
+        });
+    }
 }
