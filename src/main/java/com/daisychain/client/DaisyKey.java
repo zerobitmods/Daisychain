@@ -111,10 +111,8 @@ final class DaisyKey extends AbstractButton {
         if (icon != null) {
             String[] rows = icon.get();
             int iw = rows.length == 0 ? 0 : rows[0].length();
-            graphics.pose().pushPose();
             DaisyGui.icon(graphics, x + (width - iw + 1) / 2, y + (height - rows.length + 1) / 2, rows,
                     !active ? DaisyGui.FAINT : isOn ? onInk : iconColor.getAsInt());
-            graphics.pose().popPose();
         } else if (label != null) {
             Minecraft minecraft = Minecraft.getInstance();
             Component text = label.get();

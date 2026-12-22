@@ -508,7 +508,6 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
                 endSide = endSide == -1 ? side : -2; // two such sides (a pipe between two blocks): neither
             }
         }
-        int coreConn = connected;
         BakedModel[] parts = new BakedModel[6];
         for (int side = 0; side < 6; side++) {
             int bit = 1 << side;
@@ -525,7 +524,7 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
                     parts[side] = pieces[CAP][side]; // Step 146: ends here like a dead end (covered neighbor)
                 }
             } else {
-                parts[side] = endSide >= 0 ? null : cores[side][coreMask(side, coreConn)];
+                parts[side] = endSide >= 0 ? null : cores[side][coreMask(side, connected)];
             }
         }
         BakedModel[] extra = new BakedModel[13];
@@ -564,7 +563,6 @@ public final class PipeBakedModel extends BakedModelWrapper<BakedModel> {
                     quads.add(seeThrough ? withLightFloor(insetFromSurface(shown, continuing), lightFloor) : shown);
                 }
             }
-            int bit = 1 << i;
             lists[i] = List.copyOf(quads);
         }
         return lists;

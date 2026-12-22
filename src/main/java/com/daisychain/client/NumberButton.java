@@ -17,9 +17,8 @@ import java.util.function.Supplier;
  * left-click = up a small step, right-click = down; Shift = big step; Alt/Option = jump to max (left) or min (right).
  * The mouse wheel also works (Shift: 10 per notch). Ctrl+click (Cmd+click on Mac) asks to type a number instead.
  * <p>
- * Step 46: {@link #flat} turns it into the design spec's number field (13 tall, 1 px border, slot fill, the value
- * right-aligned 5 px from the right edge; warning = red border, red value and a 2x7 bar 4 px to its left). Without it,
- * it keeps the vanilla button look (still used by the filter entry page).
+ * Step 46: {@link #flat} makes it the design spec's number field (13 tall, 1 px border, slot fill, the value
+ * right-aligned 5 px from the right edge; warning = red border, red value and a 2x7 bar 4 px to its left).
  */
 final class NumberButton extends AbstractButton {
     /** direction: +1 or -1. big: Shift held. jump: Alt/Option held. */
@@ -29,7 +28,7 @@ final class NumberButton extends AbstractButton {
 
     private final Change change;
     private final Runnable onEdit;
-    /** Step 46: the flat field look (null = vanilla button). */
+    /** Step 46: the flat field look, set by {@link #flat}. */
     private Supplier<Component> fieldValue;
     private IntSupplier fieldColor;
     private BooleanSupplier fieldWarn;
@@ -56,10 +55,6 @@ final class NumberButton extends AbstractButton {
 
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (fieldValue == null) {
-            super.renderWidget(graphics, mouseX, mouseY, partialTick);
-            return;
-        }
         int x = getX();
         int y = getY();
         boolean warn = fieldWarn.getAsBoolean();

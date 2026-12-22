@@ -395,11 +395,6 @@ public final class PullSideMenu extends AbstractContainerMenu {
         return resourceKind().hasFilter();
     }
 
-    /** True if the shown resource has the amounts (Batch / Keep / Fill / Max stock): items, mB or FE. */
-    public boolean hasAmounts() {
-        return resourceKind().hasAmounts();
-    }
-
     /** True when the shown resource is fluids: the filter lists fluids. */
     public boolean isFluid() {
         return resource == PipeKind.FLUIDS;
@@ -674,7 +669,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
      * player, the open menu and stillValid; the filter checks the entry and the range.
      */
     public void setNumber(int filterSlot, int which, int value) {
-        if (data == null || !hasAmounts() || filterSlot < 0 || filterSlot >= ItemFilter.SIZE) {
+        if (data == null || !hasFilter() || filterSlot < 0 || filterSlot >= ItemFilter.SIZE) {
             return;
         }
         if (insert && which != ItemFilter.FILL) {

@@ -18,7 +18,6 @@ import com.daisychain.filter.ChemicalGhost;
 import com.daisychain.filter.FluidGhost;
 import com.daisychain.filter.ItemFilter;
 import com.daisychain.filter.MatchMode;
-import com.daisychain.item.UpgradeTier;
 import com.daisychain.menu.PullSideMenu;
 import com.daisychain.network.SideStatus;
 import com.daisychain.net.CopyChannelPayload;
@@ -129,8 +128,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private boolean advanced;
     private NumberButton priorityButton;
     private NumberButton maxStockButton;
-    /** Paused state the Max stock button was last labelled for (null = not yet). */
-    private Boolean stockPausedShown;
     /** Drawer choice rows (step 46): Send to, Send back (pull) and Redstone (insert, step 40). */
     private final DaisyKey[] sendToKeys = new DaisyKey[3];
     private final DaisyKey[] sendBackKeys = new DaisyKey[2];
@@ -180,10 +177,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
      */
     private int pendingEditSetting = -1;
     private NumberButton pendingEditButton;
-    /** Paused state the Keep button was last labelled for (null = not yet). */
-    private Boolean keepPausedShown;
-    /** Paused state the Fill button was last labelled for (null = not yet). */
-    private Boolean fillPausedShown;
     /**
      * Number settings just changed here but maybe not confirmed by the server yet: show and build on these for a
      * second, so fast clicking doesn't lose steps while packets are on their way. Indexed by setting id.
@@ -393,7 +386,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         // right-aligned to x 143.
         int dx = drawerX();
         int y = panelY;
-        boolean amounts = menu.hasAmounts();
         if (!advanced || entryMode) {
             overview = false;
             cancelCopy();
@@ -472,13 +464,12 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         addFromBlockKey = addRenderableWidget(DaisyKey.text(dx + DRAWER_PAD, footer, 85, ROW_HEIGHT,
                 () -> addLabel, () -> false, DaisyGui.TEXT, DaisyGui.TEXT, this::addFromBlock));
         addFromBlockKey.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.add_from_block.help")));
-        stockPausedShown = null;
-        batchButton.visible = pullRows && amounts;
-        keepButton.visible = pullRows && amounts;
-        fillButton.visible = pullRows && amounts;
+        batchButton.visible = pullRows;
+        keepButton.visible = pullRows;
+        fillButton.visible = pullRows;
         intervalButton.visible = pullRows;
         priorityButton.visible = insertRows;
-        maxStockButton.visible = insertRows && amounts;
+        maxStockButton.visible = insertRows;
         clearFilterKey.visible = settingsDrawer && hasFilter;
         addFromBlockKey.visible = settingsDrawer && hasFilter
                 && (menu.resource() == PipeKind.ITEMS || menu.resource() == PipeKind.FLUIDS);
@@ -500,8 +491,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         editingButton = null;
         pendingEditSetting = -1;
         pendingEditButton = null;
-        keepPausedShown = null;
-        fillPausedShown = null;
         refreshLabels();
         refreshEntry();
     }
@@ -898,7 +887,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         }
     }
 
-    /** The Advanced key: switches the view, stores it on the pipe for everyone, and lays the screen out again. */
     /**
      * The Advanced key (and, step 47g, the entry drawer's Advanced key in Simple view): switches the view, stores it on
      * the pipe for everyone, and lays the screen out again. An open filter entry stays open, so going to Advanced shows
@@ -1945,10 +1933,6 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         DaisyGui.slotGrid(graphics, column(0), inventoryY, 9, 3, DaisyGui.SLOT_EDGE);
         DaisyGui.slotGrid(graphics, column(0), inventoryY + 58, 9, 1, DaisyGui.SLOT_EDGE);
         drawEntrySelection(graphics);
-        if (!menu.hasFilter() && advanced) {
-            // Nothing else to show there: the drawer has the settings.
-            return;
-        }
     }
 
     /** Use the same row positions as the matching widgets. */
@@ -1982,14 +1966,11 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             DaisyGui.hline(graphics,x+i*17+2,panelY+35,12,input ? DaisyGui.INSERT : DaisyGui.PULL);
         }
         DaisyGui.hline(graphics,x,y,DRAWER_RIGHT-DRAWER_PAD,DaisyGui.LINE);
-        boolean amounts = menu.hasAmounts();
         if (insert) {
             drawerLabel(graphics, "screen.daisychain.drawer.redstone", x, y + SEND_ROW);
             DaisyGui.hline(graphics, x, y + BACK_ROW - 1, DRAWER_RIGHT - DRAWER_PAD, DaisyGui.LINE);
             drawerLabel(graphics, "screen.daisychain.drawer.priority", x, y + BACK_ROW + 2);
-            if (amounts) {
-                drawerLabel(graphics, "screen.daisychain.drawer.max_stock", x, y + BATCH_ROW);
-            }
+            drawerLabel(graphics, "screen.daisychain.drawer.max_stock", x, y + BATCH_ROW);
             return;
         }
         drawerLabel(graphics, "screen.daisychain.drawer.send_to", x, y + SEND_ROW);
@@ -2000,12 +1981,10 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                     DaisyGui.TEXT);
         }
         drawerLabel(graphics, "screen.daisychain.drawer.send_back", x, y + BACK_ROW);
-        if (amounts) {
-            DaisyGui.hline(graphics, x, y + BATCH_ROW - 3, DRAWER_RIGHT - DRAWER_PAD, DaisyGui.LINE);
-            drawerLabel(graphics, "screen.daisychain.drawer.batch", x, y + BATCH_ROW);
-            drawerLabel(graphics, "screen.daisychain.drawer.keep", x, y + KEEP_ROW);
-            drawerLabel(graphics, "screen.daisychain.drawer.fill", x, y + FILL_ROW);
-        }
+        DaisyGui.hline(graphics, x, y + BATCH_ROW - 3, DRAWER_RIGHT - DRAWER_PAD, DaisyGui.LINE);
+        drawerLabel(graphics, "screen.daisychain.drawer.batch", x, y + BATCH_ROW);
+        drawerLabel(graphics, "screen.daisychain.drawer.keep", x, y + KEEP_ROW);
+        drawerLabel(graphics, "screen.daisychain.drawer.fill", x, y + FILL_ROW);
         drawerLabel(graphics, "screen.daisychain.drawer.interval", x, y + INTERVAL_ROW);
     }
 
@@ -2275,7 +2254,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 entryResetKeys[which].setTooltip(Tooltip.create(Component.translatable("screen.daisychain.entry_reset")));
             }
         }
-        if (!advanced && menu.hasAmounts()) {
+        if (!advanced) {
             // Simple view (step 47g): amounts live in Advanced; this key goes there with the entry still open. Its dot
             // says the entry already has amounts of its own.
             Component label = DaisyGui.styled(Component.translatable("screen.daisychain.entry.open_advanced"));
@@ -2578,7 +2557,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
      * just the matching part (step 47b). Amounts set in Advanced still apply, and the Advanced key shows its dot.
      */
     private boolean entryAmounts() {
-        return advanced && menu.hasAmounts();
+        return advanced;
     }
 
     private void refreshEntryNumbers() {
@@ -2665,7 +2644,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             }
         }
 
-        if (!advanced && menu.hasAmounts()) {
+        if (!advanced) {
             // Simple view: a row saying where the amounts are (the key on its right opens Advanced).
             DaisyGui.hline(graphics, dx + DRAWER_PAD, y + 103, DRAWER_RIGHT - DRAWER_PAD, DaisyGui.LINE);
             boolean own = entryHasOwnAmounts();
@@ -2741,15 +2720,5 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         protected void updateWidgetNarration(NarrationElementOutput output) {
             defaultButtonNarrationText(output);
         }
-    }
-
-    /** The older light gray bevel panel (still used by the Pipe sides screen until step 48). */
-    static void drawPanel(GuiGraphics graphics, int x, int y, int width, int height) {
-        graphics.fill(x, y, x + width, y + height, 0xFF000000);
-        graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0xFFC6C6C6);
-        graphics.fill(x + 1, y + 1, x + width - 2, y + 3, 0xFFFFFFFF);
-        graphics.fill(x + 1, y + 1, x + 3, y + height - 2, 0xFFFFFFFF);
-        graphics.fill(x + 3, y + height - 3, x + width - 1, y + height - 1, 0xFF555555);
-        graphics.fill(x + width - 3, y + 3, x + width - 1, y + height - 1, 0xFF555555);
     }
 }
