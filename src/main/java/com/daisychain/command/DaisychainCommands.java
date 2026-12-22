@@ -250,22 +250,10 @@ public final class DaisychainCommands {
      */
     private static void sendHealth(CommandSourceStack source, double avgMs, double seconds, double slowestMs,
                                    double slowestBuildMs, int budgetHits) {
-        String rating;
-        String note;
-        ChatFormatting color;
-        if (avgMs >= HEALTH_EXPENSIVE_MS) {
-            rating = "EXPENSIVE";
-            note = ", eating into server time.";
-            color = ChatFormatting.RED;
-        } else if (avgMs >= HEALTH_BUSY_MS) {
-            rating = "BUSY";
-            note = ". Fine, but worth watching.";
-            color = ChatFormatting.YELLOW;
-        } else {
-            rating = "HEALTHY";
-            note = ".";
-            color = ChatFormatting.GREEN;
-        }
+        String rating = healthRating(avgMs);
+        ChatFormatting color = healthColor(avgMs);
+        String note = avgMs >= HEALTH_EXPENSIVE_MS ? ", eating into server time."
+                : avgMs >= HEALTH_BUSY_MS ? ". Fine, but worth watching." : ".";
         boolean spiky = slowestMs >= HEALTH_SPIKE_MS;
         String headline = String.format(Locale.ROOT,
                 "Pipe health (last %.0f s): %s%s. Pipes use %.2f ms of each 50 ms tick (%.1f%%)%s",

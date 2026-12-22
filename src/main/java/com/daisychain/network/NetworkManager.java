@@ -324,18 +324,7 @@ public final class NetworkManager {
      * neighbors).
      */
     private boolean signalReadable(BlockPos pos) {
-        int minX = SectionPos.blockToSectionCoord(pos.getX() - 2);
-        int maxX = SectionPos.blockToSectionCoord(pos.getX() + 2);
-        int minZ = SectionPos.blockToSectionCoord(pos.getZ() - 2);
-        int maxZ = SectionPos.blockToSectionCoord(pos.getZ() + 2);
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                if (Loaded.chunk(level, x, z) == null) { // review R4: really loaded, not just ticketed
-                    return false;
-                }
-            }
-        }
-        return true;
+        return Loaded.around(level, pos, 2); // review R4: really loaded, not just ticketed
     }
 
     private void removeFromList(Extractor extractor) {

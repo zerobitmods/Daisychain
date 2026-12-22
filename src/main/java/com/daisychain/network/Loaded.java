@@ -38,6 +38,20 @@ public final class Loaded {
                 && chunk(level, SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ())) != null;
     }
 
+    /** True if every chunk within r blocks of pos (sideways) is really loaded. */
+    static boolean around(ServerLevel level, BlockPos pos, int r) {
+        int maxX = SectionPos.blockToSectionCoord(pos.getX() + r);
+        int maxZ = SectionPos.blockToSectionCoord(pos.getZ() + r);
+        for (int x = SectionPos.blockToSectionCoord(pos.getX() - r); x <= maxX; x++) {
+            for (int z = SectionPos.blockToSectionCoord(pos.getZ() - r); z <= maxZ; z++) {
+                if (chunk(level, x, z) == null) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /** The block state at pos, or null if it is outside the world's height or its chunk isn't really loaded. */
     @Nullable
     public static BlockState stateIfLoaded(ServerLevel level, BlockPos pos) {

@@ -216,12 +216,17 @@ public final class RedstoneLines {
             }
             dirty.add(pipe);
         }
+        unlink(line);
+    }
+
+    /** Takes a line out of the lists by chunk. */
+    private void unlink(Line line) {
         for (long chunk : line.chunks) {
             ReferenceArrayList<Line> inChunk = linesByChunk.get(chunk);
             if (inChunk != null) {
                 inChunk.remove(line);
                 if (inChunk.isEmpty()) {
-                    linesByChunk.remove(chunk);
+                    linesByChunk.remove(chunk); // step 183: don't keep empty lists for chunks no line uses
                 }
             }
         }
@@ -326,18 +331,7 @@ public final class RedstoneLines {
      * block asks that block's neighbors too, so checking pos alone could load a chunk next to it.
      */
     private boolean signalReadable(BlockPos pos) {
-        int minX = SectionPos.blockToSectionCoord(pos.getX() - 1);
-        int maxX = SectionPos.blockToSectionCoord(pos.getX() + 1);
-        int minZ = SectionPos.blockToSectionCoord(pos.getZ() - 1);
-        int maxZ = SectionPos.blockToSectionCoord(pos.getZ() + 1);
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                if (Loaded.chunk(level, x, z) == null) {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return Loaded.around(level, pos, 1);
     }
 
     /** Sets every loaded pipe of the line to on / off; then tells the blocks on the changed pipes' output sides. */
@@ -468,15 +462,7 @@ public final class RedstoneLines {
             if (old != null && old != line && old.valid) {
                 // A cached line that this one reached (two parts joined, e.g. a chunk between them loaded).
                 old.valid = false;
-                for (long chunk : old.chunks) {
-                    ReferenceArrayList<Line> inChunk = linesByChunk.get(chunk);
-                    if (inChunk != null) {
-                        inChunk.remove(old);
-                        if (inChunk.isEmpty()) {
-                            linesByChunk.remove(chunk); // step 183: don't keep empty lists for chunks no line uses
-                        }
-                    }
-                }
+                unlink(old);
             }
         }
         for (long chunk : line.chunks) {
