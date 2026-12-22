@@ -1455,8 +1455,36 @@ public final class NetworkManager {
             }
             e.sideStatus[slot] = (byte) status(sent,false,saw);
         }
+        if (!movedAny && sleepWithoutSource(e, face, schedule)) {
+            return Long.MAX_VALUE;
+        }
         noteStuck(e, side, movedAny, schedule.unmatched != 0, schedule.waiting != 0, now);
         return next;
+    }
+
+    /**
+     * True (and the face sleeps) if a channel face that moved nothing has no inventory, tank or battery next to it: like an
+     * ordinary side it costs nothing until a neighbor or its capability changes (Extractor.wakeIdleSides).
+     */
+    private boolean sleepWithoutSource(Extractor e, ChannelFace face, ChannelSchedule schedule) {
+        Direction direction = face.side;
+        int side = direction.get3DDataValue();
+        if (outOfBudget || !Loaded.isLoaded(level, e.pos.relative(direction)) || e.hasAnySource(level, direction)) {
+            e.idleMask &= ~(1 << side);
+            return false;
+        }
+        schedule.wake(); // no channel's retry may hold up the restart; a send's cooldown (lastSent) still counts
+        for (int r = 0; r < PipeKind.RESOURCE_COUNT; r++) {
+            for (int i = 0; i < ChannelFace.LIMIT; i++) {
+                if (face.allows(i, r, false)) {
+                    schedule.recordStatus(r * ChannelFace.LIMIT + i, SideStatus.NO_SOURCE);
+                }
+            }
+        }
+        e.setStatus(side, SideStatus.NO_SOURCE);
+        e.stuckSince[side] = 0;
+        e.idleMask |= 1 << side;
+        return true;
     }
 
     /** Step 123: woken sides start at most this many ticks apart (see the offset in the side loop). */
