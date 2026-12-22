@@ -468,10 +468,26 @@ public final class PipeDataBlockEntity extends BlockEntity {
     }
 
     public void setMasks(int extract, int disconnect) {
-        extractMask = (byte) (extract & 0b111111);
+        extractMask = (byte) (withChannelPulls(extract) & 0b111111);
         disconnectMask = (byte) (disconnect & 0b111111);
         setChanged();
         syncExtractor();
+    }
+
+    /**
+     * A side with numbered channels pulls if any of its channels extracts, whatever mask is asked for. A pipe standing in
+     * for the machine for a while, or a link switched off, must not clear the mark: the channels would never run again.
+     */
+    private int withChannelPulls(int extract) {
+        if (faces != null) {
+            for (ChannelFace face : faces) {
+                if (face != null) {
+                    int bit = 1 << face.side.get3DDataValue();
+                    extract = (face.present() & ~face.inserts()) != 0 ? extract | bit : extract & ~bit;
+                }
+            }
+        }
+        return extract;
     }
 
     // ---------------------------------------------------------------- side settings
@@ -1282,7 +1298,13 @@ public final class PipeDataBlockEntity extends BlockEntity {
             clientCoverChanges++; // step 129c
         }
         syncExtractor();
+        if (redrawOnLoad && level instanceof ServerLevel serverLevel) {
+            serverLevel.scheduleTick(worldPosition, getBlockState().getBlock(), 1);
+        }
     }
+
+    /** Set while loading if the saved arms don't fit the settings any more; the pipe's next tick redraws them. */
+    private boolean redrawOnLoad;
 
     /** Step 126b: set when the chunk unloads (just before setRemoved), so setRemoved leaves NeoForge's model data alone. */
     private boolean chunkUnloading;
@@ -1523,6 +1545,10 @@ public final class PipeDataBlockEntity extends BlockEntity {
                 }
             }
         }
+        // Saves where a channel side had lost its pull mark (see withChannelPulls): put it back, and redraw the arms.
+        byte savedExtract = extractMask;
+        extractMask = (byte) withChannelPulls(savedExtract);
+        redrawOnLoad = extractMask != savedExtract;
         channelNames = null;
         if (owner == null && !kind.isRedstone() && (tag.get("ChannelNames") instanceof CompoundTag)) {
             CompoundTag names = tag.getCompoundOrEmpty("ChannelNames");

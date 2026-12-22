@@ -241,7 +241,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (sideState == SideState.EXTRACT) {
             return true;
         }
-        return sideState == SideState.NONE && hasBit(extractMask(level, pos, state), side);
+        // A link switched Off isn't one, even if its numbered channels would pull from a block there.
+        return sideState == SideState.NONE && hasBit(extractMask(level, pos, state), side)
+                && !hasBit(disconnectMask(level, pos, state), side);
     }
 
     private static int extractMask(BlockGetter level, BlockPos pos, BlockState state) {
@@ -904,6 +906,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (!(state.getBlock() instanceof BasePipeBlock)) {
             return;
         }
+        extract = extractMask(level, pos, state); // what was really stored: numbered channels decide for their own side
         // Installed upgrades and insert settings also keep the block entity alive, so they're never lost.
         boolean needsData = (extract | disconnect) != 0 || hasStoredSettings(level, pos, state);
         BlockState newState = computeAllSides(level, pos, state.setValue(HAS_DATA, needsData), extract, disconnect);
