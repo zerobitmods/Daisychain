@@ -380,6 +380,10 @@ public final class NetworkManager {
                 RedstoneMode mode = rule.redstoneMode(side);
                 if (mode != RedstoneMode.PULSE && !schedule.permitted(extractor,mode,k,false))
                     return SideStatus.REDSTONE_OFF;
+                // Asleep with nothing next to it: "Moving" is only true while something pushes energy in.
+                if (resource == PipeKind.ENERGY_RES && (extractor.idleMask & 1 << i) != 0
+                        && level.getGameTime() - extractor.energyPushTick[i] > PUSH_STATUS_TICKS)
+                    return SideStatus.NO_SOURCE;
                 return SideStatus.valid(schedule.status[k]);
             }
         }

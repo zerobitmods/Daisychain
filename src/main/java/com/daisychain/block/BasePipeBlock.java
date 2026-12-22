@@ -1203,16 +1203,27 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (sameBlock && state.getValue(HAS_DATA) && !newState.getValue(HAS_DATA)) {
             // Step 192: the mod only clears HAS_DATA once nothing is stored, but /setblock, /fill or a building tool
             // can put the same pipe down without it: drop what it held instead of deleting it with the block entity.
-            if (level instanceof ServerLevel && !swappingTier) {
+            if (level instanceof ServerLevel serverLevel && !swappingTier) {
                 PipeDataBlockEntity data = getData(level, pos, state);
                 if (data != null) {
                     data.dropUpgrades(level, pos);
                     data.dropCover(level, pos);
+                    forgetInsertSettings(serverLevel, pos, data);
                 }
             }
             level.removeBlockEntity(pos);
         }
         super.onRemove(state, level, pos, newState, movedByPiston);
+    }
+
+    /**
+     * The network keeps a copy of each destination's insert settings, and doesn't look at a pipe again when only its
+     * settings went. Dropped with settings still in it, a pipe must be read again, or they would go on counting.
+     */
+    private static void forgetInsertSettings(ServerLevel level, BlockPos pos, PipeDataBlockEntity data) {
+        if (data.hasInsertSettings() || data.hasChannels()) {
+            NetworkManager.get(level).onPipeChanged(pos);
+        }
     }
 
     /**

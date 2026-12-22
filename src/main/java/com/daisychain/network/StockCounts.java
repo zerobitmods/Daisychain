@@ -50,8 +50,8 @@ final class StockCounts {
     /**
      * Counts what really went into the destination at place. A block can show a different handler on each face, and a
      * double chest one per half, all with the same contents: what was counted through the others is old now, so it is
-     * forgotten and counted again if it is asked for. (Two valves of one big multiblock tank look like two tanks here;
-     * with Robin those can still end up to one share over the limit.)
+     * forgotten and counted again if it is asked for. (Two valves of one big multiblock tank look like two tanks here:
+     * each keeps its own count during a transfer, so that one transfer can put in up to twice what there was room for.)
      */
     void added(ServerLevel level, Object handler, Object resource, long delta, BlockPos place) {
         for (int i = size - 1; i >= 0; i--) {

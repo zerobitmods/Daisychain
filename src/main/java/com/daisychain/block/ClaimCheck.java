@@ -27,6 +27,9 @@ public final class ClaimCheck {
 
     /** Step 212: an edit the claim check refused says so, instead of the screen silently doing nothing. */
     public static void tellRefused(Player player) {
+        if (!player.mayBuild()) {
+            return; // adventure mode: no claim is to blame
+        }
         player.displayClientMessage(Component.translatable("message.daisychain.claim_refused"), true);
     }
 }

@@ -144,10 +144,13 @@ public final class CopierEditTests {
         var player = pasteOnNetwork(h, settings);
         var session = CopierSessions.of(player.getUUID());
         oneCopy(h, session.find(0), "the paste");
+        var order = positions(session.find(0));
         SettingsCopierItem.undo(player, 0);
         oneCopy(h, session.peekRedo(), "undo");
+        h.assertTrue(positions(session.peekRedo()).equals(order), "Undo changed the order of the sides");
         SettingsCopierItem.redo(player);
         oneCopy(h, session.find(0), "redo");
+        h.assertTrue(positions(session.find(0)).equals(order), "Redo changed the order of the sides");
         h.assertTrue(SideTestKit.data(h, PIPE).distribution(Direction.NORTH).ordinal() == 1, "Redo changed nothing");
         CopierSessions.remove(player.getUUID());
         h.succeed();
@@ -160,10 +163,11 @@ public final class CopierEditTests {
             h.assertTrue(change.before() == batch.changes.get(0).before() && change.after() == batch.changes.get(0).after(),
                     "Each side keeps its own copy of the same settings after " + after);
         }
-        // Undo and redo keep the paste's own order.
-        for (int i = 1; i < batch.changes.size(); i++) {
-            h.assertTrue(batch.changes.get(i).pos().getX() != batch.changes.get(i - 1).pos().getX(), "One side twice");
-        }
+    }
+
+    /** Redo hands out upgrades in this order, so undo and redo must keep it. */
+    private static java.util.List<BlockPos> positions(CopierSessions.Batch batch) {
+        return batch.changes.stream().map(CopierSessions.SideChange::pos).toList();
     }
 
     /** A copy so big that this many pipes would hold over 64 MB of it is refused, with the number that would fit. */

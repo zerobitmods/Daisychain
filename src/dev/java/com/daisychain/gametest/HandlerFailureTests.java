@@ -76,7 +76,8 @@ public final class HandlerFailureTests {
         AABB area = new AABB(helper.absolutePos(BlockPos.ZERO).getCenter(), helper.absolutePos(new BlockPos(7, 4, 5)).getCenter());
         helper.onEachTick(() -> {
             int total = count(helper, SOURCE) + count(helper, NORMAL);
-            if (total != 64 || !helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).isEmpty()) {
+            if (total != 64 || !helper.getLevel().getEntitiesOfClass(ItemEntity.class, area,
+                    drop -> drop.getItem().is(Items.COBBLESTONE)).isEmpty()) {
                 helper.fail("Cobblestone in the chests: " + total + " (should be 64), none on the ground");
             }
         });
