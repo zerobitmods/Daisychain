@@ -65,6 +65,7 @@ public final class DevGameTests {
             RedstonePipeTests.class,
             ReviewLeftoverTests.class,
             SaveUpgradeTests.class,
+            ScreenTests.class,
             SlotMemoryTests.class,
             TrustTests.class,
             StuckTests.class,
