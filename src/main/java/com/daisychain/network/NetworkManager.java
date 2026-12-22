@@ -262,7 +262,8 @@ public final class NetworkManager {
             int i = direction.get3DDataValue();
             if ((extractor.extractMask & (1 << i)) != 0) {
                 if (data != null && data.channels(direction) != null) {
-                    if (rising) extractor.schedule(i).pulse(data.channels(direction));
+                    extractor.schedule(i).signalChanged(data.channels(direction), rising,
+                            extractor.speedTier(data, direction));
                     extractor.sideNextRun[i] = 0;
                     next = 0;
                     continue;
@@ -1361,6 +1362,13 @@ public final class NetworkManager {
                 if (!face.allows(i,r,false)) continue;
                 var rule = face.rule(i);
                 int k = r*ChannelFace.LIMIT+i;
+                // A signal change can stop a blocked channel before its next scheduled retry.
+                RedstoneMode mode = rule.redstoneMode(direction);
+                if (mode != RedstoneMode.PULSE && !schedule.permitted(e, mode, k, false)) {
+                    schedule.recordStatus(k, SideStatus.REDSTONE_OFF);
+                    if (!e.poweredKnown) next = Math.min(next, now + SIGNAL_RETRY_TICKS);
+                    continue;
+                }
                 // Apply the current interval to the last success, including changes made during a cooldown.
                 int delay = resourceInterval(rule,direction,r,tier);
                 long due = Math.max(schedule.lastSent[k]+delay,schedule.retry[k]);
@@ -1368,10 +1376,9 @@ public final class NetworkManager {
                     next = Math.min(next,due);
                     continue;
                 }
-                if (!schedule.permitted(e,rule.redstoneMode(direction),k,false)) {
-                    schedule.recordStatus(k, rule.redstoneMode(direction) == RedstoneMode.PULSE
-                            ? SideStatus.WAITING_FOR_PULSE : SideStatus.REDSTONE_OFF);
-                    if (!e.poweredKnown) next = Math.min(next,now+20);
+                if (mode == RedstoneMode.PULSE && !schedule.pending[k]) {
+                    schedule.recordStatus(k, SideStatus.WAITING_FOR_PULSE);
+                    if (!e.poweredKnown) next = Math.min(next, now + SIGNAL_RETRY_TICKS);
                     continue;
                 }
                 if (callsLeft <= 0) {
@@ -1443,7 +1450,7 @@ public final class NetworkManager {
      * Step 123: ticks between sends of one resource on a pull side: the upgrade's interval, or the side's Send every
      * when slower. Pulse mode sends once per pulse, so there only the upgrade counts.
      */
-    private static int resourceInterval(PipeDataBlockEntity data, Direction direction, int resource, int tier) {
+    static int resourceInterval(PipeDataBlockEntity data, Direction direction, int resource, int tier) {
         int setting = data.redstoneMode(direction) == RedstoneMode.PULSE ? 0 : data.sendInterval(direction, resource);
         return UpgradeSpeeds.sendInterval(resource, tier, setting);
     }

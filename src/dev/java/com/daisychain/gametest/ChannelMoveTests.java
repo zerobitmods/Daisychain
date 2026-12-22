@@ -139,4 +139,55 @@ public final class ChannelMoveTests {
             helper.succeed();
         });
     }
+
+    // ---------------------------------------------------------------- redstone changes
+
+    private static final BlockPos SIGNAL = new BlockPos(2, 2, 2);
+
+    /** A channel "On with signal" (on now) with stone to send and a full barrel to send it to. */
+    private static void blockedChannelWithSignal(GameTestHelper helper, int interval) {
+        barrel(helper, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 64));
+        fill(barrel(helper, PIPE.east()));
+        helper.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK.defaultBlockState());
+        PipeDataBlockEntity pipe = pipe(helper, ModBlocks.ITEM_PIPE.get());
+        onlyChannelOne(pipe);
+        PipeDataBlockEntity rule = pipe.channels(WEST).rule(1);
+        rule.applySetting(WEST, PipeDataBlockEntity.SETTING_REDSTONE, RedstoneMode.ON_WITH_SIGNAL.ordinal(),
+                PipeKind.ITEMS);
+        rule.applySetting(WEST, PipeDataBlockEntity.SETTING_INTERVAL, interval, PipeKind.ITEMS);
+    }
+
+    /**
+     * A blocked channel waits longer and longer between tries. When its signal goes off and on again it tries again one
+     * interval after its last try, like an ordinary side. Before, it sat out the whole wait (four intervals here).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void signalChangeEndsAChannelsLongWait(GameTestHelper helper) {
+        blockedChannelWithSignal(helper, 40);
+        Container far = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(PIPE.east()));
+        // Tries at about 1 and 81 (up to 20 later), then not before 241.
+        helper.runAfterDelay(110, () -> {
+            far.clearContent();
+            helper.setBlock(SIGNAL, Blocks.AIR.defaultBlockState());
+        });
+        helper.runAfterDelay(114, () -> helper.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        helper.runAfterDelay(150, () -> {
+            helper.assertTrue(far.countItem(Items.STONE) > 0, "Still waiting 36 ticks after the signal came back");
+            helper.succeed();
+        });
+    }
+
+    /** A blocked channel that redstone switches off isn't trying to send, so it isn't stuck. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void blockedChannelSwitchedOffIsNotStuck(GameTestHelper helper) {
+        blockedChannelWithSignal(helper, 200);
+        helper.runAfterDelay(20, () -> {
+            helper.assertTrue(stuck(helper, 0), "Setup: the blocked channel isn't listed");
+            helper.setBlock(SIGNAL, Blocks.AIR.defaultBlockState());
+        });
+        helper.runAfterDelay(26, () -> {
+            helper.assertFalse(stuck(helper, 0), "Switched off by redstone, but still listed as stuck");
+            helper.succeed();
+        });
+    }
 }

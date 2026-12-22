@@ -41,15 +41,28 @@ final class ChannelSchedule {
         Arrays.fill(scans,null);
     }
 
-    void pulse(ChannelFace face) {
+    /**
+     * The pipe's redstone signal changed (rising: it came on). Channels that follow it drop their longer waits and may try
+     * again one interval after their last try, like an ordinary side, so a redstone clock still can't make them run faster.
+     */
+    void signalChanged(ChannelFace face, boolean rising, int tier) {
         for (int i=0; i<ChannelFace.LIMIT; i++) {
-            if (!face.runs(i,false) || face.rule(i).redstoneMode(face.side) != RedstoneMode.PULSE) continue;
+            if (!face.runs(i,false)) continue;
+            var rule = face.rule(i);
+            RedstoneMode mode = rule.redstoneMode(face.side);
+            if (mode == RedstoneMode.ALWAYS || mode == RedstoneMode.PULSE && !rising) continue;
             for (int r=0; r<PipeKind.RESOURCE_COUNT; r++) {
                 if (!face.allows(i,r,false)) continue;
                 int slot = r*ChannelFace.LIMIT+i;
-                pending[slot] = true;
-                retry[slot] = 0; // A failed attempt must not swallow the next pulse.
-                backoff[slot] = 0;
+                if (mode == RedstoneMode.PULSE) {
+                    pending[slot] = true;
+                    retry[slot] = 0; // A failed attempt must not swallow the next pulse.
+                    backoff[slot] = 0;
+                } else if (backoff[slot] > 1) {
+                    // retry is the last try plus backoff intervals (runChannels).
+                    retry[slot] -= (long) NetworkManager.resourceInterval(rule, face.side, r, tier) * (backoff[slot] - 1);
+                    backoff[slot] = 1;
+                }
             }
         }
     }
