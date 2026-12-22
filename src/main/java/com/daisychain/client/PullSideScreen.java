@@ -193,8 +193,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private final DaisyTab[] resourceTabs = new DaisyTab[PipeKind.RESOURCE_COUNT];
     private DaisyKey resourceToggle;
     private int shownResource = -1;
-    /** Ticks left in which a second click on Clear filter really clears (0 = not armed). */
-    private int clearArmedTicks;
+    /** Clear filter and a channel's Del ask for a second click. */
+    private final ConfirmClick clearConfirm = new ConfirmClick();
+    private final ConfirmClick deleteConfirm = new ConfirmClick();
+    /**
+     * Ticks to wait for the server's answer to a channel key. Those keys work on whatever channel the server has selected,
+     * so a second click before the answer would delete, toggle or turn round the wrong thing. The answer ends the wait.
+     */
+    private int channelWait;
     /**
      * Ticks in a row the pipe's data hasn't been found. Opening an insert side can create the pipe's block entity on
      * the server, and that block update may reach the client a moment after the screen opens; closing at once made the
@@ -457,7 +463,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         Component clearLabel = DaisyGui.styled(Component.translatable("screen.daisychain.channel.clear"));
         Component confirmLabel = DaisyGui.styled(Component.translatable("screen.daisychain.channel.confirm"));
         clearFilterKey = addRenderableWidget(DaisyKey.text(dx + 95, footer, 48, ROW_HEIGHT,
-                () -> clearArmedTicks > 0 ? confirmLabel : clearLabel, () -> clearArmedTicks > 0, DaisyGui.WARN_TINT,
+                () -> clearConfirm.armed() ? confirmLabel : clearLabel, clearConfirm::armed, DaisyGui.WARN_TINT,
                 DaisyGui.WARN_TEXT, this::clearFilter));
         clearFilterKey.setTooltip(Tooltip.create(Component.translatable("screen.daisychain.clear_filter")));
         Component addLabel = fitted(Component.translatable("screen.daisychain.add_from_block"), 80);
@@ -506,7 +512,12 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         var face = pipe == null ? null : pipe.channels(side);
         return face == null ? 0 : face.present() | face.inserts()<<8 | face.enabled()<<16 | (face.paused() ? 1<<24 : 0);
     }
-    private boolean confirmDelete;
+
+    /** The view, resource, entry or channel changed: a second click must not confirm for what's shown now. */
+    private void disarmKeys() {
+        clearConfirm.disarm();
+        deleteConfirm.disarm();
+    }
 
     private void cancelCopy() {
         copying = false;
@@ -516,7 +527,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private void toggleCopy() {
         copying = !copying;
         copyTarget = -1;
-        confirmDelete = false;
+        disarmKeys();
         rebuildWidgets();
     }
 
@@ -524,7 +535,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         cancelCopy();
         overview = show;
         preview = -1;
-        confirmDelete = false;
+        disarmKeys();
         rebuildWidgets();
     }
 
@@ -545,9 +556,9 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             return;
         }
         overview = false;
-        confirmDelete = false;
+        disarmKeys();
         preview = present || preview == index ? -1 : index;
-        if (present && index != menu.channel()) sendMenuButton(PullSideMenu.SELECT+index);
+        if (present && index != menu.channel()) sendChannelButton(PullSideMenu.SELECT+index);
         rebuildWidgets();
     }
 
@@ -645,12 +656,23 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             channelKey(x+51,y+40,47,"Insert",true,insert,insert ? -2 : PullSideMenu.MODE);
             channelKey(x+101,y+40,42,enabled ? "On" : "Off",insert,enabled,PullSideMenu.TOGGLE);
             if (face != null && face.paused()) resumeKey = channelKey(x+22,y+5,41,"Resume",false,false,PullSideMenu.RESUME);
-            deleteKey = channelKey(x+118,y+5,25,confirmDelete ? "OK?" : "Del",
-                    false,confirmDelete,confirmDelete ? PullSideMenu.DELETE : -3);
-            boolean last = face == null || Integer.bitCount(face.present()) == 1;
-            String action = last ? "delete the last channel and disconnect this side" : "delete this channel";
-            deleteKey.setTooltip(Tooltip.create(Component.literal((confirmDelete ? "Click again to " : "Click to ") + action)));
+            Component delete = DaisyGui.styled("Del");
+            Component confirm = DaisyGui.styled("OK?");
+            deleteKey = addRenderableWidget(DaisyKey.text(x+118,y+5,25,13,() -> deleteConfirm.armed() ? confirm : delete,
+                    deleteConfirm::armed,DaisyGui.PULL_TINT,DaisyGui.PULL_INK,this::deleteChannel));
         }
+    }
+
+    /** The selected channel's Del key: asks once, then deletes. Its tooltip is set in refreshLabels. */
+    private void deleteChannel() {
+        if (channelWait > 0) return;
+        if (deleteConfirm.click()) sendChannelButton(PullSideMenu.DELETE);
+        refreshLabels();
+    }
+
+    private void sendChannelButton(int id) {
+        channelWait = 20;
+        sendMenuButton(id);
     }
 
     private DaisyKey channelKey(int x,int y,int width,String text,boolean input,boolean on,int action) {
@@ -658,11 +680,12 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
         DaisyKey key = addRenderableWidget(DaisyKey.text(x,y,width,13,() -> label,() -> on,
                 input ? DaisyGui.INSERT_TINT : DaisyGui.PULL_TINT,
                 input ? DaisyGui.INSERT_INK : DaisyGui.PULL_INK,() -> {
-                    if (action >= 0) sendMenuButton(action);
-                    else if (action == -4) toggleCopy();
+                    if (action >= 0) {
+                        if (channelWait == 0) sendChannelButton(action);
+                    } else if (action == -4) toggleCopy();
                     else if (action != -2) {
                         preview = -1;
-                        confirmDelete = action == -3;
+                        disarmKeys();
                         rebuildWidgets();
                     }
                 }));
@@ -860,6 +883,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
      */
     private void toggleAdvanced() {
         finishEditingFirst();
+        disarmKeys();
         boolean simple = !menu.isSimpleView();
         menu.setView(simple);
         sendMenuButton(simple ? PullSideMenu.BUTTON_STORE_SIMPLE : PullSideMenu.BUTTON_STORE_ADVANCED);
@@ -1315,18 +1339,12 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     }
 
     /**
-     * First click arms the button for 3 seconds ("Click again to clear"); the second click clears.
+     * First click arms the button for 3 seconds ("Confirm"); the second click clears.
      * Uses vanilla's menu-button packet; the server checks the menu is still valid before clearing.
      */
     private void clearFilter() {
-        if (clearArmedTicks <= 0) {
-            clearArmedTicks = 60;
-            refreshLabels();
-            return;
-        }
-        clearArmedTicks = 0;
-        if (minecraft != null && minecraft.gameMode != null) {
-            minecraft.gameMode.handleInventoryButtonClick(menu.containerId, PullSideMenu.BUTTON_CLEAR_FILTER);
+        if (clearConfirm.click()) {
+            sendMenuButton(PullSideMenu.BUTTON_CLEAR_FILTER);
         }
         refreshLabels();
     }
@@ -1335,6 +1353,13 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
     private void showResource(int resource) {
         if (finishEditingFirst() && minecraft != null && minecraft.gameMode != null) {
             minecraft.gameMode.handleInventoryButtonClick(menu.containerId, PullSideMenu.BUTTON_SHOW_RESOURCE + resource);
+        }
+        // Until the answer is here the screen still shows the old resource, but the server already works on the new one:
+        // a Clear armed for the old filter, or a number scrolled on its open entry, would land in the new one.
+        disarmKeys();
+        if (openEntry >= 0 && resource != menu.resource()) {
+            openEntry = -1;
+            rebuildWidgets();
         }
     }
 
@@ -1380,16 +1405,17 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             insert = menu.isInsert();
             java.util.Arrays.fill(localTicks,0);
             openEntry = -1;
-            clearArmedTicks = 0;
+            channelWait = 0;
             preview = -1;
-            confirmDelete = false;
+            disarmKeys();
             rebuildWidgets();
             return;
         }
         if (advanced && openEntry < 0 && shownChannels != channelState()) {
             cancelCopy();
+            channelWait = 0;
             preview = -1;
-            confirmDelete = false;
+            disarmKeys();
             rebuildWidgets();
             return;
         }
@@ -1398,11 +1424,14 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             // open entry belonged to the other resource's filter, so it closes.
             java.util.Arrays.fill(localTicks, 0);
             openEntry = -1;
+            disarmKeys();
             rebuildWidgets();
             return;
         }
-        if (clearArmedTicks > 0) {
-            clearArmedTicks--;
+        clearConfirm.tick();
+        deleteConfirm.tick();
+        if (channelWait > 0) {
+            channelWait--;
         }
         for (int i = 0; i < localTicks.length; i++) {
             if (localTicks[i] > 0) {
@@ -1562,11 +1591,19 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
                 isShortened(stock) ? amount(stock) : null));
         clearFilterKey.active = hasFilterEntries();
         if (!clearFilterKey.active) {
-            clearArmedTicks = 0;
+            clearConfirm.disarm();
         }
         // Step 201: hidden while Clear waits for its second click, so that click is the only one on offer.
-        addFromBlockKey.visible = clearFilterKey.visible && clearArmedTicks <= 0
+        addFromBlockKey.visible = clearFilterKey.visible && !clearConfirm.armed()
                 && (menu.resource() == PipeKind.ITEMS || menu.resource() == PipeKind.FLUIDS);
+        if (deleteKey != null) {
+            var pipe = root();
+            var face = pipe == null ? null : pipe.channels(side);
+            boolean last = face == null || Integer.bitCount(face.present()) == 1;
+            String action = last ? "delete the last channel and disconnect this side" : "delete this channel";
+            deleteKey.setTooltip(Tooltip.create(Component.literal((deleteConfirm.armed() ? "Click again to "
+                    : "Click to ") + action)));
+        }
     }
 
     /** Step 201: asks the server to list what's in the block on this side (it checks claims and reports back). */
@@ -2046,6 +2083,7 @@ public final class PullSideScreen extends AbstractContainerScreen<PullSideMenu> 
             // The slot click is handled here, before any button, so play the button click ourselves (step 47d).
             minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
         }
+        disarmKeys();
         openEntry = entry;
         tagSearchText = "";
         tagPage = 0;
