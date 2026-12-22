@@ -12,9 +12,10 @@
     "minecraft:target",
     "minecraft:tripwire_hook",
     "minecraft:trapped_chest",
+    "minecraft:jukebox",
     "minecraft:lectern",
     "minecraft:detector_rail",
-    "minecraft:lightning_rod",
+    "#minecraft:lightning_rods",
     "minecraft:sculk_sensor",
     "minecraft:calibrated_sculk_sensor"
   ]

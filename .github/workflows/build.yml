@@ -24,7 +24,7 @@ jobs:
       - name: Build with Gradle
         run: ./gradlew build
 
-      # Step 97: the automatic game tests (src/main/java/com/daisychain/gametest). A headless server runs every test and
+      # Step 97: the automatic game tests (src/dev/java/com/daisychain/gametest). A headless server runs every test and
       # exits; the build fails if any test fails.
       - name: Game tests
         # The server can end "successfully" without running anything (e.g. a mod failed to load), so also require the

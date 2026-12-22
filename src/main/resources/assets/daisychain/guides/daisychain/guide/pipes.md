@@ -12,7 +12,7 @@ item_ids:
 
 # The pipes
 
-Meet the family! There are five kinds of pipe, and each one only connects to its own kind (energy pipes of every tier count as
+Meet the family! There are six kinds of pipe, and each one only connects to its own kind (energy pipes of every tier count as
 one kind; the redstone pipe is the friendly exception, see below). That means you can run an item line right next
 to a fluid line and they'll politely ignore each other.
 

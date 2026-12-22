@@ -11,8 +11,8 @@ item_ids:
 
 Made the perfect filter? Nobody wants to build it twenty more times, and with the <ItemLink id="daisychain:settings_copier" /> you
 won't have to. It copies one side's whole setup (filter, amounts, redstone, Send to, priority, even the upgrade tier) so you can
-paste it wherever you like. A copy includes all eight channel positions, their names, both directions’ filters,
-and the side’s pause setting. Undo restores the previous channels on that side.
+paste it wherever you like. A copy includes all eight channel positions, their names, both directions' filters,
+and the side's pause setting. Undo restores the previous channels on that side.
 
 - **Copy:** right-click an Extract or Insert side. The copier starts to glow.
 - **Paste:** sneak and right-click another side on the same kind of pipe, then do it once more within 3 seconds to confirm.
