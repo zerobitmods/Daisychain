@@ -2,7 +2,9 @@ package com.daisychain.gametest;
 
 import com.daisychain.block.BasePipeBlock;
 import com.daisychain.block.PipeDataBlockEntity;
+import com.daisychain.block.PipeKind;
 import com.daisychain.block.SideState;
+import com.daisychain.network.NetworkManager;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
@@ -10,6 +12,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
+import static com.daisychain.gametest.SideTestKit.EAST;
 import static com.daisychain.gametest.SideTestKit.PIPE;
 import static com.daisychain.gametest.SideTestKit.WEST;
 
@@ -139,6 +142,33 @@ public final class ChannelSideTests {
         }
         h.runAfterDelay(60, () -> {
             h.assertTrue(SideTestKit.inventory(h, PIPE.east()).countItem(Items.STONE) > 0, "Nothing moved after it");
+            h.succeed();
+        });
+    }
+
+    /** Pull settings of channels 2-8 are read as they are used: editing one doesn't rebuild the whole network. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void channelPullEditKeepsNetwork(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        pipe.configureChannel(WEST, 1, false, true, false);
+        pipe.configureChannel(WEST, 0, false, false, false);
+        pipe.configureChannel(EAST, 1, true, true, false);
+        var manager = NetworkManager.get(h.getLevel());
+        var before = manager.getOrBuild(pipe.getBlockPos());
+        var pull = pipe.channels(WEST).rule(1);
+        pull.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 5, PipeKind.ITEMS);
+        pull.setFilterEntry(WEST, 0, new ItemStack(Items.STONE), false, PipeKind.ITEMS);
+        pipe.setFilterEntry(WEST, 0, new ItemStack(Items.COAL), false, PipeKind.ITEMS); // channel 1 of the same face
+        h.assertTrue(manager.getOrBuild(pipe.getBlockPos()) == before, "A pull edit on a channel rebuilt the network");
+        SideTestKit.inventory(h, PIPE.west()).setItem(0, new ItemStack(Items.DIRT, 64));
+        SideTestKit.inventory(h, PIPE.west()).setItem(1, new ItemStack(Items.STONE, 5));
+        h.runAfterDelay(50, () -> {
+            var east = SideTestKit.inventory(h, PIPE.east());
+            h.assertTrue(east.countItem(Items.STONE) == 5 && east.countItem(Items.DIRT) == 0, "Batch and filter not used: "
+                    + east.countItem(Items.STONE) + " stone, " + east.countItem(Items.DIRT) + " dirt");
+            var now = manager.getOrBuild(pipe.getBlockPos());
+            pipe.channels(EAST).rule(1).applySetting(EAST, PipeDataBlockEntity.SETTING_PRIORITY, 5, PipeKind.ITEMS);
+            h.assertTrue(manager.getOrBuild(pipe.getBlockPos()) != now, "An insert edit must reach the destinations");
             h.succeed();
         });
     }
