@@ -245,6 +245,33 @@ public final class ChannelMoveTests {
         });
     }
 
+    /** Deleting a channel takes its notice along: the ordinary side that is left, with its own Fill, shows none. */
+    @GameTest(template = EMPTY, timeoutTicks = 140)
+    public static void deletedChannelTakesItsNoticeAlong(GameTestHelper helper) {
+        Container source = barrel(helper, PIPE.west());
+        source.setItem(0, new ItemStack(Items.STONE, 64));
+        table(helper, PIPE.east(), new ItemStackHandler(600));
+        PipeDataBlockEntity pipe = pipe(helper, ModBlocks.ITEM_PIPE.get());
+        onlyChannelOne(pipe); // so it is the last one to run
+        pipe.channels(WEST).rule(1).applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, 64, PipeKind.ITEMS);
+        BlockPos at = helper.absolutePos(PIPE);
+        helper.runAfterDelay(60, () -> {
+            helper.assertTrue(manager(helper).isFillPaused(at, WEST, PipeKind.ITEMS, 1),
+                    "Setup: channel 2 shows no notice");
+            source.setItem(0, ItemStack.EMPTY);
+            pipe.configureChannel(WEST, 0, false, true, false);
+            pipe.configureChannel(WEST, 1, false, false, true);
+            pipe.applySetting(WEST, PipeDataBlockEntity.SETTING_FILL, 64, PipeKind.ITEMS);
+            helper.assertTrue(pipe.channels(WEST) == null, "Setup: the side still has channels");
+            helper.assertFalse(manager(helper).isFillPaused(at, WEST, PipeKind.ITEMS, 0), "The notice stayed behind");
+            pipe.configureChannel(WEST, 1, false, true, false);
+            helper.assertFalse(manager(helper).isFillPaused(at, WEST, PipeKind.ITEMS, 1),
+                    "A new channel 2 got the old notice");
+            SwitchableInventory.set(helper.absolutePos(PIPE.east()), false);
+            helper.succeed();
+        });
+    }
+
     /**
      * Max stock on the second insert channel of a face that also pulls: only that channel's screen shows the notice.
      */

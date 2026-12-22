@@ -506,6 +506,9 @@ public final class PullSideMenu extends AbstractContainerMenu {
         return rightKind && player.distanceToSqr(Vec3.atCenterOf(pos)) <= MAX_DISTANCE_SQR;
     }
 
+    /** Game time of the last "Add from block". */
+    private long addedAt = Long.MIN_VALUE;
+
     /** Game time up to which the claim's last "yes" counts (see mayEdit). */
     private long claimOkUntil = Long.MIN_VALUE;
 
@@ -774,7 +777,9 @@ public final class PullSideMenu extends AbstractContainerMenu {
         }
         if (id == BUTTON_ADD_FROM_BLOCK && data != null && hasFilter()
                 && player.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                && serverLevel.getGameTime() != addedAt // asks a claim and reads a whole block: once per tick
                 && com.daisychain.block.ClaimCheck.mayChange(serverLevel, pos.relative(side), player)) {
+            addedAt = serverLevel.getGameTime();
             // Step 201: only where the player may build (claims), so it can't read someone else's chest.
             int added = rule.addFromNeighbor(serverLevel, pos, side, insert, resource,
                     com.daisychain.config.DaisychainConfig.MAX_SLOTS_COUNTED.get());

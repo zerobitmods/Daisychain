@@ -7,6 +7,7 @@ import com.daisychain.item.UpgradeItem;
 import com.daisychain.item.UpgradeTier;
 import com.daisychain.menu.PullSideMenu;
 import com.daisychain.net.PipeAccess;
+import com.daisychain.network.HandlerFailures;
 import com.daisychain.network.Loaded;
 import com.daisychain.network.NetworkManager;
 import com.daisychain.network.PipeNetwork;
@@ -161,6 +162,16 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             return false; // step F120 (197): pack makers' "pipes leave this block alone"
         }
         return !neighborState.isAir() && canConnectToBlock(level, neighborPos, side.getOpposite());
+    }
+
+    /** connectsToBlock for a click or a screen: a block that throws when asked is nothing to connect to. */
+    private boolean connectsNow(Level level, BlockPos neighborPos, BlockState neighborState, Direction side) {
+        try {
+            return connectsToBlock(level, neighborPos, neighborState, side);
+        } catch (RuntimeException e) {
+            HandlerFailures.asking(neighborPos, e);
+            return false;
+        }
     }
 
     /** Step 163: true if this side was wrenched to Output toward a block it doesn't connect to (redstone pipe only). */
@@ -346,7 +357,18 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (!(level instanceof Level realLevel)) {
             return null;
         }
-        return connectsToBlock(realLevel, neighborPos, neighborState, direction) ? SideState.CONNECTED : SideState.NONE;
+        try {
+            return connectsToBlock(realLevel, neighborPos, neighborState, direction) ? SideState.CONNECTED
+                    : SideState.NONE;
+        } catch (RuntimeException e) {
+            // Another mod's block threw when asked what it offers. The arm stays as it is and is looked at again later.
+            HandlerFailures.asking(neighborPos, e);
+            if (realLevel instanceof ServerLevel serverLevel) {
+                serverLevel.scheduleTick(neighborPos.relative(direction.getOpposite()), this,
+                        HandlerFailures.QUARANTINE_TICKS);
+            }
+            return null;
+        }
     }
 
     /** Recomputes all six sides. Never loads chunks: a pull side next to an unloaded chunk stays a pull side. */
@@ -360,6 +382,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                         extractMask, disconnectMask);
                 if (computed != null) {
                     side = computed;
+                } else if (state.getValue(propertyFor(direction)) == SideState.CONNECTED
+                        && !hasBit(disconnectMask, direction)) {
+                    side = SideState.CONNECTED; // what is there couldn't be asked: keep the arm
                 }
             } else if (state.getValue(propertyFor(direction)) == SideState.CONNECTED
                     && !hasBit(disconnectMask, direction)) {
@@ -677,7 +702,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         if (data != null && data.channels(side) != null) {
             return data.isDisconnected(side) ? 1 << MODE_NORMAL : 0;
         }
-        boolean inventory = connectsToBlock(level, neighborPos, neighborState, side);
+        boolean inventory = connectsNow(level, neighborPos, neighborState, side);
         return inventory ? (1 << MODE_NORMAL) | (1 << MODE_PULL) | (1 << MODE_DISCONNECTED)
                 : (1 << MODE_NORMAL) | (1 << MODE_PULL);
     }
@@ -698,7 +723,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
         }
         BlockState neighborState = level.getBlockState(neighborPos);
         boolean neighborIsPipe = linksWith(neighborState);
-        boolean neighborIsInventory = !neighborIsPipe && connectsToBlock(level, neighborPos, neighborState, side);
+        boolean neighborIsInventory = !neighborIsPipe && connectsNow(level, neighborPos, neighborState, side);
 
         PipeDataBlockEntity data = getData(level,pos,state);
         if (!neighborIsPipe && data != null && data.channels(side) != null) {
@@ -775,7 +800,7 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
             ClaimCheck.tellProtected(player); // step F132: say why nothing changed
             return; // a mirrored link edit must be allowed at both ends before either end changes
         }
-        boolean neighborIsInventory = !neighborIsPipe && connectsToBlock(level, neighborPos, neighborState, side);
+        boolean neighborIsInventory = !neighborIsPipe && connectsNow(level, neighborPos, neighborState, side);
 
         int extract = extractMask(level, pos, state);
         int disconnect = disconnectMask(level, pos, state);
