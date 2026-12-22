@@ -12,6 +12,7 @@ import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 import javax.annotation.Nullable;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -165,35 +166,41 @@ final class EnergyTransfer {
     }
 
     /**
-     * Step P53: route caps for every (side's best tier, route tier) pair, worked out at most once per game tick from the
-     * config (a config change applies from the next tick). Server thread only.
+     * Route caps for every (side's best tier, route tier) pair. A row is worked out from the config the first time a
+     * game tick needs it, so a config change applies from the next tick. Server thread only.
      */
     private static final int[][] ROUTE_CAPS = new int[6][6];
-    private static long routeCapsTick = Long.MIN_VALUE;
+    private static final long[] ROUTE_CAPS_TICK = new long[6];
+
+    static {
+        forgetRouteCaps();
+    }
+
+    /** When the server stops: the next world can have the same game time and another config. */
+    static void forgetRouteCaps() {
+        Arrays.fill(ROUTE_CAPS_TICK, Long.MIN_VALUE);
+    }
 
     /** Step 84: each destination gets at most what the route to it carries in this transfer (energy pipes only). */
     private static void setUpRoutes(ServerLevel level, Extractor extractor) {
         if (extractor.kind != PipeKind.ENERGY) {
             return;
         }
+        int best = extractor.bestRouteTier >= 0 && extractor.bestRouteTier < ROUTE_CAPS.length
+                ? extractor.bestRouteTier : 0;
+        int[] row = ROUTE_CAPS[best];
         long now = level.getGameTime();
-        if (now != routeCapsTick) {
-            routeCapsTick = now;
+        if (now != ROUTE_CAPS_TICK[best]) {
+            ROUTE_CAPS_TICK[best] = now;
             // Routes slower to refill than this side's interval carry proportionally less (all equal with the default
             // config).
-            for (int best = 0; best < ROUTE_CAPS.length; best++) {
-                int sideInterval = UpgradeSpeeds.energyInterval(best);
-                int[] row = ROUTE_CAPS[best];
-                for (int t = 0; t < row.length; t++) {
-                    long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval
-                            / Math.max(1, UpgradeSpeeds.energyInterval(t));
-                    row[t] = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, cap));
-                }
+            int sideInterval = UpgradeSpeeds.energyInterval(best);
+            for (int t = 0; t < row.length; t++) {
+                long cap = (long) UpgradeSpeeds.energyFe(t) * sideInterval / Math.max(1, UpgradeSpeeds.energyInterval(t));
+                row[t] = (int) Math.max(1L, Math.min(Integer.MAX_VALUE, cap));
             }
         }
-        int best = extractor.bestRouteTier;
-        System.arraycopy(ROUTE_CAPS[best >= 0 && best < ROUTE_CAPS.length ? best : 0], 0, extractor.tierCap, 0,
-                extractor.tierCap.length);
+        extractor.tierCap = row;
     }
 
     /**

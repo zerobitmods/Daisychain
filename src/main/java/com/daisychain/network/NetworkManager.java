@@ -1743,6 +1743,7 @@ public final class NetworkManager {
     public static void clearAll() {
         MANAGERS.clear();
         PENDING_CHUNK_EVENTS.clear();
+        EnergyTransfer.forgetRouteCaps();
         resetTicketCounters();
         PENDING_WATCH_EVENTS.clear();
     }
