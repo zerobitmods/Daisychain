@@ -102,13 +102,14 @@ public final class PipeColourScreen extends Screen {
 
     @Override
     protected void init() {
-        left = (width - W) / 2;
+        // Narrower than the screen (320 is the least Minecraft goes to): the 3D view on the left is cut, never the controls.
+        left = width < W ? width - W : (width - W) / 2;
         top = (height - H) / 2;
         int[] tabX = {8, 50, 92};
         int[] tabW = {40, 40, 58};
         for (int i = 0; i < 3; i++) {
             int index = i;
-            addRenderableWidget(DaisyKey.text(left + tabX[i], top + 22, tabW[i], 14,
+            addRenderableWidget(DaisyKey.text(textLeft() + tabX[i], top + 22, tabW[i], 14,
                     () -> Component.translatable("screen.daisychain.colours.tab." + TAB_KEYS[index]), () -> slot == index,
                     DaisyGui.ON, DaisyGui.ON_INK, () -> select(index)));
         }
@@ -126,6 +127,11 @@ public final class PipeColourScreen extends Screen {
                 () -> Component.translatable("gui.done"), () -> false, DaisyGui.ON, DaisyGui.ON_INK, this::save));
         syncBoxes();
         loadWheel();
+    }
+
+    /** Where the tabs and texts start: the panel's left edge, or the window's when the panel is cut there. */
+    private int textLeft() {
+        return Math.max(left, 0);
     }
 
     private EditBox hexBox(int y, boolean isLine) {
@@ -206,13 +212,19 @@ public final class PipeColourScreen extends Screen {
     }
 
     private void save() {
+        boolean changed = false;
         for (int i = 0; i < 3; i++) {
             if (body[i] != DaisychainClientConfig.pipeColour(i, false)) {
                 DaisychainClientConfig.setPipeColour(i, false, body[i]);
+                changed = true;
             }
             if (line[i] != DaisychainClientConfig.pipeColour(i, true)) {
                 DaisychainClientConfig.setPipeColour(i, true, line[i]);
+                changed = true;
             }
+        }
+        if (changed) {
+            DaisychainClientConfig.savePipeColours();
         }
         if (PipeTints.refresh() && minecraft != null && minecraft.levelRenderer != null) {
             minecraft.levelRenderer.allChanged(); // the world's pipes in the new colours
@@ -242,10 +254,10 @@ public final class PipeColourScreen extends Screen {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
         DaisyGui.panel(graphics, left, top, W, H);
-        DaisyGui.text(graphics, font, DaisyGui.styled(title), left + 8, top + 8, DaisyGui.TEXT);
+        DaisyGui.text(graphics, font, DaisyGui.styled(title), textLeft() + 8, top + 8, DaisyGui.TEXT);
         // Step 208c: next to the title; the 3D view's hint line takes its old place under the view.
         DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.only_you")),
-                left + 8 + font.width(title) + 8, top + 8, DaisyGui.DIM);
+                textLeft() + 8 + font.width(title) + 8, top + 8, DaisyGui.DIM);
         DaisyGui.round(graphics, left + VIEW_X, top + VIEW_Y, left + VIEW_X + VIEW_SIZE, top + VIEW_Y + VIEW_SIZE,
                 DaisyGui.SLOT_EDGE, 1);
         graphics.fill(left + VIEW_X + 1, top + VIEW_Y + 1, left + VIEW_X + VIEW_SIZE - 1, top + VIEW_Y + VIEW_SIZE - 1,
@@ -256,12 +268,12 @@ public final class PipeColourScreen extends Screen {
         field(graphics, lineHex);
         if (DaisychainClientConfig.showHints()) {
             DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.drag")),
-                    left + 8, top + H - 28, DaisyGui.FAINT);
+                    textLeft() + 8, top + H - 28, DaisyGui.FAINT);
         }
         wheel(graphics);
         if (capped) {
             DaisyGui.text(graphics, font, DaisyGui.styled(Component.translatable("screen.daisychain.colours.capped")),
-                    left + 8, top + H - 16, DaisyGui.WARN_TEXT);
+                    textLeft() + 8, top + H - 16, DaisyGui.WARN_TEXT);
         }
     }
 

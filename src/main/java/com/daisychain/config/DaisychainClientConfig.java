@@ -102,14 +102,20 @@ public final class DaisychainClientConfig {
         return parseColour((line ? PIPE_LINE : PIPE_BODY)[kind].get());
     }
 
-    /** Saves a pipe colour (-1 = default). Client only. */
+    /** Sets a pipe colour (-1 = default) without writing the file: {@link #savePipeColours} does. Client only. */
     public static void setPipeColour(int kind, boolean line, int rgb) {
         if (!SPEC.isLoaded() || kind < 0 || kind >= COLOUR_KINDS.length) {
             return;
         }
         ModConfigSpec.ConfigValue<String> value = (line ? PIPE_LINE : PIPE_BODY)[kind];
         value.set(rgb < 0 ? "" : String.format("#%06x", rgb & 0xFFFFFF));
-        value.save();
+    }
+
+    /** Writes the file once for all colours set. NeoForge also reports a config change per save, which reloads all chunks. */
+    public static void savePipeColours() {
+        if (SPEC.isLoaded()) {
+            SPEC.save();
+        }
     }
 
     /** True if hints should show. Safe to call before the config has loaded (then: show them). */
