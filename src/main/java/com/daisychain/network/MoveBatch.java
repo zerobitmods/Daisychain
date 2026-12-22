@@ -500,7 +500,6 @@ final class MoveBatch {
                 // the first move was still in progress, or the batch can't be trusted: rolled back
                 if (!wasInRoot) {
                     undoneWhole = true;
-                    TransactionLeaks.countUndoneBatch();
                 }
                 try {
                     leak |= TransactionLeaks.closeQuietly(t);
@@ -517,7 +516,6 @@ final class MoveBatch {
                     if (e instanceof IllegalStateException && TransactionLeaks.closeLeaks(0)) { // t is still open
                         leak = true;
                         undoneWhole = true;
-                        TransactionLeaks.countUndoneBatch();
                         try {
                             TransactionLeaks.closeQuietly(t);
                         } catch (RuntimeException e2) {

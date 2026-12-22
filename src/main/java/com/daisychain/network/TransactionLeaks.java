@@ -16,18 +16,12 @@ public final class TransactionLeaks {
 
     /** Step P57: transactions found open before a move and closed (MoveBatch.openRoot), for the tests. */
     private static int beforeMove;
-    /** Step P57: batches rolled back whole for a leak after moves were kept, for the tests. */
-    private static int undoneBatches;
 
     private TransactionLeaks() {
     }
 
     public static int closedBeforeMove() {
         return beforeMove;
-    }
-
-    public static int undoneBatches() {
-        return undoneBatches;
     }
 
     /** Step P58: destination leaks caught in a move nested in a batch, for the tests. */
@@ -43,10 +37,6 @@ public final class TransactionLeaks {
 
     static void countBeforeMove() {
         beforeMove++;
-    }
-
-    static void countUndoneBatch() {
-        undoneBatches++;
     }
 
     /** Step P61, for the tests: shared group roots opened, committed and rolled back since the server started. */

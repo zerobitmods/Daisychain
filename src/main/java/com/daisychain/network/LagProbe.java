@@ -134,14 +134,6 @@ public final class LagProbe {
         }
     }
 
-    /** Called when the measurement is dropped without a report (the dimension's pipes were cleared). */
-    void release() {
-        for (int i = 0; i < sampled.size(); i++) {
-            sampled.get(i).lag = null;
-        }
-        sampled.clear();
-    }
-
     // ---------------------------------------------------------------- report (runs once, at the end)
 
     /** One busy pull side, for sorting. */

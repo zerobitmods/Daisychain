@@ -88,13 +88,6 @@ public final class TrustCache {
         container = null;
     }
 
-    /** Forgets everything (the cached capability went away). */
-    public void clear() {
-        handler = null;
-        container = null;
-        trusted = false;
-    }
-
     private static boolean plainType(BlockEntity be, ResourceHandler<ItemResource> handler) {
         Class<?> type = be.getClass();
         // Exact classes only: a subclass (another mod's chest) may change how slots behave.
