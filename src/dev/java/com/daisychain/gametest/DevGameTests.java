@@ -48,6 +48,7 @@ public final class DevGameTests {
             ChunkTicketTests.class,
             ClaimEditTests.class,
             CopierClaimTests.class,
+            CopierEditTests.class,
             CouncilLeftoverTests.class,
             DaisychainGameTests.class,
             EnergySeatTests.class,

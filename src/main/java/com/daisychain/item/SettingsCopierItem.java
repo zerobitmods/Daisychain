@@ -335,6 +335,7 @@ public final class SettingsCopierItem extends Item {
         if (before == null) {
             before = data.copySide(side, insert, level.registryAccess()); // no data yet: the defaults
         }
+        CompoundTag parked = parkedSettings(data, side, insert, copied.settings(), level);
         data.pasteSide(side, insert, copied.settings(), level.registryAccess());
         boolean energyPipe = level.getBlockState(pos).getBlock() instanceof EnergyPipeBlock;
         missing[0] = insert || energyPipe ? null : pasteUpgrade(data, side, copied.upgradeLevel(), player);
@@ -342,7 +343,19 @@ public final class SettingsCopierItem extends Item {
         // Pasting all-default insert settings leaves nothing the block entity must keep: let the pipe drop it.
         BasePipeBlock.dropDataIfUnused(level, pos);
         return before.equals(after) ? null
-                : new CopierSessions.SideChange(pos.immutable(), side, insert, before, beforeUpgrade, after);
+                : new CopierSessions.SideChange(pos.immutable(), side, insert, before, beforeUpgrade, after, parked);
+    }
+
+    /**
+     * What pasting these settings would replace besides the side's own: a side keeps the settings of its other direction
+     * for when it is switched back, and a copy with channels brings its own for both. Null if nothing else is replaced
+     * (a side that already has channels is copied with both directions).
+     */
+    @Nullable
+    private static CompoundTag parkedSettings(PipeDataBlockEntity data, Direction side, boolean insert,
+                                              CompoundTag pasted, ServerLevel level) {
+        return pasted.contains("Channels") && data.channels(side) == null
+                ? data.copySide(side, !insert, level.registryAccess()) : null;
     }
 
     /**
@@ -401,6 +414,9 @@ public final class SettingsCopierItem extends Item {
                 continue;
             }
             data.pasteSide(change.side(), change.insert(), change.before(), level.registryAccess());
+            if (change.parked() != null) {
+                data.pasteSide(change.side(), !change.insert(), change.parked(), level.registryAccess());
+            }
             if (!change.insert()) {
                 Item missing = restoreUpgrade(data, change.side(), change.beforeUpgrade(), player);
                 if (missing != null) {
@@ -416,7 +432,7 @@ public final class SettingsCopierItem extends Item {
             restoredPipes.add(pos.asLong());
             restoredSides.add(change.side());
             undone.changes.add(0, new CopierSessions.SideChange(change.pos(), change.side(), change.insert(), left,
-                    change.beforeUpgrade(), change.after())); // keep the paste's own order for redo
+                    change.beforeUpgrade(), change.after(), change.parked())); // keep the paste's own order for redo
         }
         if (!undone.changes.isEmpty()) {
             session.pushRedo(undone);
@@ -488,6 +504,7 @@ public final class SettingsCopierItem extends Item {
                 skipped++;
                 continue;
             }
+            CompoundTag parked = parkedSettings(data, change.side(), change.insert(), change.after(), level);
             data.pasteSide(change.side(), change.insert(), change.after(), level.registryAccess());
             if (!change.insert()) {
                 Item missing = restoreUpgrade(data, change.side(), change.after().getByteOr("Upgrade", (byte) 0), player);
@@ -500,7 +517,7 @@ public final class SettingsCopierItem extends Item {
             CompoundTag left = data.copySide(change.side(), change.insert(), level.registryAccess());
             BasePipeBlock.dropDataIfUnused(level, pos);
             redone.changes.add(new CopierSessions.SideChange(change.pos(), change.side(), change.insert(),
-                    change.before(), change.beforeUpgrade(), left));
+                    change.before(), change.beforeUpgrade(), left, parked));
             pipes.add(pos.asLong());
             sides.add(change.side());
         }
