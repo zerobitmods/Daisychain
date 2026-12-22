@@ -88,10 +88,6 @@ public final class PipeDataBlockEntity extends BlockEntity {
     public static final int MIN_PRIORITY = -999;
     public static final int MAX_PRIORITY = 999;
 
-    /** Item pipe limits; fluid and energy pipes allow more (PipeKind.maxBatch / maxStock, in mB or FE). */
-    public static final int MAX_BATCH = 1_000_000;
-    public static final int MAX_STOCK = 100_000;
-
     /**
      * Per-resource arrays hold one value per side per resource: index = resource * 6 + side (step 31). Step 170: four
      * resources (24 values); saves with three (18 values) load as they are, the chemical values reading as 0.
@@ -374,16 +370,9 @@ public final class PipeDataBlockEntity extends BlockEntity {
      * Step 109: the energy storage this pipe shows on one side: only pull sides of energy and universal pipes have one
      * (it takes pushed energy and passes it straight on; see EnergyInput). Null on every other side, where
      * ModCapabilities shows NoEnergy instead (step 141).
-     */
-    @Nullable
-    public EnergyInput energyInput(@Nullable Direction side) {
-        return energyInput(getBlockState(), side);
-    }
-
-    /**
-     * Step 141 (review): the same for the given block state. The capability provider passes the level's current one:
-     * while a side changes, capabilities are invalidated (BasePipeBlock.onPlace) before this block entity is given the
-     * new state, and whoever asks again at once must get the new answer.
+     * Step 141 (review): asks with the level's current block state: while a side changes, capabilities are invalidated
+     * (BasePipeBlock.onPlace) before this block entity is given the new state, and whoever asks again at once must get
+     * the new answer.
      */
     @Nullable
     public EnergyInput energyInput(BlockState state, @Nullable Direction side) {

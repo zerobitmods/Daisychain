@@ -158,21 +158,19 @@ public final class CopierSessions {
         }
 
         /**
-         * Adds a changed side to the open batch, or starts a new one. Returns true if that started a new batch (the
-         * caller then shows the Undo button). Keeps at most {@link #HISTORY} batches and about maxSides remembered sides
-         * in total (oldest batches go first; the newest is always kept), so memory stays bounded.
+         * Adds a changed side to the open batch, or starts a new one. Keeps at most {@link #HISTORY} batches and about
+         * maxSides remembered sides in total (oldest batches go first; the newest is always kept), so memory stays
+         * bounded.
          */
-        public boolean record(SideChange change, ResourceKey<Level> dimension, String pipe, int maxSides) {
-            boolean fresh = open == null || open.dimension != dimension || !open.pipe.equals(pipe)
-                    || open.changes.size() >= maxSides;
-            if (fresh) {
+        public void record(SideChange change, ResourceKey<Level> dimension, String pipe, int maxSides) {
+            if (open == null || open.dimension != dimension || !open.pipe.equals(pipe)
+                    || open.changes.size() >= maxSides) {
                 open = new Batch(nextBatchId++, dimension, pipe);
                 history.addFirst(open);
             }
             open.add(change);
             redo.clear(); // a new paste: what was undone before can't be redone any more
             trim(maxSides);
-            return fresh;
         }
 
         /** Puts a redone batch back in the undo history as the newest paste. */
