@@ -434,10 +434,6 @@ public final class PipeNetwork {
          */
         int slotHint() { return caps.itemSlotHint; }
         void rememberSlot(int slot) { caps.itemSlotHint = slot; }
-        /** Step 184: game time until which chemical transfers skip this destination (its handler threw). */
-        long chemicalFailedUntil;
-        /** Step 185: the same for items, fluids and energy (HandlerFailures): the handler getters answer null till then. */
-        long failedUntil;
         /**
          * Step 139: for destinations of a double chest or smaller, what the item transfer numbered slotMemoryId
          * (Extractor.itemTransferId) learned about their slots: slotTookMask = slots that took items in that transfer
@@ -657,6 +653,52 @@ public final class PipeNetwork {
             return filter == null || !filter.isActive() || filter.testFluid(stack, denies(PipeKind.FLUIDS));
         }
 
+        /**
+         * Items, fluids and energy skip this destination until a game time, because its handler threw (HandlerFailures).
+         * Kept in the shared TargetCaps, so a network rebuild doesn't forget it and every channel of the face knows.
+         */
+        void hold(ServerLevel level, long until) {
+            caps.failedUntil = until;
+            caps.failedTarget = blockIdentity(level, targetPos);
+        }
+
+        /** The same for chemicals (ChemicalTransfer). */
+        void holdChemicals(ServerLevel level, long until) {
+            caps.chemicalFailedUntil = until;
+            caps.failedTarget = blockIdentity(level, targetPos);
+        }
+
+        /** Whether items, fluids and energy skip this destination now: the handler getters answer null meanwhile. */
+        boolean held(ServerLevel level) {
+            return held(level, caps.failedUntil);
+        }
+
+        boolean chemicalsHeld(ServerLevel level) {
+            return held(level, caps.chemicalFailedUntil);
+        }
+
+        /** One block lookup, only while held: a player who swaps the block for a working one shouldn't have to wait. */
+        private boolean held(ServerLevel level, long until) {
+            TargetCaps c = caps;
+            long now = level.getGameTime();
+            if (until <= now) {
+                if (c.failedTarget != null && c.failedUntil <= now && c.chemicalFailedUntil <= now) {
+                    c.failedTarget = null; // over: don't keep the old block entity
+                }
+                return false;
+            }
+            if (!targetLoaded(level)) {
+                return true; // nothing to look at (and never load a chunk for it)
+            }
+            if (blockIdentity(level, targetPos) != c.failedTarget) {
+                c.failedUntil = 0;
+                c.chemicalFailedUntil = 0;
+                c.failedTarget = null;
+                return false;
+            }
+            return true;
+        }
+
         /** The face of the target block that touches the pipe. */
         public Direction targetSide() {
             return side.getOpposite();
@@ -665,7 +707,7 @@ public final class PipeNetwork {
         /** The target's item handler, cached. Null if it has none or its chunk isn't loaded. */
         @Nullable
         public IItemHandler itemHandler(ServerLevel level) {
-            if (!targetLoaded(level) || failedUntil > level.getGameTime()) {
+            if (!targetLoaded(level) || held(level)) {
                 return null;
             }
             TargetCaps c = caps;
@@ -683,7 +725,7 @@ public final class PipeNetwork {
         /** The target's energy storage (energy pipes), cached. Null if it has none or its chunk isn't loaded. */
         @Nullable
         public IEnergyStorage energyHandler(ServerLevel level) {
-            if (!targetLoaded(level) || failedUntil > level.getGameTime()) {
+            if (!targetLoaded(level) || held(level)) {
                 return null;
             }
             TargetCaps c = caps;
@@ -718,7 +760,7 @@ public final class PipeNetwork {
         /** The target's fluid handler (fluid pipes), cached. Null if it has none or its chunk isn't loaded. */
         @Nullable
         public IFluidHandler fluidHandler(ServerLevel level) {
-            if (!targetLoaded(level) || failedUntil > level.getGameTime()) {
+            if (!targetLoaded(level) || held(level)) {
                 return null;
             }
             TargetCaps c = caps;
@@ -733,6 +775,15 @@ public final class PipeNetwork {
                 return null;
             }
         }
+    }
+
+    /**
+     * What tells one block from the one that replaces it: its block entity (a new object when the block is replaced, or
+     * its chunk reloads), or its block if it has none. Only for a loaded position; not per tick.
+     */
+    static Object blockIdentity(ServerLevel level, BlockPos pos) {
+        net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
+        return be != null ? be : level.getBlockState(pos).getBlock();
     }
 
     /**
@@ -753,6 +804,12 @@ public final class PipeNetwork {
         /** Step 172: chemical handler cache (opaque, from compat.Chemicals.newCache). */
         @Nullable
         Object chemical;
+        /** Game time until which this face of the block is skipped because its handler threw (Endpoint.hold). */
+        long failedUntil;
+        long chemicalFailedUntil;
+        /** The block entity (or block) that threw: another one there ends the wait. */
+        @Nullable
+        Object failedTarget;
         /** Valid networks with an endpoint using these. */
         int users;
         /** Game time when users last dropped to 0. */
