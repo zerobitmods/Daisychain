@@ -612,7 +612,8 @@ public final class ChannelTests {
             pipe.configureChannel(EAST,2,true,true,false);
             pipe.configureChannel(EAST,0,true,false,false);
         }
-        h.runAfterDelay(checkActivity ? 15 : 60, () -> {
+        // The second fill comes 10 to 19 ticks after the first (a woken side gets its place in the interval once).
+        h.runAfterDelay(checkActivity ? 25 : 60, () -> {
             FluidTestHandlers.remove(h.absolutePos(p.west()));
             FluidTestHandlers.remove(h.absolutePos(p.east()));
             if (checkActivity) {
