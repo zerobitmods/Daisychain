@@ -685,7 +685,7 @@ final class ItemTransfer {
             if (notTaken == null) {
                 // Step F109: the destination threw (or answered nothing): give the items back, leave it alone a while.
                 extractor.calls++;
-                if (destination.failedUntil <= level.getGameTime()) {
+                if (!destination.held(level)) {
                     HandlerFailures.destination(level, destination, "items",
                             new NullPointerException("insertItem gave null"));
                 }

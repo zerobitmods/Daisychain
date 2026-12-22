@@ -21,7 +21,7 @@ final class HandlerFailures {
 
     /** A destination's handler threw: skip it for QUARANTINE_TICKS (its handler lookups answer null meanwhile). */
     static void destination(ServerLevel level, PipeNetwork.Endpoint destination, String resource, RuntimeException e) {
-        destination.failedUntil = level.getGameTime() + QUARANTINE_TICKS;
+        destination.hold(level, level.getGameTime() + QUARANTINE_TICKS);
         warn("moving " + resource + " into the block at " + destination.targetPos().toShortString(), e);
     }
 

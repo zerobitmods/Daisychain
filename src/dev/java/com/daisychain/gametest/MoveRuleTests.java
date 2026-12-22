@@ -490,6 +490,85 @@ public final class MoveRuleTests {
         });
     }
 
+    // ---------------------------------------------------------------- a block that threw is left alone
+
+    /** Takes everything when asked, and throws on every real insert. */
+    private static final class ThrowsOnInsert extends ItemStackHandler {
+        int thrown;
+
+        @Override
+        public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+            if (simulate) {
+                return ItemStack.EMPTY;
+            }
+            thrown++;
+            throw new IllegalStateException("test destination: throws on a real insert");
+        }
+    }
+
+    /** A throwing block nearest to the pull side, a barrel behind it, and enough cobblestone to keep going. */
+    private static ThrowsOnInsert nextToAThrowingBlock(GameTestHelper helper) {
+        ThrowsOnInsert bad = new ThrowsOnInsert();
+        table(helper, NEAR, bad);
+        Container source = barrel(helper, SOURCE);
+        for (int i = 0; i < source.getContainerSize(); i++) {
+            source.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+        }
+        barrel(helper, FAR);
+        sendTo(pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 1), Distribution.NEAREST);
+        return bad;
+    }
+
+    /** Its 10 seconds don't start over because the network was rebuilt (a pipe placed or broken, a chunk loaded). */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void rebuildKeepsAThrowingBlockLeftAlone(GameTestHelper helper) {
+        ThrowsOnInsert bad = nextToAThrowingBlock(helper);
+        BlockPos extra = new BlockPos(3, 1, 1);
+        helper.runAfterDelay(30, () -> {
+            helper.assertTrue(bad.thrown == 1, "Setup: it threw " + bad.thrown + " times before the rebuild");
+            helper.setBlock(extra, ModBlocks.ITEM_PIPE.get().defaultBlockState());
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(extra));
+            BasePipeBlock.refreshArms(helper.getLevel(), helper.absolutePos(new BlockPos(3, 1, 2)));
+        });
+        helper.runAfterDelay(80, () -> {
+            SwitchableInventory.set(helper.absolutePos(NEAR), false);
+            helper.assertTrue(bad.thrown == 1, "Asked again after the rebuild: it threw " + bad.thrown + " times");
+            helper.assertTrue(cobble(helper, FAR) > 0, "The far barrel got nothing");
+            helper.succeed();
+        });
+    }
+
+    /** Four channels sending into one throwing block ask it once together, not once each. */
+    @GameTest(template = EMPTY, timeoutTicks = 120)
+    public static void channelsShareAThrowingBlocksPause(GameTestHelper helper) {
+        ThrowsOnInsert bad = nextToAThrowingBlock(helper);
+        for (int i = 1; i < 4; i++) {
+            settings(helper, FIRST).configureChannel(WEST, i, false, true, false);
+            settings(helper, new BlockPos(3, 1, 2)).configureChannel(Direction.SOUTH, i, true, true, false);
+            settings(helper, new BlockPos(4, 1, 2)).configureChannel(Direction.EAST, i, true, true, false);
+        }
+        helper.runAfterDelay(100, () -> {
+            SwitchableInventory.set(helper.absolutePos(NEAR), false);
+            helper.assertTrue(bad.thrown == 1, "The throwing block was asked " + bad.thrown + " times in 100 ticks");
+            helper.succeed();
+        });
+    }
+
+    /** Swapped for a working block, it is used at once: the pause belongs to the block that threw, not to its place. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void replacedThrowingBlockIsUsedAtOnce(GameTestHelper helper) {
+        ThrowsOnInsert bad = nextToAThrowingBlock(helper);
+        helper.runAfterDelay(20, () -> {
+            helper.assertTrue(bad.thrown == 1, "Setup: it threw " + bad.thrown + " times");
+            SwitchableInventory.set(helper.absolutePos(NEAR), false);
+            barrel(helper, NEAR);
+        });
+        helper.runAfterDelay(60, () -> {
+            helper.assertTrue(cobble(helper, NEAR) > 0, "The new barrel got nothing 40 ticks after it was placed");
+            helper.succeed();
+        });
+    }
+
     // ---------------------------------------------------------------- a source whose lookup throws
 
     /**

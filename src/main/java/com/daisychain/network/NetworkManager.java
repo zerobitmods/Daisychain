@@ -141,7 +141,9 @@ public final class NetworkManager {
     private void sweepTargetCaps(long now) {
         for (int i = releasedCaps.size() - 1; i >= 0; i--) {
             PipeNetwork.TargetCaps caps = releasedCaps.get(i);
-            boolean keepListed = caps.users == 0 && now - caps.releasedAt < CAPS_KEEP_TICKS;
+            // One that is being left alone because it threw is kept too, so a later rebuild still knows.
+            boolean keepListed = caps.users == 0 && (now - caps.releasedAt < CAPS_KEEP_TICKS || caps.failedUntil > now
+                    || caps.chemicalFailedUntil > now);
             if (keepListed) {
                 continue;
             }

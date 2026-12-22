@@ -310,7 +310,7 @@ final class ChemicalTransfer {
         for (int i = 0; i < ordered.size() && remaining > 0 && extractor.calls < maxCalls; i++) {
             PipeNetwork.Endpoint destination = ordered.get(i);
             if ((!allowSelfFeed && destination.targetPos().equals(sourcePos))
-                    || !destination.acceptsChemical(ops, chemical) || destination.chemicalFailedUntil > now) {
+                    || !destination.acceptsChemical(ops, chemical) || destination.chemicalsHeld(level)) {
                 continue;
             }
             H target = (H) destination.chemicalHandler(level, type);
@@ -322,7 +322,7 @@ final class ChemicalTransfer {
             try {
                 room = roomFor(extractor, ops, destination, target, chemical, fill, maxCounted);
             } catch (RuntimeException e) {
-                quarantine(destination, now, e);
+                quarantine(level, destination, e);
                 continue;
             }
             if (room != NO_LIMIT) {
@@ -333,7 +333,7 @@ final class ChemicalTransfer {
             }
             long result = tryMove(level, extractor, type, ops, source, ops.withAmount(offer, want), target, ordered);
             if (result == TARGET_FAILED) {
-                quarantine(destination, now, lastFailure);
+                quarantine(level, destination, lastFailure);
                 continue;
             }
             if (result < 0) {
@@ -375,7 +375,7 @@ final class ChemicalTransfer {
                 for (int i = groupStart; i < groupEnd; i++) {
                     PipeNetwork.Endpoint destination = destinations.get(i);
                     if ((allowSelfFeed || !destination.targetPos().equals(sourcePos))
-                            && destination.acceptsChemical(ops, chemical) && destination.chemicalFailedUntil <= now) {
+                            && destination.acceptsChemical(ops, chemical) && !destination.chemicalsHeld(level)) {
                         if (++eligible > remaining) {
                             break; // only the remainder matters once each share is below one
                         }
@@ -397,7 +397,7 @@ final class ChemicalTransfer {
                     int index = groupStart + (position - groupStart + k) % size;
                     PipeNetwork.Endpoint destination = destinations.get(index);
                     if ((!allowSelfFeed && destination.targetPos().equals(sourcePos))
-                            || !destination.acceptsChemical(ops, chemical) || destination.chemicalFailedUntil > now) {
+                            || !destination.acceptsChemical(ops, chemical) || destination.chemicalsHeld(level)) {
                         continue;
                     }
                     long share = base + (extra > 0 ? 1 : 0);
@@ -409,7 +409,7 @@ final class ChemicalTransfer {
                     try {
                         room = roomFor(extractor, ops, destination, target, chemical, fill, maxCounted);
                     } catch (RuntimeException e) {
-                        quarantine(destination, now, e);
+                        quarantine(level, destination, e);
                         continue;
                     }
                     if (room != NO_LIMIT) {
@@ -421,7 +421,7 @@ final class ChemicalTransfer {
                     long result = tryMove(level, extractor, type, ops, source, ops.withAmount(offer, share), target,
                             destinations);
                     if (result == TARGET_FAILED) {
-                        quarantine(destination, now, lastFailure);
+                        quarantine(level, destination, lastFailure);
                         continue;
                     }
                     if (result < 0) {
@@ -504,8 +504,9 @@ final class ChemicalTransfer {
     }
 
     /** Step F108: a destination's handler threw: skip it for QUARANTINE_TICKS and log it (the first few times). */
-    private static void quarantine(PipeNetwork.Endpoint destination, long now, @Nullable RuntimeException cause) {
-        destination.chemicalFailedUntil = now + QUARANTINE_TICKS;
+    private static void quarantine(ServerLevel level, PipeNetwork.Endpoint destination,
+                                   @Nullable RuntimeException cause) {
+        destination.holdChemicals(level, level.getGameTime() + QUARANTINE_TICKS);
         Chemicals.handlerFailed("moving chemicals into " + destination.targetPos().toShortString(),
                 cause != null ? cause : new IllegalStateException("unknown"));
         lastFailure = null;
