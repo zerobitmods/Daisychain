@@ -77,6 +77,12 @@ public final class PipeModels {
         }
     }
 
+    /** Models and textures were loaded again (a resource pack): the wrench view still holds places in the old texture map. */
+    @SubscribeEvent
+    public static void onModelsLoaded(ModelEvent.BakingCompleted event) {
+        WrenchCoverOverlay.start();
+    }
+
     /** Step 90: the energy glow setting as last drawn, so a change redraws the world's pipes once. */
     private static Boolean drawnGlow;
 
