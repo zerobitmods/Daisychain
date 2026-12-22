@@ -622,6 +622,59 @@ public final class MoveRuleTests {
         });
     }
 
+    // ---------------------------------------------------------------- counting for Keep
+
+    /** One stack each of this many different items. */
+    private static java.util.List<ItemStack> kinds(int count) {
+        return net.minecraft.core.registries.BuiltInRegistries.ITEM.stream().map(ItemStack::new)
+                .filter(stack -> !stack.isEmpty() && stack.getMaxStackSize() == 64).limit(count)
+                .map(stack -> stack.copyWithCount(64)).toList();
+    }
+
+    /** Keep in source with 54 kinds of items at their Keep amount: the source is counted once per transfer, not per kind. */
+    @GameTest(template = EMPTY, timeoutTicks = 60)
+    public static void keepCountsTheSourceOnce(GameTestHelper helper) {
+        TestInventories.Counting source = new TestInventories.Counting(54);
+        java.util.List<ItemStack> kinds = kinds(54);
+        for (int i = 0; i < 54; i++) {
+            source.setStackInSlot(i, kinds.get(i));
+        }
+        table(helper, SOURCE, source);
+        barrel(helper, FAR);
+        pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5)
+                .applySetting(WEST, PipeDataBlockEntity.SETTING_KEEP, 64, PipeKind.ITEMS);
+        int[] most = mostCallsInATick(helper, source);
+        helper.runAfterDelay(40, () -> {
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            helper.assertTrue(source.total() == 54 * 64, "Items left although all are at Keep");
+            // One look per slot to count it, one per slot to see what it offers.
+            helper.assertTrue(most[0] > 0 && most[0] <= 2 * 54 + 4, "One transfer asked the 54 slots " + most[0] + " times");
+            helper.succeed();
+        });
+    }
+
+    /** 512 slots with 300 kinds of items: the one kind above Keep, in the last slot, leaves within a few tries. */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void keepReachesTheLastSlotOfABigStorage(GameTestHelper helper) {
+        ItemStackHandler source = new ItemStackHandler(512);
+        java.util.List<ItemStack> kinds = kinds(300);
+        for (int i = 0; i < 300; i++) {
+            source.setStackInSlot(i, kinds.get(i));
+        }
+        source.setStackInSlot(511, kinds.get(299).copyWithCount(10));
+        table(helper, SOURCE, source);
+        Container far = barrel(helper, FAR);
+        pipes(helper, ModBlocks.ITEM_PIPE.get(), 4, 5)
+                .applySetting(WEST, PipeDataBlockEntity.SETTING_KEEP, 64, PipeKind.ITEMS);
+        helper.runAfterDelay(60, () -> {
+            SwitchableInventory.set(helper.absolutePos(SOURCE), false);
+            int arrived = far.countItem(kinds.get(299).getItem());
+            helper.assertTrue(arrived == 10 && total(source) == 300 * 64, arrived + " of the 10 items above Keep arrived, "
+                    + total(source) + " are left in the source");
+            helper.succeed();
+        });
+    }
+
     // ---------------------------------------------------------------- a source whose lookup throws
 
     /**

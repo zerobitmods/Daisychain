@@ -6,6 +6,7 @@ import com.daisychain.block.PipeDataBlockEntity;
 import com.daisychain.block.PipeKind;
 import com.daisychain.filter.ItemFilter;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -13,6 +14,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.capabilities.BlockCapabilityCache;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -113,8 +115,21 @@ final class Extractor {
      * didn't get a turn go first next tick, so one busy side can't starve the others.
      */
     int sideCursor;
+    /** Keep in source, items: how many of each item the source holds, counted in one go when first needed. */
+    @Nullable
+    private Reference2LongOpenHashMap<Item> itemTotals;
+    /** itemTotals is filled for the current transfer. */
+    boolean itemsCounted;
+
+    Reference2LongOpenHashMap<Item> itemTotals() {
+        if (itemTotals == null) {
+            itemTotals = new Reference2LongOpenHashMap<>();
+        }
+        return itemTotals;
+    }
+
     // Resource passes on a side run sequentially. Reuse the same bounded counting caches for
-    // items, fluids and chemicals. Plain transfers never need to allocate either one.
+    // fluids and chemicals, and for destinations. Plain transfers never need to allocate either one.
     private StockCounts sourceCounts;
     private StockCounts destinationCounts;
 
@@ -137,6 +152,10 @@ final class Extractor {
             refusedSize--;
             refusedTargets[refusedSize] = null;
             refusedItems[refusedSize] = null;
+        }
+        itemsCounted = false;
+        if (itemTotals != null) {
+            itemTotals.clear(); // also when the source threw halfway through the count
         }
         if (sourceCounts != null) {
             sourceCounts.clear();
