@@ -12,9 +12,9 @@ import com.daisychain.config.UpgradeSpeeds;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.bytes.ByteArrayList;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -2031,25 +2031,31 @@ public final class NetworkManager {
     private PipeNetwork build(BlockPos start, Block pipeBlock) {
         long startTime = System.nanoTime();
         PipeNetwork network = new PipeNetwork(pipeBlock);
-        LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
-        LongOpenHashSet visited = new LongOpenHashSet();
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 
-        // Directions (bitmask) in which each pipe connects to another pipe of this network, by pipe index.
-        ByteArrayList pipeLinks = new ByteArrayList();
+        // The connected pipe's index for each pipe and direction (PipeNetwork.neighbors), filled along the way so path
+        // distances never need to read the world again.
+        IntArrayList graph = new IntArrayList();
         // Step 84: energy pipe tiers by pipe index, for route speeds (other pipe types have no tiers).
         boolean energy = pipeBlock instanceof EnergyPipeBlock;
         ByteArrayList pipeTiers = new ByteArrayList();
         Long2IntOpenHashMap indexByPipe = network.indexByPipe; // kept in the network (step 39)
 
         long startPacked = start.asLong();
-        visited.add(startPacked);
-        queue.enqueue(startPacked);
+        indexByPipe.put(startPacked, 0);
+        network.pipes.add(startPacked);
 
         boolean unknownSignal = false;
         buildChunk = null;
-        while (!queue.isEmpty()) {
-            long pipe = queue.dequeueLong();
+        // The pipe list is the queue too: a pipe joins it, and gets its index, when a neighbor first links to it.
+        for (int pipeIndex = 0; pipeIndex < network.pipes.size(); pipeIndex++) {
+            long pipe = network.pipes.getLong(pipeIndex);
+            for (int d = 0; d < 6; d++) {
+                graph.add(-1);
+            }
+            if (energy) {
+                pipeTiers.add((byte) 0); // set below; one per pipe, whatever happens
+            }
             // Review R4: block states are read straight from chunks that are really loaded, never through the level
             // (which waits for a chunk that is still loading, and can keep one loaded that is on its way out).
             int pipeChunkX = SectionPos.blockToSectionCoord(BlockPos.getX(pipe));
@@ -2064,13 +2070,9 @@ public final class NetworkManager {
             if (!BasePipeBlock.sameNetwork(pipeBlock, state.getBlock())) {
                 continue;
             }
-            int pipeIndex = network.pipes.size();
-            network.pipes.add(pipe);
             if (energy) {
-                pipeTiers.add((byte) EnergyPipeBlock.tierOf(state.getBlock()));
+                pipeTiers.set(pipeIndex, (byte) EnergyPipeBlock.tierOf(state.getBlock()));
             }
-            indexByPipe.put(pipe, pipeIndex);
-            int links = 0;
             network.chunks.add(ChunkPos.asLong(
                     SectionPos.blockToSectionCoord(BlockPos.getX(pipe)),
                     SectionPos.blockToSectionCoord(BlockPos.getZ(pipe))));
@@ -2097,10 +2099,12 @@ public final class NetworkManager {
                 }
                 BlockState neighborState = neighborChunk.getBlockState(cursor.set(neighbor));
                 if (BasePipeBlock.sameNetwork(pipeBlock, neighborState.getBlock())) {
-                    links |= 1 << direction.get3DDataValue();
-                    if (visited.add(neighbor)) {
-                        queue.enqueue(neighbor);
+                    int added = network.pipes.size();
+                    int known = indexByPipe.putIfAbsent(neighbor, added);
+                    if (known < 0) {
+                        network.pipes.add(neighbor);
                     }
+                    graph.set(pipeIndex * 6 + direction.get3DDataValue(), known < 0 ? added : known);
                 } else {
                     PipeDataBlockEntity root = state.getValue(BasePipeBlock.HAS_DATA)
                             && level.getBlockEntity(cursor.set(pipe)) instanceof PipeDataBlockEntity be ? be : null;
@@ -2132,32 +2136,15 @@ public final class NetworkManager {
                             }
                         }
                         endpoint.index = network.endpoints.size();
-                        claimCaps(endpoint); // step 119: reuse the target's caches from before the rebuild
+                        if (number >= 0) {
+                            claimCaps(endpoint); // step 119: reuse the target's caches from before the rebuild
+                        }
                         network.endpoints.add(endpoint);
                     }
                 }
             }
-            pipeLinks.add((byte) links);
         }
-
-        // Turn the links into an index graph so path distances never need to read the world again.
-        int count = network.pipes.size();
-        int[] graph = new int[count * 6];
-        java.util.Arrays.fill(graph, -1);
-        for (int i = 0; i < count; i++) {
-            int links = pipeLinks.getByte(i);
-            if (links == 0) {
-                continue;
-            }
-            long pipe = network.pipes.getLong(i);
-            for (Direction direction : DIRECTIONS) {
-                int d = direction.get3DDataValue();
-                if ((links & (1 << d)) != 0) {
-                    graph[i * 6 + d] = indexByPipe.get(BlockPos.offset(pipe, direction));
-                }
-            }
-        }
-        network.neighbors = graph;
+        network.neighbors = graph.toIntArray();
         if (energy) {
             network.setPipeTiers(pipeTiers.toByteArray());
         }
