@@ -72,6 +72,7 @@ public final class DevGameTests {
             ReviewLeftoverTests.class,
             SaveUpgradeTests.class,
             ScreenTests.class,
+            SharedValuesTests.class,
             SlotMemoryTests.class,
             TrustTests.class,
             StuckTests.class,
