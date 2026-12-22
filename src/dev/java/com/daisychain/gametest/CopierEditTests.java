@@ -6,6 +6,7 @@ import com.daisychain.block.PipeKind;
 import com.daisychain.item.CopiedSettings;
 import com.daisychain.item.CopierSessions;
 import com.daisychain.item.SettingsCopierItem;
+import com.daisychain.net.UndoPastePayload;
 import com.daisychain.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -176,5 +177,32 @@ public final class CopierEditTests {
         h.assertTrue(player.wasTold("message.daisychain.copier.network_too_many"), "Told: " + player.told);
         h.assertTrue(SideTestKit.data(h, PIPE).distribution(Direction.NORTH).ordinal() == 0, "It was pasted anyway");
         h.succeed();
+    }
+
+    /** The undo key: one press counts per tick, so a modified client can't queue hundreds of big undos in one. */
+    @GameTest(template = EMPTY)
+    public static void undoKeyOncePerTick(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        var player = SideTestKit.clicker(h, true);
+        var session = CopierSessions.of(player.getUUID());
+        for (byte mode = 1; mode <= 2; mode++) {
+            CompoundTag settings = new CompoundTag();
+            settings.putByte("Distribution", mode);
+            ItemStack copier = SideTestKit.copier(new CopiedSettings(false, "daisychain:item_pipe", settings));
+            session.reset();
+            SideTestKit.useCopier(h, player, copier, PIPE, WEST);
+            SideTestKit.useCopier(h, player, copier, PIPE, WEST);
+        }
+        h.assertTrue(pipe.distribution(WEST).ordinal() == 2, "Setup: not pasted twice; told: " + player.told);
+        SideTestKit.send(player, UndoPastePayload.UNDO);
+        SideTestKit.send(player, UndoPastePayload.UNDO);
+        int sameTick = pipe.distribution(WEST).ordinal();
+        h.runAfterDelay(1, () -> {
+            SideTestKit.send(player, UndoPastePayload.UNDO);
+            CopierSessions.remove(player.getUUID());
+            h.assertTrue(sameTick == 1, "Two undos ran in one tick");
+            h.assertTrue(pipe.distribution(WEST).ordinal() == 0, "The next press did nothing");
+            h.succeed();
+        });
     }
 }

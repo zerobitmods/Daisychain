@@ -347,6 +347,16 @@ public final class ItemFilter {
         return slot < 0 || slot >= SIZE || entries[slot] == null || entries[slot].isEmpty();
     }
 
+    /** True if every slot is in use. */
+    public boolean isFull() {
+        for (int i = 0; i < SIZE; i++) {
+            if (isSlotEmpty(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** The display copy for a filter slot (empty if unused). Never hand this to a player as a real item. */
     public ItemStack display(int slot) {
         return slot >= 0 && slot < SIZE ? display[slot] : ItemStack.EMPTY;
