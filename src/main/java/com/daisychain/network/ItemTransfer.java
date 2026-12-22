@@ -11,10 +11,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.ItemHandlerHelper;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Moves items from one pulling side to the network's destinations.
@@ -355,7 +355,7 @@ final class ItemTransfer {
                     toSend = offer.copyWithCount(room);
                 }
             }
-            int result = tryMove(level, extractor, sideIndex, step, resume, source, slot, toSend, target, destination, extractor.pos, maxCalls);
+            int result = tryMove(level, extractor, sideIndex, step, resume, source, slot, toSend, target, destination, maxCalls);
             if (result == SOURCE_CHANGED) {
                 return moved > 0 ? moved : -1;
             }
@@ -499,7 +499,7 @@ final class ItemTransfer {
                     share = Math.min(share, room);
                 }
                 int result = tryMove(level, extractor, sideIndex, index, resume, source, slot, offer.copyWithCount(share), target,
-                        destination, extractor.pos, maxCalls);
+                        destination, maxCalls);
                 if (result == SOURCE_CHANGED) {
                     extractor.rememberTurn(RESOURCE, sideIndex, from, nextPosition);
                     int delivered = moved + movedThisPass;
@@ -578,8 +578,7 @@ final class ItemTransfer {
      */
     private static int tryMove(ServerLevel level, Extractor extractor, int sideIndex, int index, @Nullable Scan resume,
                                IItemHandler source, int slot, ItemStack offer,
-                               IItemHandler target, PipeNetwork.Endpoint destination, BlockPos pipePos,
-                               int maxCalls) {
+                               IItemHandler target, PipeNetwork.Endpoint destination, int maxCalls) {
         if (refusedBefore(extractor, target, offer)) {
             return 0; // review R6: it took none of this item a moment ago; don't walk all its slots again
         }
@@ -670,7 +669,7 @@ final class ItemTransfer {
             }
             if (!ItemStack.isSameItemSameTags(extracted, rest)) {
                 // Step F118 (195): the slot gave another item than it offered: it goes back (the filters never checked it).
-                returnToSource(level, source, slot, extracted, pipePos);
+                returnToSource(level, extractor, source, slot, extracted);
                 return moved > 0 ? moved : SOURCE_CHANGED;
             }
             int got = extracted.getCount();
@@ -688,7 +687,7 @@ final class ItemTransfer {
                     HandlerFailures.destination(level, destination, "items",
                             new NullPointerException("insertItem gave null"));
                 }
-                returnToSource(level, source, slot, extracted, pipePos);
+                returnToSource(level, extractor, source, slot, extracted);
                 return moved;
             }
             // Clamped, so a handler that answers nonsense can never make us count more than we extracted.
@@ -706,17 +705,12 @@ final class ItemTransfer {
             }
             if (in < got) {
                 // The slot took less than it said it would: try the whole target once, then give the rest back.
-                ItemStack leftover;
-                try {
-                    leftover = ItemHandlerHelper.insertItem(target, extracted.copyWithCount(got - in), false);
-                } catch (RuntimeException e) {
-                    HandlerFailures.destination(level, destination, "items", e); // step F109: give the rest back
-                    leftover = extracted.copyWithCount(got - in);
-                }
+                ItemStack leftover = insertAnywhere(target, -1, extracted.copyWithCount(got - in),
+                        e -> HandlerFailures.destination(level, destination, "items", e));
                 extractor.calls++;
                 if (!leftover.isEmpty()) {
                     int back = Math.min(got, leftover.getCount());
-                    returnToSource(level, source, slot, leftover, pipePos);
+                    returnToSource(level, extractor, source, slot, leftover);
                     return moved + (got - back);
                 }
             }
@@ -755,13 +749,36 @@ final class ItemTransfer {
         }
     }
 
-    /** Puts items back into the source. Only if that also fails are they dropped at the pipe, never deleted. */
-    private static void returnToSource(ServerLevel level, IItemHandler source, int slot, ItemStack stack, BlockPos pipePos) {
-        ItemStack rest = source.insertItem(slot, stack, false);
-        if (!rest.isEmpty()) {
-            rest = ItemHandlerHelper.insertItem(source, rest, false);
+    /**
+     * A real insert, firstSlot first (-1: none), then every slot in turn. Returns what is left. Never throws: if a slot
+     * does, failed is told, and what the slots before it took stays counted (giving that back too would double it).
+     */
+    private static ItemStack insertAnywhere(IItemHandler handler, int firstSlot, ItemStack stack,
+                                            Consumer<RuntimeException> failed) {
+        ItemStack rest = stack;
+        try {
+            int slots = handler.getSlots();
+            for (int i = firstSlot < 0 ? 0 : -1; i < slots && !rest.isEmpty(); i++) {
+                ItemStack left = handler.insertItem(i < 0 ? firstSlot : i, rest.copy(), false);
+                if (left == null) {
+                    break; // answers nothing: don't trust it with more
+                }
+                if (left.getCount() < rest.getCount()) {
+                    rest = rest.copyWithCount(left.getCount());
+                }
+            }
+        } catch (RuntimeException e) {
+            failed.accept(e);
         }
+        return rest;
+    }
+
+    /** Puts items back into the source. Only if that also fails are they dropped at the pipe, never deleted. */
+    private static void returnToSource(ServerLevel level, Extractor extractor, IItemHandler source, int slot,
+                                       ItemStack stack) {
+        ItemStack rest = insertAnywhere(source, slot, stack, e -> HandlerFailures.putBackSource(extractor, e));
         if (!rest.isEmpty()) {
+            BlockPos pipePos = extractor.pos;
             BasePipeBlock.dropAt(level, pipePos, rest); // review R2: not popResource (doTileDrops)
             if (!warnedAboutDrop) {
                 warnedAboutDrop = true;
