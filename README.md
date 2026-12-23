@@ -2,7 +2,7 @@
 
 Fast, lag-friendly pipes for items, fluids, energy, redstone signals and Mekanism chemicals, built for big modpacks and busy servers.
 
-Minecraft 1.20.1 · Forge 47.2.0+ (this branch) · NeoForge 1.21.1 on main · MIT license · version 1.8.1
+Minecraft 1.20.1 · Forge 47.2.0+ (this branch) · NeoForge 1.21.1 on main · MIT license · version 1.8.2
 
 ## What it adds
 
