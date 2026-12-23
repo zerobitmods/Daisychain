@@ -771,7 +771,11 @@ final class ItemTransfer {
         ItemStack rest = stack;
         try {
             int slots = handler.getSlots();
-            for (int i = firstSlot < 0 ? 0 : -1; i < slots && !rest.isEmpty(); i++) {
+            boolean tryFirst = firstSlot >= 0 && firstSlot < slots;
+            for (int i = tryFirst ? -1 : 0; i < slots && !rest.isEmpty(); i++) {
+                if (i == firstSlot) {
+                    continue;
+                }
                 ItemStack left = handler.insertItem(i < 0 ? firstSlot : i, rest.copy(), false);
                 if (left == null) {
                     break; // answers nothing: don't trust it with more

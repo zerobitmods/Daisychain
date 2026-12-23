@@ -260,7 +260,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         to.pasteRule(side,false,pull,registry);
         to.pasteRule(side,true,insert,registry);
         storeName(side,target,channelName(side,source));
-        channelsChanged(side);
+        channelsChanged(side, replace ? ~(1 << target) : ~0);
         return true;
     }
 
@@ -271,16 +271,21 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (face == null && delete && index != 0) return;
         if (faces == null) faces = new ChannelFace[6];
         if (face == null) faces[side.get3DDataValue()] = face = new ChannelFace(this,side);
+        boolean directionChanged = ((face.inserts() & (1 << index)) != 0) != insert;
         if (index == 0 && delete && level != null) {
             pasteRule(side,false,new CompoundTag(),level.registryAccess());
             pasteRule(side,true,new CompoundTag(),level.registryAccess());
         }
         if (delete) storeName(side,index,"");
         face.configure(index,insert,enabled,delete);
-        channelsChanged(side);
+        channelsChanged(side, delete || directionChanged ? ~(1 << index) : ~0);
     }
 
     void channelsChanged(Direction side) {
+        channelsChanged(side, ~0);
+    }
+
+    private void channelsChanged(Direction side, int keepNotices) {
         ChannelFace face = channels(side);
         boolean pull = (face.present() & ~face.inserts()) != 0;
         boolean removed = face.present() == 0;
@@ -291,7 +296,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
         int bit = 1 << side.get3DDataValue();
         setMasks(pull ? extractMask | bit : extractMask & ~bit,removed ? disconnectMask | bit : disconnectMask);
         if (level instanceof ServerLevel server) {
-            NetworkManager.get(server).channelsChanged(worldPosition, side, face.present());
+            NetworkManager.get(server).channelsChanged(worldPosition, side, face.present() & keepNotices);
             BasePipeBlock.refreshArms(server,worldPosition);
             channelsEdited();
         }
@@ -793,28 +798,34 @@ public final class PipeDataBlockEntity extends BlockEntity {
         java.util.List<ItemStack> found = new java.util.ArrayList<>();
         // An item is listed once whatever its data, so only its first stack is copied (and measured by the filter).
         java.util.Set<Item> seen = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
-        if (resource == PipeKind.ITEMS) {
-            net.neoforged.neoforge.items.IItemHandler handler = world.getCapability(
-                    net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, neighbor, side.getOpposite());
-            if (handler != null) {
-                for (int slot = 0; slot < Math.min(handler.getSlots(), maxSlots); slot++) {
-                    ItemStack stack = handler.getStackInSlot(slot);
-                    if (!stack.isEmpty() && seen.add(stack.getItem())) {
-                        found.add(stack.copyWithCount(1));
+        try {
+            if (resource == PipeKind.ITEMS) {
+                net.neoforged.neoforge.items.IItemHandler handler = world.getCapability(
+                        net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, neighbor,
+                        side.getOpposite());
+                if (handler != null) {
+                    for (int slot = 0; slot < Math.min(handler.getSlots(), maxSlots); slot++) {
+                        ItemStack stack = handler.getStackInSlot(slot);
+                        if (!stack.isEmpty() && seen.add(stack.getItem())) {
+                            found.add(stack.copyWithCount(1));
+                        }
+                    }
+                }
+            } else {
+                net.neoforged.neoforge.fluids.capability.IFluidHandler handler = world.getCapability(
+                        net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK, neighbor,
+                        side.getOpposite());
+                if (handler != null) {
+                    for (int tank = 0; tank < Math.min(handler.getTanks(), maxSlots); tank++) {
+                        net.neoforged.neoforge.fluids.FluidStack fluid = handler.getFluidInTank(tank);
+                        if (!fluid.isEmpty()) {
+                            found.add(com.daisychain.filter.FluidGhost.of(fluid, world.registryAccess()));
+                        }
                     }
                 }
             }
-        } else {
-            net.neoforged.neoforge.fluids.capability.IFluidHandler handler = world.getCapability(
-                    net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK, neighbor, side.getOpposite());
-            if (handler != null) {
-                for (int tank = 0; tank < Math.min(handler.getTanks(), maxSlots); tank++) {
-                    net.neoforged.neoforge.fluids.FluidStack fluid = handler.getFluidInTank(tank);
-                    if (!fluid.isEmpty()) {
-                        found.add(com.daisychain.filter.FluidGhost.of(fluid, world.registryAccess()));
-                    }
-                }
-            }
+        } catch (RuntimeException e) {
+            com.daisychain.network.HandlerFailures.asking(neighbor, e);
         }
         if (found.isEmpty()) {
             return 0;
@@ -1059,6 +1070,9 @@ public final class PipeDataBlockEntity extends BlockEntity {
         if (channels(side) != null) {
             faces[side.get3DDataValue()] = null;
             if (java.util.Arrays.equals(faces,new ChannelFace[6])) faces = null;
+            if (level instanceof ServerLevel server) {
+                NetworkManager.get(server).channelsChanged(worldPosition, side, 1);
+            }
             channelsEdited();
         }
         loadNames(side,tag.getCompound("ChannelNames"));
@@ -1405,7 +1419,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
     private static void putBytesIfSet(CompoundTag tag, String key, byte[] values) {
         for (byte value : values) {
             if (value != 0) {
-                tag.putByteArray(key, values);
+                tag.putByteArray(key, values.clone());
                 return;
             }
         }
@@ -1414,7 +1428,7 @@ public final class PipeDataBlockEntity extends BlockEntity {
     private static void putIntsIfSet(CompoundTag tag, String key, int[] values) {
         for (int value : values) {
             if (value != 0) {
-                tag.putIntArray(key, values);
+                tag.putIntArray(key, values.clone());
                 return;
             }
         }

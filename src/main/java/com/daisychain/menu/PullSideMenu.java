@@ -336,6 +336,11 @@ public final class PullSideMenu extends AbstractContainerMenu {
             if (data != null) {
                 open(player, data, pos, side, true);
             }
+        } else if (BasePipeBlock.hasEditableChannels(level, pos, state, side)) {
+            PipeDataBlockEntity data = BasePipeBlock.getData(level, pos, state);
+            if (data != null) {
+                open(player, data, pos, side, true);
+            }
         }
     }
 
@@ -499,13 +504,11 @@ public final class PullSideMenu extends AbstractContainerMenu {
         boolean physicalInsert = BasePipeBlock.isInsertSide(level,pos,state,side);
         boolean physicalPull = BasePipeBlock.isPullSide(level,pos,state,side);
         boolean rightKind = face == null ? channel == 0 && (insert ? physicalInsert : physicalPull)
-                : (physicalInsert || physicalPull) && face.rule(channel) == rule
+                : (physicalInsert || physicalPull || BasePipeBlock.hasEditableChannels(level, pos, state, side))
+                    && face.rule(channel) == rule
                     && insert == ((face.inserts() & (1 << channel)) != 0);
         return rightKind && player.distanceToSqr(Vec3.atCenterOf(pos)) <= MAX_DISTANCE_SQR;
     }
-
-    /** Game time of the last "Add from block". */
-    private long addedAt = Long.MIN_VALUE;
 
     /** Game time up to which the claim's last "yes" counts (see mayEdit). */
     private long claimOkUntil = Long.MIN_VALUE;
@@ -673,7 +676,7 @@ public final class PullSideMenu extends AbstractContainerMenu {
         ResourceLocation tag = null;
         if (mode == MatchMode.TAG) {
             tag = value.length() <= 256 ? ResourceLocation.tryParse(value) : null;
-            if (tag == null) {
+            if (tag == null || tag.toString().length() > 256) {
                 return;
             }
             // Fluid pipes list fluid tags, chemical filters chemical tags (step 178), item pipes item tags; either way it
@@ -773,9 +776,8 @@ public final class PullSideMenu extends AbstractContainerMenu {
         }
         if (id == BUTTON_ADD_FROM_BLOCK && data != null && hasFilter()
                 && player.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
-                && serverLevel.getGameTime() != addedAt // asks a claim and reads a whole block: once per tick
+                && com.daisychain.net.PipeAccess.mayAddFromBlock(player, serverLevel.getGameTime())
                 && com.daisychain.block.ClaimCheck.mayChange(serverLevel, pos.relative(side), player)) {
-            addedAt = serverLevel.getGameTime();
             // Step 201: only where the player may build (claims), so it can't read someone else's chest.
             int added = rule.addFromNeighbor(serverLevel, pos, side, insert, resource,
                     com.daisychain.config.DaisychainConfig.MAX_SLOTS_COUNTED.getAsInt());

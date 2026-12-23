@@ -15,8 +15,6 @@ final class ChannelSchedule {
     final boolean[] pending = new boolean[SIZE];
     final int[] cursor = new int[PipeKind.RESOURCE_COUNT];
     final int[] turns = new int[SIZE];
-    // Retain each blocked result while that channel backs off. An empty sibling may retry sooner.
-    int waiting, unmatched;
 
     final ItemTransfer.Scan[] scans = new ItemTransfer.Scan[ChannelFace.LIMIT];
     final int[] slots = new int[ChannelFace.LIMIT];
@@ -58,17 +56,24 @@ final class ChannelSchedule {
 
     void recordStatus(int slot, int value) {
         status[slot] = (byte) value;
-        int bit = 1 << slot;
-        waiting = value == SideStatus.WAITING ? waiting | bit : waiting & ~bit;
-        unmatched = value == SideStatus.NO_MATCHING_INSERT ? unmatched | bit : unmatched & ~bit;
     }
 
     void wake() {
-        waiting = unmatched = 0;
         Arrays.fill(status,(byte) SideStatus.STARTING);
         Arrays.fill(retry,0);
         Arrays.fill(backoff,0);
         Arrays.fill(scans,null);
+    }
+
+    // Include channels still on cooldown. An empty sibling must not erase a blocked channel's age.
+    int summary(int resource) {
+        int best = SideStatus.STARTING;
+        int start = resource * ChannelFace.LIMIT;
+        for (int k = start; k < start + ChannelFace.LIMIT; k++) {
+            if (status[k] == SideStatus.MOVING) return SideStatus.MOVING;
+            if (status[k] != SideStatus.STARTING) best = SideStatus.better(best, status[k]);
+        }
+        return best == SideStatus.NO_MATCHING_INSERT ? SideStatus.NO_DESTINATION : best;
     }
 
     /**

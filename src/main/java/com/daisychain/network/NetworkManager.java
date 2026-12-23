@@ -941,13 +941,19 @@ public final class NetworkManager {
             if (extractor.schedules != null && extractor.schedules[i] != null) {
                 extractor.schedules[i].keepNotices(present);
             }
+            if ((present & 1) == 0) {
+                for (int r = 0; r < PipeKind.RESOURCE_COUNT; r++) {
+                    int bit = Extractor.statusBit(r, i);
+                    extractor.keepPausedMask &= ~bit;
+                    extractor.fillPausedMask &= ~bit;
+                }
+            }
         }
     }
 
     /** Step 198: remembers since when a side has had something to send that went nowhere (for /daisychain stuck). */
-    private static void noteStuck(Extractor extractor, int side, boolean moved, boolean noDestination, boolean sawItems,
-                                  long now) {
-        if (moved || !(sawItems || noDestination)) {
+    private static void noteStuck(Extractor extractor, int side, int status, long now) {
+        if (status != SideStatus.WAITING && status != SideStatus.NO_DESTINATION) {
             extractor.stuckSince[side] = 0;
         } else if (extractor.stuckSince[side] == 0) {
             extractor.stuckSince[side] = Math.max(1, now);
@@ -1013,20 +1019,11 @@ public final class NetworkManager {
             for (int side = 0; side < 6; side++) {
                 long since = extractor.stuckSince[side];
                 if (since > 0 && now - since >= minTicks && (extractor.extractMask & (1 << side)) != 0) {
-                    Direction direction = Direction.from3DDataValue(side);
                     int status = SideStatus.STARTING;
-                    var face = extractor.data.channels(direction);
-                    if (face != null) {
-                        var schedule = extractor.schedules == null ? null : extractor.schedules[side];
-                        if (face.paused() || face.pulls() == 0 || schedule == null
-                                || (schedule.waiting | schedule.unmatched) == 0) continue;
-                        status = schedule.waiting != 0 ? SideStatus.WAITING : SideStatus.NO_DESTINATION;
-                    } else {
-                        for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
-                            status = SideStatus.better(status, extractor.sideStatus[resource * 6 + side]);
-                        }
+                    for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
+                        status = SideStatus.better(status, extractor.sideStatus[resource * 6 + side]);
                     }
-                    out.add(new StuckSide(extractor.pos, direction, since, status));
+                    out.add(new StuckSide(extractor.pos, Direction.from3DDataValue(side), since, status));
                 }
             }
         }
@@ -1295,7 +1292,13 @@ public final class NetworkManager {
                     itemsBlocked |= resource == PipeKind.ITEMS && movedNow == 0 && extractor.sawItems;
                 }
                 extractor.sawItems = saw; // any resource had something to give (backoff below)
-                noteStuck(extractor, side, moved > 0, noDestination, saw, now);
+                int best = SideStatus.STARTING;
+                for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
+                    if (extractor.kind.carries(resource) && data.pullsResource(direction, resource)) {
+                        best = SideStatus.better(best, extractor.sideStatus[resource * 6 + side]);
+                    }
+                }
+                noteStuck(extractor, side, best, now);
             } else if (data.pullsResource(direction, extractor.kind.resource())) {
                 moved = transfer(extractor, direction, extractor.kind.resource(), tier, data, maxSlots, maxCalls);
                 if (moved > 0) {
@@ -1303,10 +1306,10 @@ public final class NetworkManager {
                 }
                 calls = extractor.calls;
                 itemsBlocked = extractor.kind.resource() == PipeKind.ITEMS && moved == 0 && extractor.sawItems;
-                extractor.sideStatus[extractor.kind.resource() * 6 + side] =
-                        (byte) status(moved, noDestination, extractor.sawItems);
+                int s = status(moved, noDestination, extractor.sawItems);
+                extractor.sideStatus[extractor.kind.resource() * 6 + side] = (byte) s;
                 noteMoved(extractor, extractor.kind.resource() * 6 + side, moved, now);
-                noteStuck(extractor, side, moved > 0, noDestination, extractor.sawItems, now);
+                noteStuck(extractor, side, s, now);
             } else {
                 extractor.stuckSince[side] = 0; // step 204: this side's pulling is switched off
             }
@@ -1465,13 +1468,20 @@ public final class NetworkManager {
                 }
                 if (e.index < 0 || e.sortedFor == null || !e.sortedFor.valid) return now+1;
             }
-            e.sideStatus[slot] = (byte) status(sent,false,saw);
         }
         e.idleMask &= ~(1 << side);
         if (tickCalls != callsBefore && !movedAny && sleepWithoutSource(e, face, schedule)) {
             return Long.MAX_VALUE;
         }
-        noteStuck(e, side, movedAny, schedule.unmatched != 0, schedule.waiting != 0, now);
+        // The command lists physical faces. A successful resource wins over a blocked sibling.
+        int best = SideStatus.STARTING;
+        for (int r = 0; r < PipeKind.RESOURCE_COUNT; r++) {
+            if (!e.kind.carries(r)) continue;
+            int summary = schedule.summary(r);
+            e.sideStatus[r * 6 + side] = (byte) summary;
+            best = SideStatus.better(best, summary);
+        }
+        noteStuck(e, side, best, now);
         return next;
     }
 

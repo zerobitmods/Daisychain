@@ -181,4 +181,50 @@ public final class MenuEditTests {
             h.succeed();
         });
     }
+
+    /** Reopening the side settings screen on the same tick cannot bypass "Add from block"'s per-tick limit. */
+    @GameTest(template = EMPTY)
+    public static void addFromBlockRateLimitSurvivesMenuReopen(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        SideTestKit.inventory(h, PIPE.west()).setItem(0, new ItemStack(Items.STONE, 1));
+        var player = SideTestKit.clicker(h, false);
+        var first = SideTestKit.menu(player, pipe, WEST, false, PipeKind.ITEMS, 0);
+        first.clickMenuButton(player, PullSideMenu.BUTTON_ADD_FROM_BLOCK);
+        var second = SideTestKit.menu(player, pipe, WEST, false, PipeKind.ITEMS, 0);
+        second.clickMenuButton(player, PullSideMenu.BUTTON_ADD_FROM_BLOCK);
+        h.assertTrue(player.told.size() == 1, "Reopening the menu let Add from block run " + player.told.size()
+                + " times in one tick");
+        h.succeed();
+    }
+
+    /** Previously captured NBT tags must not change when the pipe is edited afterwards. */
+    @GameTest(template = EMPTY)
+    public static void savedSettingsDoNotAliasPipeArrays(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        pipe.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 8, PipeKind.ITEMS);
+        pipe.applySetting(WEST, PipeDataBlockEntity.SETTING_REDSTONE, 1, PipeKind.ITEMS);
+        var snapshot = SideTestKit.save(h, pipe);
+        var copy = snapshot.copy();
+        pipe.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 32, PipeKind.ITEMS);
+        pipe.applySetting(WEST, PipeDataBlockEntity.SETTING_REDSTONE, 2, PipeKind.ITEMS);
+        h.assertTrue(snapshot.equals(copy), "Editing the pipe mutated an already saved CompoundTag");
+        h.succeed();
+    }
+
+    /** Switching an air-facing Pull side to Insert-only via Channels keeps the side openable instead of bricking it. */
+    @GameTest(template = EMPTY)
+    public static void airPullChannelSwitchedToInsertStaysOpen(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        h.setBlock(PIPE.west(), net.minecraft.world.level.block.Blocks.AIR);
+        var player = SideTestKit.clicker(h, false);
+        var menu = SideTestKit.menu(player, pipe, WEST, false, PipeKind.ITEMS, 0);
+        menu.clickMenuButton(player, PullSideMenu.BUTTON_VIEW_ADVANCED);
+        menu.clickMenuButton(player, PullSideMenu.MODE);
+        var at = pipe.getBlockPos();
+        var state = h.getLevel().getBlockState(at);
+        h.assertTrue(menu.stillValid(player), "Switching an air-facing pull channel to Insert closed the menu");
+        h.assertTrue(com.daisychain.block.BasePipeBlock.hasEditableChannels(h.getLevel(), at, state, WEST),
+                "The air-facing Insert channel cannot be reopened");
+        h.succeed();
+    }
 }

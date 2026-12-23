@@ -686,6 +686,19 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
     /** Step 163: a redstone pipe next to a plain block: nothing -> output -> input -> nothing. */
     private static final int[] REDSTONE_BLOCK_MODES = {MODE_NORMAL, MODE_OUTPUT, MODE_PULL};
 
+    /** True if this side has numbered channels that can be opened even when no container sits next to it. */
+    public static boolean hasEditableChannels(Level level, BlockPos pos, BlockState state, Direction side) {
+        if (!(state.getBlock() instanceof BasePipeBlock pipe)) {
+            return false;
+        }
+        PipeDataBlockEntity data = getData(level, pos, state);
+        if (data == null || data.channels(side) == null || data.isDisconnected(side)) {
+            return false;
+        }
+        BlockPos neighborPos = pos.relative(side);
+        return level.isLoaded(neighborPos) && !pipe.linksWith(level.getBlockState(neighborPos));
+    }
+
     /**
      * Step 48: which modes a side may be set to, as bits (1 << MODE_...): next to a pipe of this type, normal (link) or
      * disconnected; next to a block this pipe connects to, normal (insert), pull or disconnected; otherwise (air or a
@@ -1357,6 +1370,9 @@ public abstract class BasePipeBlock extends Block implements EntityBlock {
                 continue;
             }
             BlockPos pipePos = endpoint.pipePos();
+            if (!level.isLoaded(pipePos)) {
+                continue;
+            }
             PipeDataBlockEntity data = getData(level, pipePos, level.getBlockState(pipePos));
             if (data == null || data.upgradeLevel(endpoint.side()) >= newLevel) {
                 continue;
