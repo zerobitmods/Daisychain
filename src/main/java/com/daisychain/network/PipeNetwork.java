@@ -432,8 +432,6 @@ public final class PipeNetwork {
          */
         int slotHint() { return caps.itemSlotHint; }
         void rememberSlot(int slot) { caps.itemSlotHint = slot; }
-        /** Step 184: game time until which chemical transfers skip this destination (its handler threw). */
-        long chemicalFailedUntil;
         /**
          * Step 139: for destinations of a double chest or smaller, what the item transfer numbered slotMemoryId
          * (Extractor.itemTransferId) learned about their slots: slotTookMask = slots that took items in that transfer
@@ -662,18 +660,39 @@ public final class PipeNetwork {
             caps.failedTarget = blockIdentity(level, targetPos);
         }
 
+        /** The same for chemicals (ChemicalTransfer). */
+        void holdChemicals(ServerLevel level, long until) {
+            caps.chemicalFailedUntil = until;
+            caps.failedTarget = blockIdentity(level, targetPos);
+        }
+
         /**
          * Step P58: whether this destination is still held (HandlerFailures). One block lookup, only while held: the
          * hold can last an hour (a leak), and a player who swaps the block for a working one shouldn't wait for it.
          */
         private boolean held(ServerLevel level) {
+            return held(level, caps.failedUntil);
+        }
+
+        boolean chemicalsHeld(ServerLevel level) {
+            return held(level, caps.chemicalFailedUntil);
+        }
+
+        private boolean held(ServerLevel level, long until) {
             TargetCaps c = caps;
-            if (c.failedUntil <= level.getGameTime()) {
-                c.failedTarget = null; // over: don't keep the old block entity
+            long now = level.getGameTime();
+            if (until <= now) {
+                if (c.failedTarget != null && c.failedUntil <= now && c.chemicalFailedUntil <= now) {
+                    c.failedTarget = null; // over: don't keep the old block entity
+                }
                 return false;
+            }
+            if (!targetLoaded(level)) {
+                return true; // nothing to look at (and never load a chunk for it)
             }
             if (blockIdentity(level, targetPos) != c.failedTarget) {
                 c.failedUntil = 0;
+                c.chemicalFailedUntil = 0;
                 c.failedTarget = null;
                 return false;
             }
@@ -823,6 +842,7 @@ public final class PipeNetwork {
          * step P58: it left a transaction open), and the block entity (or block) that did it: another one there ends it.
          */
         long failedUntil;
+        long chemicalFailedUntil;
         @Nullable
         Object failedTarget;
         /** Step P61: whether the item handler can share a transaction (made on first ask). */

@@ -528,6 +528,7 @@ final class EnergyTransfer {
                     // The change is already applied: the energy is in the destination. Leave it alone a while.
                     HandlerFailures.destination(level, destination, "energy", batch.commitError);
                 }
+                batch.keptMoved += accepted;
                 return accepted;
             } finally {
                 if (!kept) {

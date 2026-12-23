@@ -43,6 +43,8 @@ public final class WrenchSeeThrough {
     private static volatile int generation;
     /** Sections (SectionPos.asLong) meshed with see-through covers since the wrench came out. */
     private static final Set<Long> SEE_THROUGH_SECTIONS = ConcurrentHashMap.newKeySet();
+    /** Level those recorded sections belong to (cleared on dimension switch). */
+    private static ClientLevel activeLevel;
 
     private WrenchSeeThrough() {
     }
@@ -75,22 +77,33 @@ public final class WrenchSeeThrough {
         boolean holding = level != null && minecraft.player != null && BasePipeBlock.isHoldingWrench(minecraft.player);
         if (holding == active) {
             if (active) {
+                if (level != activeLevel) {
+                    SEE_THROUGH_SECTIONS.clear();
+                    generation++;
+                    WrenchCoverOverlay.stop();
+                    activeLevel = level;
+                    remeshCoveredPipes(minecraft, level);
+                    WrenchCoverOverlay.start();
+                }
                 WrenchCoverOverlay.tick(minecraft, level); // step 129c
             }
             return;
         }
         active = holding;
         if (level == null) {
+            activeLevel = null;
             SEE_THROUGH_SECTIONS.clear();
             generation++;
             WrenchCoverOverlay.stop();
             return;
         }
         if (holding) {
+            activeLevel = level;
             remeshCoveredPipes(minecraft, level);
             WrenchCoverOverlay.start();
             WrenchCoverOverlay.tick(minecraft, level);
         } else {
+            activeLevel = null;
             WrenchCoverOverlay.stop();
             generation++;
             remeshRecorded(minecraft.levelRenderer);
@@ -100,6 +113,7 @@ public final class WrenchSeeThrough {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         active = false;
+        activeLevel = null;
         SEE_THROUGH_SECTIONS.clear();
         generation++;
         WrenchCoverOverlay.stop();

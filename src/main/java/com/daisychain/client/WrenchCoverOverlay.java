@@ -203,7 +203,12 @@ public final class WrenchCoverOverlay {
     /** Every client tick while a wrench is held (WrenchSeeThrough). */
     static void tick(Minecraft minecraft, ClientLevel level) {
         int changes = PipeDataBlockEntity.clientCoverChanges();
-        if (changes != seenChanges || level != builtLevel) {
+        if (level != builtLevel) {
+            stop();
+            seenChanges = changes;
+            dirty = true;
+            cooldown = 0;
+        } else if (changes != seenChanges) {
             seenChanges = changes;
             dirty = true;
         }
@@ -493,7 +498,7 @@ public final class WrenchCoverOverlay {
      */
     @SubscribeEvent
     static void onOpaqueFeatures(RenderLevelStageEvent.AfterOpaqueFeatures event) {
-        if (QUADS.isEmpty() || !WrenchSeeThrough.isActive()) {
+        if (QUADS.isEmpty() || !WrenchSeeThrough.isActive() || builtLevel != Minecraft.getInstance().level) {
             return;
         }
         if (neighborFaces == null) {
@@ -509,7 +514,8 @@ public final class WrenchCoverOverlay {
         CameraRenderState camera = event.getLevelRenderState().cameraRenderState;
         PoseStack pose = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-        boolean overlay = !QUADS.isEmpty() && WrenchSeeThrough.isActive();
+        boolean overlay = !QUADS.isEmpty() && WrenchSeeThrough.isActive()
+                && builtLevel == Minecraft.getInstance().level;
         if (overlay) {
             if (faded == null) {
                 faded = type(FADED_PIPELINE, "faded_cover", true);

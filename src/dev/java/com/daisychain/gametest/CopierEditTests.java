@@ -256,4 +256,22 @@ public final class CopierEditTests {
         h.assertTrue(session.find(0) != null && !session.find(0).changes.isEmpty(), "The newest paste can't be undone");
         h.succeed();
     }
+
+    /** /daisychain undo and redo share the keybind's per-tick rate limit so alternating commands cannot bypass it. */
+    @GameTest(template = EMPTY)
+    public static void undoCommandSharesKeyRateLimit(GameTestHelper h) {
+        PipeDataBlockEntity pipe = SideTestKit.line(h);
+        var player = SideTestKit.clicker(h, true);
+        var copy = pipe.copySide(WEST, false, h.getLevel().registryAccess());
+        pipe.applySetting(WEST, PipeDataBlockEntity.SETTING_BATCH, 16, PipeKind.ITEMS);
+        var after = pipe.copySide(WEST, false, h.getLevel().registryAccess());
+        CopierSessions.of(player).record(new CopierSessions.SideChange(pipe.getBlockPos(), WEST, false, copy, 0,
+                after, null), h.getLevel().dimension(), "daisychain:item_pipe", 1024);
+        com.daisychain.item.SettingsCopierItem.undoByPlayer(player, 0);
+        h.assertTrue(pipe.batch(WEST, PipeKind.ITEMS) == 0, "undoByPlayer did not undo the paste");
+        com.daisychain.item.SettingsCopierItem.redoByPlayer(player);
+        CopierSessions.remove(player.getUUID());
+        h.assertTrue(pipe.batch(WEST, PipeKind.ITEMS) == 0, "redoByPlayer ran on the same tick as undoByPlayer");
+        h.succeed();
+    }
 }

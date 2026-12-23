@@ -831,8 +831,23 @@ final class Extractor {
 
     /** Settings, upgrades or sides changed: every side runs again on the next tick. */
     void wake() {
-        if (schedules != null) for (ChannelSchedule schedule : schedules) {
-            if (schedule != null) schedule.wake();
+        if (schedules != null) {
+            boolean any = false;
+            for (int side = 0; side < 6; side++) {
+                ChannelSchedule schedule = schedules[side];
+                if (schedule == null) {
+                    continue;
+                }
+                if (data == null || data.channels(Direction.from3DDataValue(side)) == null) {
+                    schedules[side] = null;
+                } else {
+                    schedule.wake();
+                    any = true;
+                }
+            }
+            if (!any) {
+                schedules = null;
+            }
         }
         idleMask = 0;
         nextRun = 0;

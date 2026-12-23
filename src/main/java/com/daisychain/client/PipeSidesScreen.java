@@ -147,6 +147,7 @@ public final class PipeSidesScreen extends Screen {
     /** The side whose settings screen this was opened from (the face tab goes back there), or null. */
     @Nullable
     private final Direction returnSide;
+    private boolean returnSelected;
 
     PipeSidesScreen(BlockPos pos) {
         this(pos, null);
@@ -164,7 +165,10 @@ public final class PipeSidesScreen extends Screen {
     protected void init() {
         panelX = Math.max((width - PANEL_WIDTH) / 2, 26); // room for the tabs on the left
         panelY = (height - PANEL_HEIGHT) / 2;
-        selectReturnSide();
+        if (!returnSelected) {
+            returnSelected = true;
+            selectReturnSide();
+        }
 
         // Tabs: this side's settings (the side we came from, else the selected side) and this screen.
         thisSideTab = addRenderableWidget(new DaisyTab(panelX, panelY + 8, DaisyGui.FACE, false,
@@ -269,7 +273,8 @@ public final class PipeSidesScreen extends Screen {
         BlockState state = pipeState();
         return state != null && minecraft != null && minecraft.level != null
                 && (BasePipeBlock.isPullSide(minecraft.level, pos, state, side)
-                || BasePipeBlock.isInsertSide(minecraft.level, pos, state, side));
+                || BasePipeBlock.isInsertSide(minecraft.level, pos, state, side)
+                || BasePipeBlock.hasEditableChannels(minecraft.level, pos, state, side));
     }
 
     /** A mode key: sets the selected side to that key's mode (the server checks it's allowed). */
@@ -355,7 +360,8 @@ public final class PipeSidesScreen extends Screen {
             hasChannels[i] = data != null && data.channels(side) != null && !neighborIsPipe[i];
             upgradeTier[i] = data == null ? 0 : data.upgradeLevel(side);
             hasSettings[i] = BasePipeBlock.isPullSide(minecraft.level, pos, state, side)
-                    || BasePipeBlock.isInsertSide(minecraft.level, pos, state, side);
+                    || BasePipeBlock.isInsertSide(minecraft.level, pos, state, side)
+                    || BasePipeBlock.hasEditableChannels(minecraft.level, pos, state, side);
             ItemStack icon = neighbor.isAir() ? ItemStack.EMPTY : new ItemStack(neighbor.getBlock().asItem());
             if (!ItemStack.isSameItem(icon, icons[i])) {
                 icons[i] = icon;
@@ -368,7 +374,7 @@ public final class PipeSidesScreen extends Screen {
             modeKeys[k].active = keyAllowed(k);
             MutableComponent tip = Component.translatable("screen.daisychain.sides.mode_help." + KEY_NAMES[k]);
             if (!modeKeys[k].active) {
-                tip.append("\n").append(Component.translatable(hasChannels[selected] && hasSettings[selected]
+                tip.append("\n").append(Component.translatable(k != 2 && hasChannels[selected] && hasSettings[selected]
                         ? "screen.daisychain.sides.mode_channels" : "screen.daisychain.sides.mode_unavailable")
                         .withStyle(ChatFormatting.DARK_GRAY));
             }

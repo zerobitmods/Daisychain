@@ -196,7 +196,8 @@ final class ItemTransfer {
                             allowSelfFeed, farthestFirst, limit, itemFill, maxCounted, maxCalls);
             if (MoveBatch.MOVES.groupAborted) {
                 extractor.sawItems = true; // the source has items (they went back to it): no backing off as if empty
-                break; // step P61: the shared root was rolled back; what this transfer counted is stale now
+                moved = 0; // step P61: the shared root was rolled back, so nothing from this group actually moved
+                break;
             }
             if (movedFromSlot > 0) {
                 extractor.sawItems = true; // the source gives (step P10: known from the move itself)
@@ -425,6 +426,9 @@ final class ItemTransfer {
             PipeNetwork.Endpoint destination = ordered.get(step);
             ResourceHandler<ItemResource> target = usableTarget(level, destination, source, sourcePos, allowSelfFeed,
                     offer);
+            if (MoveBatch.MOVES.groupAborted) {
+                return -1; // leaving the shared group rolled it back; stop before doing an ungrouped move
+            }
             if (target == null) {
                 continue;
             }
@@ -574,6 +578,10 @@ final class ItemTransfer {
                 int share = base + (extra > 0 ? 1 : 0);
                 ResourceHandler<ItemResource> target = trustChecked(level, destination, source,
                         destination.itemHandler(level));
+                if (MoveBatch.MOVES.groupAborted) {
+                    extractor.rememberTurn(RESOURCE, sideIndex, from, nextPosition);
+                    return -1; // leaving the shared group rolled it back; stop before doing an ungrouped move
+                }
                 if (target == null) {
                     continue;
                 }
@@ -846,6 +854,7 @@ final class ItemTransfer {
                 }
             }
             moved += in;
+            batch.keptMoved += in;
             left -= in;
             if (commitThrew) {
                 return moved;

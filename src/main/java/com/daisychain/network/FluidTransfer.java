@@ -504,6 +504,7 @@ final class FluidTransfer {
                     // The change is already applied: the fluid is in the destination. Leave it alone a while.
                     HandlerFailures.destination(level, destination, "fluid", batch.commitError);
                 }
+                batch.keptMoved += filled;
                 return filled;
             } finally {
                 if (!kept) {

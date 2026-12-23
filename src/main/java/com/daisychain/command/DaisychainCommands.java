@@ -60,19 +60,19 @@ public final class DaisychainCommands {
                 .then(Commands.literal("undo")
                         .requires(source -> source.getEntity() instanceof net.minecraft.server.level.ServerPlayer)
                         .executes(context -> {
-                            SettingsCopierItem.undo(context.getSource().getPlayerOrException(), 0); // the newest
+                            SettingsCopierItem.undoByPlayer(context.getSource().getPlayerOrException(), 0); // newest
                             return 1;
                         })
                         .then(Commands.argument("id", IntegerArgumentType.integer(1))
                                 .executes(context -> {
-                                    SettingsCopierItem.undo(context.getSource().getPlayerOrException(),
+                                    SettingsCopierItem.undoByPlayer(context.getSource().getPlayerOrException(),
                                             IntegerArgumentType.getInteger(context, "id"));
                                     return 1;
                                 })))
                 .then(Commands.literal("redo")
                         .requires(source -> source.getEntity() instanceof net.minecraft.server.level.ServerPlayer)
                         .executes(context -> {
-                            SettingsCopierItem.redo(context.getSource().getPlayerOrException());
+                            SettingsCopierItem.redoByPlayer(context.getSource().getPlayerOrException());
                             return 1;
                         }));
         // "stress" and "testbench" only exist in the development game; since step 120 they live in src/dev and add

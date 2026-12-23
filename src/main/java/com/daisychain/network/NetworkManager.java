@@ -157,7 +157,8 @@ public final class NetworkManager {
         for (int i = releasedCaps.size() - 1; i >= 0; i--) {
             PipeNetwork.TargetCaps caps = releasedCaps.get(i);
             // Step P58: a held block's caches (and its hold) are kept too, so a later rebuild still finds the hold.
-            boolean keepListed = caps.users == 0 && (now - caps.releasedAt < CAPS_KEEP_TICKS || caps.failedUntil > now);
+            boolean keepListed = caps.users == 0 && (now - caps.releasedAt < CAPS_KEEP_TICKS || caps.failedUntil > now
+                    || caps.chemicalFailedUntil > now);
             if (keepListed) {
                 continue;
             }
@@ -999,6 +1000,13 @@ public final class NetworkManager {
             if (extractor.schedules != null && extractor.schedules[i] != null) {
                 extractor.schedules[i].keepNotices(present);
             }
+            if ((present & 1) == 0) {
+                for (int r = 0; r < PipeKind.RESOURCE_COUNT; r++) {
+                    int bit = Extractor.statusBit(r, i);
+                    extractor.keepPausedMask &= ~bit;
+                    extractor.fillPausedMask &= ~bit;
+                }
+            }
         }
     }
 
@@ -1122,7 +1130,14 @@ public final class NetworkManager {
             if (!batch.leakPending()) { // step P55: a leak is reported by finishBatch instead
                 HandlerFailures.side(extractor, direction, e);
             }
-            moved = 0;
+            moved = batch.keptMoved; // earlier moves already kept in root will still commit in finishBatch
+            if (moved > 0) {
+                if (resource == PipeKind.ENERGY_RES) {
+                    extractor.addEnergyUsed(direction.get3DDataValue(), moved);
+                } else if (resource == PipeKind.ITEMS) {
+                    peakItemsMoved += moved;
+                }
+            }
         } finally {
             // Step P10: the moves of this transfer become final here (a move a throw left open is rolled back).
             try {
@@ -1427,7 +1442,13 @@ public final class NetworkManager {
                     itemsBlocked |= resource == PipeKind.ITEMS && movedNow == 0 && extractor.sawItems;
                 }
                 extractor.sawItems = saw; // any resource had something to give (backoff below)
-                noteStuck(extractor, side, moved == 0 && (saw || noDestination), now);
+                int best = SideStatus.STARTING;
+                for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
+                    if (extractor.kind.carries(resource) && data.pullsResource(direction, resource)) {
+                        best = SideStatus.better(best, extractor.sideStatus[resource * 6 + side]);
+                    }
+                }
+                noteStuck(extractor, side, best == SideStatus.WAITING || best == SideStatus.NO_DESTINATION, now);
             } else if (data.pullsResource(direction, extractor.kind.resource())) {
                 moved = transfer(extractor, direction, extractor.kind.resource(), tier, data, maxSlots, maxCalls);
                 if (moved > 0) {

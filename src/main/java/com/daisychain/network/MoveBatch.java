@@ -107,6 +107,8 @@ final class MoveBatch {
      * Max stock, slot memory) may include moves that are now undone, so it stops; the next transfer counts again.
      */
     boolean groupAborted;
+    /** Amount kept in the current transfer so far, so a mid-transfer throw doesn't drop earlier committed moves. */
+    int keptMoved;
     /** Step P61: the current source's trust, revoked if a move from it goes wrong in a group. */
     @Nullable
     TrustCache sourceTrust;
@@ -132,6 +134,7 @@ final class MoveBatch {
         pure = mayGroup && !off && (now >= groupOffUntil || groupOffUntil - now > HandlerFailures.QUARANTINE_TICKS);
         sourceTrust = null;
         groupAborted = false;
+        keptMoved = 0;
         if (!pure && !handlersLater) {
             flush();
         }
@@ -201,6 +204,7 @@ final class MoveBatch {
                 }
                 groupsRolledBack++;
                 groupAborted = true;
+                keptMoved = 0;
                 HandlerFailures.groupFailed(e, false);
             } else {
                 // A container's commit callback threw: NeoForge applied every change first, so everything moved.
@@ -221,6 +225,7 @@ final class MoveBatch {
         unnested = false;
         pure = false;
         groupAborted = true;
+        keptMoved = 0;
         groupOffUntil = now + HandlerFailures.QUARANTINE_TICKS;
         if (g != null) {
             groupsRolledBack++;
