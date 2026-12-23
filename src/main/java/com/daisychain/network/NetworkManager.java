@@ -938,6 +938,13 @@ public final class NetworkManager {
             if (extractor.schedules != null && extractor.schedules[i] != null) {
                 extractor.schedules[i].keepNotices(present);
             }
+            if ((present & 1) == 0) {
+                for (int r = 0; r < PipeKind.RESOURCE_COUNT; r++) {
+                    int bit = Extractor.statusBit(r, i);
+                    extractor.keepPausedMask &= ~bit;
+                    extractor.fillPausedMask &= ~bit;
+                }
+            }
         }
     }
 
@@ -1282,7 +1289,13 @@ public final class NetworkManager {
                     itemsBlocked |= resource == PipeKind.ITEMS && movedNow == 0 && extractor.sawItems;
                 }
                 extractor.sawItems = saw; // any resource had something to give (backoff below)
-                noteStuck(extractor, side, status(moved, noDestination, saw), now);
+                int best = SideStatus.STARTING;
+                for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
+                    if (extractor.kind.carries(resource) && data.pullsResource(direction, resource)) {
+                        best = SideStatus.better(best, extractor.sideStatus[resource * 6 + side]);
+                    }
+                }
+                noteStuck(extractor, side, best, now);
             } else if (data.pullsResource(direction, extractor.kind.resource())) {
                 moved = transfer(extractor, direction, extractor.kind.resource(), tier, data, maxSlots, maxCalls);
                 if (moved > 0) {

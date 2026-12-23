@@ -128,7 +128,12 @@ public final class WrenchCoverOverlay {
     /** Every client tick while a wrench is held (WrenchSeeThrough). */
     static void tick(Minecraft minecraft, ClientLevel level) {
         int changes = PipeDataBlockEntity.clientCoverChanges();
-        if (changes != seenChanges || level != builtLevel) {
+        if (level != builtLevel) {
+            stop();
+            seenChanges = changes;
+            dirty = true;
+            cooldown = 0;
+        } else if (changes != seenChanges) {
             seenChanges = changes;
             dirty = true;
         }
@@ -312,31 +317,34 @@ public final class WrenchCoverOverlay {
                 long seed = neighbor.getSeed(NEXT);
                 RANDOM.setSeed(seed);
                 POSE.pushPose();
-                POSE.translate(NEXT.getX() - ORIGIN.getX() + face.getStepX() * FACE_LIFT,
-                        NEXT.getY() - ORIGIN.getY() + face.getStepY() * FACE_LIFT,
-                        NEXT.getZ() - ORIGIN.getZ() + face.getStepZ() * FACE_LIFT);
-                for (RenderType layer : model.getRenderTypes(neighbor, RANDOM, data)) {
-                    RANDOM.setSeed(seed);
-                    List<BakedQuad> quads = model.getQuads(neighbor, face, RANDOM, data, layer);
-                    for (int i = 0; i < quads.size(); i++) {
-                        BakedQuad quad = quads.get(i);
-                        float r = 1.0F;
-                        float g = 1.0F;
-                        float b = 1.0F;
-                        if (quad.isTinted()) {
-                            int color = minecraft.getBlockColors().getColor(neighbor, level, NEXT, quad.getTintIndex());
-                            r = (color >> 16 & 255) / 255.0F;
-                            g = (color >> 8 & 255) / 255.0F;
-                            b = (color & 255) / 255.0F;
+                try {
+                    POSE.translate(NEXT.getX() - ORIGIN.getX() + face.getStepX() * FACE_LIFT,
+                            NEXT.getY() - ORIGIN.getY() + face.getStepY() * FACE_LIFT,
+                            NEXT.getZ() - ORIGIN.getZ() + face.getStepZ() * FACE_LIFT);
+                    for (RenderType layer : model.getRenderTypes(neighbor, RANDOM, data)) {
+                        RANDOM.setSeed(seed);
+                        List<BakedQuad> quads = model.getQuads(neighbor, face, RANDOM, data, layer);
+                        for (int i = 0; i < quads.size(); i++) {
+                            BakedQuad quad = quads.get(i);
+                            float r = 1.0F;
+                            float g = 1.0F;
+                            float b = 1.0F;
+                            if (quad.isTinted()) {
+                                int color = minecraft.getBlockColors().getColor(neighbor, level, NEXT,
+                                        quad.getTintIndex());
+                                r = (color >> 16 & 255) / 255.0F;
+                                g = (color >> 8 & 255) / 255.0F;
+                                b = (color & 255) / 255.0F;
+                            }
+                            java.util.Arrays.fill(SHADE, level.getShade(quad.getDirection(), quad.isShade()));
+                            builder.putBulkData(POSE.last(), quad, SHADE, r, g, b, 1.0F, LIGHT,
+                                    OverlayTexture.NO_OVERLAY, true);
                         }
-                        java.util.Arrays.fill(SHADE, level.getShade(quad.getDirection(), quad.isShade()));
-                        builder.putBulkData(POSE.last(), quad, SHADE, r, g, b, 1.0F, LIGHT,
-                                OverlayTexture.NO_OVERLAY, true);
                     }
+                } finally {
+                    POSE.popPose();
                 }
-                POSE.popPose();
             } catch (RuntimeException e) {
-                POSE.setIdentity();
                 if (!warned) {
                     warned = true;
                     LOGGER.warn("Daisychain: couldn't redraw the block face at {}; skipping it", NEXT, e);
@@ -369,7 +377,7 @@ public final class WrenchCoverOverlay {
     @SubscribeEvent
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || buffer == null
-                || !WrenchSeeThrough.isActive()) {
+                || !WrenchSeeThrough.isActive() || builtLevel != Minecraft.getInstance().level) {
             return;
         }
         Vec3 camera = event.getCamera().getPosition();

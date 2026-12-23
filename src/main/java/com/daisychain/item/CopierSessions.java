@@ -4,6 +4,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
 import javax.annotation.Nullable;
@@ -38,6 +40,7 @@ public final class CopierSessions {
     /** Most settings one player's undo history holds, and as much again for redo. The newest paste is always kept. */
     private static final long MAX_BYTES = 64L * 1024 * 1024;
 
+    private static final int PRUNE_AT = 64;
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
 
     private CopierSessions() {
@@ -45,6 +48,17 @@ public final class CopierSessions {
 
     public static Session of(UUID player) {
         return SESSIONS.computeIfAbsent(player, id -> new Session());
+    }
+
+    /** Same as {@link #of(UUID)}, pruning stale offline/fake-player sessions when the map grows. */
+    public static Session of(Player player) {
+        if (SESSIONS.size() >= PRUNE_AT) {
+            MinecraftServer server = player.getServer();
+            if (server != null) {
+                SESSIONS.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+            }
+        }
+        return of(player.getUUID());
     }
 
     @Nullable

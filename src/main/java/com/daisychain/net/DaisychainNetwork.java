@@ -120,14 +120,10 @@ public final class DaisychainNetwork {
                 && !player.getOffhandItem().is(com.daisychain.registry.ModItems.SETTINGS_COPIER.get())) {
             return;
         }
-        var session = com.daisychain.item.CopierSessions.existing(player.getUUID());
-        if (session != null && !session.useKey(payload.redo(), player.level().getGameTime())) {
-            return;
-        }
         if (payload.redo()) {
-            com.daisychain.item.SettingsCopierItem.redo(player);
+            com.daisychain.item.SettingsCopierItem.redoByPlayer(player);
         } else {
-            com.daisychain.item.SettingsCopierItem.undo(player, 0);
+            com.daisychain.item.SettingsCopierItem.undoByPlayer(player, 0);
         }
     }
 

@@ -84,7 +84,7 @@ public final class SettingsCopierItem extends Item {
             ItemStack stack = context.getItemInHand();
             boolean network = player.isSecondaryUseActive()
                     && BasePipeBlock.isCoreHit(state, pos, context.getClickLocation());
-            if (!CopierSessions.of(player.getUUID()).useClick(network, serverLevel.getGameTime())) {
+            if (!CopierSessions.of(player).useClick(network, serverLevel.getGameTime())) {
                 return InteractionResult.SUCCESS;
             }
             if (network) {
@@ -111,7 +111,7 @@ public final class SettingsCopierItem extends Item {
         }
         if (!level.isClientSide()) {
             ModDataComponents.COPIED_SETTINGS.remove(stack);
-            CopierSessions.of(player.getUUID()).reset();
+            CopierSessions.of(player).reset();
             highlight(player, PasteHighlightPayload.CLEAR, BlockPos.ZERO, Direction.DOWN);
             tell(player, Component.translatable("message.daisychain.copier.cleared"), ChatFormatting.GRAY);
         }
@@ -379,6 +379,24 @@ public final class SettingsCopierItem extends Item {
                                               CompoundTag pasted, ServerLevel level) {
         return pasted.contains("Channels") && data.channels(side) == null
                 ? data.copySide(side, !insert, level.registryAccess()) : null;
+    }
+
+    /** Undo invoked by the player (keybind or /daisychain undo): rate-limited like the keybind. */
+    public static void undoByPlayer(ServerPlayer player, int id) {
+        CopierSessions.Session session = CopierSessions.existing(player.getUUID());
+        if (session != null && !session.useKey(false, player.level().getGameTime())) {
+            return;
+        }
+        undo(player, id);
+    }
+
+    /** Redo invoked by the player (keybind or /daisychain redo): rate-limited like the keybind. */
+    public static void redoByPlayer(ServerPlayer player) {
+        CopierSessions.Session session = CopierSessions.existing(player.getUUID());
+        if (session != null && !session.useKey(true, player.level().getGameTime())) {
+            return;
+        }
+        redo(player);
     }
 
     /**

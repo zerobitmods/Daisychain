@@ -3,8 +3,10 @@ package com.daisychain.net;
 import com.daisychain.block.ClaimCheck;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
 import java.util.HashMap;
@@ -20,7 +22,10 @@ import java.util.UUID;
  * are only accepted for that pipe. Server thread only; never saved; forgotten on logout and when the server stops.
  */
 public final class PipeAccess {
+    private static final int PRUNE_AT = 64;
     private static final Map<UUID, Grant> GRANTS = new HashMap<>();
+    /** Last game tick each player used "Add from block" (kept across menu reopens; cleared on logout). */
+    private static final Map<UUID, Long> ADD_FROM_BLOCK_TICK = new HashMap<>();
 
     private record Grant(ResourceKey<Level> dimension, long pos) {
     }
@@ -30,7 +35,26 @@ public final class PipeAccess {
 
     /** The server let this player click the pipe at pos. Replaces the player's earlier pipe. */
     public static void grant(ServerPlayer player, BlockPos pos) {
+        if (GRANTS.size() >= PRUNE_AT) {
+            pruneOffline(GRANTS, player.getServer());
+        }
         GRANTS.put(player.getUUID(), new Grant(player.level().dimension(), pos.asLong()));
+    }
+
+    /** Once per tick per player, even if a claim refuses or the menu is reopened. */
+    public static boolean mayAddFromBlock(Player player, long now) {
+        if (ADD_FROM_BLOCK_TICK.size() >= PRUNE_AT && player instanceof ServerPlayer sp) {
+            pruneOffline(ADD_FROM_BLOCK_TICK, sp.getServer());
+        }
+        Long last = ADD_FROM_BLOCK_TICK.put(player.getUUID(), now);
+        return last == null || last != now;
+    }
+
+    /** Drops entries for offline/fake players (which never fire PlayerLoggedOutEvent) so maps stay bounded. */
+    private static void pruneOffline(Map<UUID, ?> map, MinecraftServer server) {
+        if (server != null) {
+            map.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+        }
     }
 
     /**
@@ -64,9 +88,11 @@ public final class PipeAccess {
 
     public static void remove(UUID player) {
         GRANTS.remove(player);
+        ADD_FROM_BLOCK_TICK.remove(player);
     }
 
     public static void clearAll() {
         GRANTS.clear();
+        ADD_FROM_BLOCK_TICK.clear();
     }
 }

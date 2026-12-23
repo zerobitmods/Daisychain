@@ -112,7 +112,15 @@ public final class CapCache<T> {
             if (onInvalidate != null && (isValid == null || isValid.getAsBoolean())) {
                 onInvalidate.run();
             }
-            return lookUp();
+            if (!level.isLoaded(pos)) {
+                stopListening();
+                return null;
+            }
+            T next = lookUp();
+            if (next == null) {
+                stopListening();
+            }
+            return next;
         }
         if (!level.isLoaded(pos)) {
             return null;
