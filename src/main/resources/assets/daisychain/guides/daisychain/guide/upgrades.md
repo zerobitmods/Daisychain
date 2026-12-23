@@ -14,7 +14,7 @@ item_ids:
 # Upgrades
 
 Good news first: every feature works without upgrades. Upgrades just make an Extract side **faster**. The same five work on item,
-fluid and universal pipes, and Jade or the Extract side's settings tell you which one a side is wearing. Energy pipes are
+fluid and universal pipes (gas pipes and chemicals are not yet supported on 26.1.2 while Mekanism updates), and Jade or the Extract side's settings tell you which one a side is wearing. Energy pipes are
 the exception: they get faster by crafting a better pipe instead (see [Energy pipe tiers](energy-pipes.md)), and the energy column
 below is their speed per tier.
 
