@@ -55,13 +55,13 @@ gets pushed in, then sends it straight on to your machines. That works on energy
 energy pipe side next to a Flux Point starts as an Extract side by itself.
 
 The pipe still keeps nothing. Power only goes in when a machine down the line wants it, at the Extract side's speed, and the
-rest stays in the block that pushed it. Priority, Send to and Fill to work as usual. A side set to **once per pulse** won't
+rest stays in the block that pushed it. Priority and Fill to work as usual (energy always splits evenly). A side set to **once per pulse** won't
 take pushed power.
 
 ## Swapping in place
 
-Hold a faster energy pipe, sneak and right-click a slower one: it's swapped on the spot. Its sides, Extract settings and
-filters all stay, and you get the old pipe back. It only goes up a tier, never down, so a sneak-click with a slower or equal
+Hold a faster energy pipe, sneak and right-click a slower one: it's swapped on the spot. Its sides and Extract settings
+all stay, and you get the old pipe back. It only goes up a tier, never down, so a sneak-click with a slower or equal
 pipe just places it next to the one you clicked, like any block.
 
 Got **FTB Ultimine**? Hold the Ultimine key and right-click with the faster pipe instead: every energy pipe in the

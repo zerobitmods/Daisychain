@@ -2,7 +2,7 @@
 
 Fast, lag-friendly pipes for items, fluids, energy, redstone signals and Mekanism chemicals, built for big modpacks and busy servers.
 
-Minecraft 1.21.1 · NeoForge 21.1.49+ · MIT license · version 1.8.2
+Minecraft 1.21.1 · NeoForge 21.1.49+ (`main`) · Forge 1.20.1 on `forge-1.20.1` · NeoForge 26.1.2 on `neoforge-26.1` · MIT license · version 1.8.2
 
 ## What it adds
 
@@ -33,7 +33,7 @@ Daisychain uses NeoForge's standard item, fluid and energy capabilities, so it w
 
 ## Links
 
-- Download: [Modrinth](https://modrinth.com/mod/daisychain)
+- Download: [CurseForge](https://www.curseforge.com/minecraft/mc-mods/daisychain) · [Modrinth](https://modrinth.com/mod/daisychain)
 - Bugs and ideas: [GitHub issues](https://github.com/zerobitmods/Daisychain/issues)
 
 ## Installing

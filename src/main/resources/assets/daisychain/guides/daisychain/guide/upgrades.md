@@ -14,7 +14,7 @@ item_ids:
 # Upgrades
 
 Good news first: every feature works without upgrades. Upgrades just make an Extract side **faster**. The same five work on item,
-fluid and universal pipes, and Jade or the Extract side's settings tell you which one a side is wearing. Energy pipes are
+fluid, universal and (with Mekanism on 1.21.1 and 1.20.1, not 26.1.2) gas pipes, and Jade or the Extract side's settings tell you which one a side is wearing. Energy pipes are
 the exception: they get faster by crafting a better pipe instead (see [Energy pipe tiers](energy-pipes.md)), and the energy column
 below is their speed per tier.
 
@@ -32,7 +32,7 @@ half second.
 
 Yes, that last number is real. These are the defaults, so your server or modpack might have tuned them a little.
 
-On a <ItemLink id="daisychain:universal_pipe" />, one upgrade speeds up items, fluids and energy all at once.
+On a <ItemLink id="daisychain:universal_pipe" />, one upgrade speeds up items, fluids, energy and (with Mekanism on 1.21.1 and 1.20.1) chemicals all at once.
 
 Got an upgrade left in an energy pipe from before energy pipes had tiers? It does nothing there. Take it out the usual way.
 

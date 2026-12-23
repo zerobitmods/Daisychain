@@ -162,6 +162,44 @@ public final class StuckTests {
         });
     }
 
+    /**
+     * An empty chest (ordinary, Universal, or numbered channel) with no destination has nothing to send and must not be
+     * listed by /daisychain stuck, while a populated chest with no destination still is.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void emptySourcesWithoutDestinationAreNotStuck(GameTestHelper helper) {
+        // Row 1: empty chest -> item pipe (no destination)
+        helper.setBlock(new BlockPos(1, 1, 1), Blocks.CHEST.defaultBlockState());
+        helper.setBlock(new BlockPos(2, 1, 1), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        BlockPos emptyItem = helper.absolutePos(new BlockPos(2, 1, 1));
+        BasePipeBlock.refreshArms(helper.getLevel(), emptyItem);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), emptyItem, 1 << Direction.WEST.get3DDataValue());
+
+        // Row 3: empty chest -> universal pipe (no destination)
+        helper.setBlock(new BlockPos(1, 1, 3), Blocks.CHEST.defaultBlockState());
+        helper.setBlock(new BlockPos(2, 1, 3), ModBlocks.UNIVERSAL_PIPE.get().defaultBlockState());
+        BlockPos emptyUni = helper.absolutePos(new BlockPos(2, 1, 3));
+        BasePipeBlock.refreshArms(helper.getLevel(), emptyUni);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), emptyUni, 1 << Direction.WEST.get3DDataValue());
+
+        // Row 5: empty chest -> item pipe on numbered channel 2 (no destination)
+        helper.setBlock(new BlockPos(1, 1, 5), Blocks.CHEST.defaultBlockState());
+        helper.setBlock(new BlockPos(2, 1, 5), ModBlocks.ITEM_PIPE.get().defaultBlockState());
+        BlockPos emptyChan = helper.absolutePos(new BlockPos(2, 1, 5));
+        BasePipeBlock.refreshArms(helper.getLevel(), emptyChan);
+        BasePipeBlock.setPullSidesForTest(helper.getLevel(), emptyChan, 1 << Direction.WEST.get3DDataValue());
+        var chanData = (com.daisychain.block.PipeDataBlockEntity) helper.getLevel().getBlockEntity(emptyChan);
+        chanData.configureChannel(Direction.WEST, 1, false, true, false);
+        chanData.configureChannel(Direction.WEST, 0, false, false, true);
+
+        helper.runAfterDelay(50, () -> {
+            helper.assertFalse(listed(helper, emptyItem, 20), "Empty item pipe without destination listed as stuck");
+            helper.assertFalse(listed(helper, emptyUni, 20), "Empty universal pipe without destination listed as stuck");
+            helper.assertFalse(listed(helper, emptyChan, 20), "Empty channel 2 without destination listed as stuck");
+            helper.succeed();
+        });
+    }
+
     private static boolean listed(GameTestHelper helper, BlockPos pipe, long minTicks) {
         return NetworkManager.get(helper.getLevel()).stuckSides(minTicks).stream()
                 .anyMatch(s -> s.pos().equals(pipe) && s.side() == Direction.WEST);
