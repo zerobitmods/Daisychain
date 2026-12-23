@@ -2,7 +2,7 @@
 
 Fast, lag-friendly pipes for items, fluids, energy and redstone signals, built for big modpacks and busy servers.
 
-Minecraft 26.1.2 · NeoForge 26.1.2.130+ · MIT license · version 1.8.1
+Minecraft 26.1.2 · NeoForge 26.1.2.130+ · MIT license · version 1.8.2
 
 ## What it adds
 
