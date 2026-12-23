@@ -1020,12 +1020,130 @@ public final class NetworkManager {
                     for (int resource = 0; resource < PipeKind.RESOURCE_COUNT; resource++) {
                         status = SideStatus.better(status, extractor.sideStatus[resource * 6 + side]);
                     }
-                    out.add(new StuckSide(extractor.pos, Direction.from3DDataValue(side), since, status));
+                    Direction direction = Direction.from3DDataValue(side);
+                    if (status == SideStatus.NO_DESTINATION && !sourceHasOffer(extractor, direction, side)) {
+                        continue; // empty source with no destinations isn't stuck
+                    }
+                    out.add(new StuckSide(extractor.pos, direction, since, status));
                 }
             }
         }
         out.sort(java.util.Comparator.comparingLong(StuckSide::since));
         return out;
+    }
+
+    /**
+     * Only called by /daisychain stuck for NO_DESTINATION candidates: checks whether the adjacent block actually has
+     * anything matching an active unmatched resource/channel, so empty sources aren't reported as stuck. Never loads
+     * chunks and never runs per tick.
+     */
+    private boolean sourceHasOffer(Extractor extractor, Direction direction, int side) {
+        if (!Loaded.isLoaded(level, extractor.pos.relative(direction))) {
+            return false;
+        }
+        PipeDataBlockEntity data = extractor.data;
+        if (data == null) {
+            return false;
+        }
+        int maxSlots = DaisychainConfig.MAX_SLOTS_COUNTED.get();
+        ChannelFace face = data.channels(direction);
+        if (face != null) {
+            ChannelSchedule schedule = extractor.schedules == null ? null : extractor.schedules[side];
+            if (face.paused() || schedule == null) {
+                return false;
+            }
+            for (int r = 0; r < PipeKind.RESOURCE_COUNT; r++) {
+                if (!extractor.kind.carries(r)) {
+                    continue;
+                }
+                for (int c = 0; c < ChannelFace.LIMIT; c++) {
+                    if (face.allows(c, r, false)
+                            && schedule.status[r * ChannelFace.LIMIT + c] == SideStatus.NO_MATCHING_INSERT) {
+                        var rule = face.rule(c);
+                        if (hasResourceOffer(extractor, direction, r, rule.activeFilter(direction, r),
+                                rule.filterDenies(direction, r), maxSlots)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        for (int r = 0; r < PipeKind.RESOURCE_COUNT; r++) {
+            if (extractor.kind.carries(r) && data.pullsResource(direction, r)
+                    && extractor.sideStatus[r * 6 + side] == SideStatus.NO_DESTINATION
+                    && hasResourceOffer(extractor, direction, r, data.activeFilter(direction, r),
+                            data.filterDenies(direction, r), maxSlots)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasResourceOffer(Extractor extractor, Direction direction, int resource,
+                                     @Nullable com.daisychain.filter.ItemFilter filter, boolean deny, int maxSlots) {
+        try {
+            if (resource == PipeKind.ITEMS) {
+                var src = extractor.source(level, direction);
+                if (src == null) {
+                    return false;
+                }
+                int slots = Math.min(src.getSlots(), maxSlots);
+                for (int s = 0; s < slots; s++) {
+                    var stack = src.getStackInSlot(s);
+                    if (!stack.isEmpty() && (filter == null || filter.test(stack, deny))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (resource == PipeKind.FLUIDS) {
+                var src = extractor.fluidSource(level, direction);
+                if (src == null) {
+                    return false;
+                }
+                int tanks = Math.min(src.getTanks(), maxSlots);
+                for (int t = 0; t < tanks; t++) {
+                    var stack = src.getFluidInTank(t);
+                    if (!stack.isEmpty() && (filter == null || filter.testFluid(stack, deny))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (resource == PipeKind.ENERGY_RES) {
+                var src = extractor.energySource(level, direction);
+                return src != null && src.extractEnergy(1, true) > 0;
+            }
+            if (resource == PipeKind.CHEMICALS && DaisychainConfig.CHEMICALS_ENABLED.get()) {
+                for (int type = 0; type < com.daisychain.compat.Chemicals.TYPES; type++) {
+                    var ops = com.daisychain.compat.Chemicals.ops(type);
+                    Object src = ops == null ? null : extractor.chemicalSource(level, direction, type);
+                    if (src != null && hasChemicalOffer(ops, src, filter, deny, maxSlots)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        } catch (LinkageError | RuntimeException e) {
+            return false;
+        }
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <H, S> boolean hasChemicalOffer(com.daisychain.compat.ChemicalOps<H, S> ops, Object rawSrc,
+                                                   @Nullable com.daisychain.filter.ItemFilter filter, boolean deny,
+                                                   int maxSlots) {
+        H src = (H) rawSrc;
+        int tanks = Math.min(ops.tanks(src), maxSlots);
+        for (int t = 0; t < tanks; t++) {
+            S stack = ops.inTank(src, t);
+            if (!ops.isEmpty(stack) && (filter == null || filter.testChemical(ops, ops.chemical(stack), deny))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Most pulling pipes left waiting for the next tick, during the last full second. */

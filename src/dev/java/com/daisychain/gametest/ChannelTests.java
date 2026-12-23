@@ -854,6 +854,7 @@ public final class ChannelTests {
         }).thenIdle(8).thenExecute(() -> {
             h.assertTrue(barrel(h, 3).countItem(Items.STONE) > 0, "New channel did not send");
             h.assertFalse(listed.getAsBoolean(), "New channel inherited the ordinary stuck entry");
+            barrel(h, 1).setItem(0, new ItemStack(Items.STONE, 64));
             pipe.configureChannel(EAST, 1, true, false, false);
         }).thenIdle(15).thenExecute(() -> {
             h.assertTrue(listed.getAsBoolean(), "Missing Insert not recorded");
